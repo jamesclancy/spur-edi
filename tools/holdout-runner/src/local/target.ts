@@ -13,6 +13,7 @@ import {
 import { apiKey, membership, tenant } from '@spur/db/schema';
 import type { Artifact, Clock } from '@spur/ports';
 import { z } from 'zod';
+import { bounded, endsOn, REQUEST_TIMEOUT_MS, sessionClosed, sleepUnless } from '../abort.ts';
 import type { TenantCloser } from '../aws/cleanup.ts';
 import {
   mergeTwinTokens,
@@ -43,7 +44,14 @@ import {
   SetupError,
   type Target,
 } from '../target.ts';
-import { createApiClient, type Fetch, graphqlAnswer, refuseErrors, userErrors } from './api.ts';
+import {
+  createApiClient,
+  type Fetch,
+  graphqlAnswer,
+  type RequestBounds,
+  refuseErrors,
+  userErrors,
+} from './api.ts';
 import { scopedArchiveStore } from './archives.ts';
 import { faultControl } from './fault-control.ts';
 import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
@@ -157,6 +165,8 @@ export interface LocalTargetOptions {
   createTenant?: (name: string, settings: Record<string, unknown>) => Promise<ScenarioTenant>;
   /** How long an applied import may run. Default 60 s. */
   applyTimeoutMs?: number;
+  /** WP-608j: the bound of each API request, its body included. Default 30 s. */
+  requestTimeoutMs?: number;
   /** Twin drivers by channel type (WP-314b). Default `defaultTwinDrivers`. */
   twins?: TwinDrivers;
   /** Where the tenant's archive copies are (WP-314h). Without it `expect.archives` fails. */
@@ -321,6 +331,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
   const twinDrivers = options.twins ?? defaultTwinDrivers;
   const openStack = options.openStack ?? sharedStack(options);
   const twinValues = options.twinValues ?? {};
+  const timeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   /** WP-608f deliverable 6: the run's secret values and keys, kept out of what is printed. */
   const scrubber = createScrubber();
   /** Open sessions and sessions being set up, closed by `close` (the `aws` clean-up on Ctrl-C). */
@@ -488,8 +499,11 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     // WP-608h: also without a tenant closer, what the drivers made goes when the setup fails.
     holder.closeDown = () => closeDown();
     const openedAt = clock.now();
-    const api = createApiClient(stack.apiUrl, created.key, fetchFn, options.persisted);
-    await applyBundle(api, setup.bundle, fetchFn, clock, options.applyTimeoutMs ?? 60_000);
+    // WP-608j: setup requests end on the interrupt; the session's own reads on its close.
+    const setupBounds: RequestBounds = { timeoutMs, signal: interrupt.signal };
+    const api = createApiClient(stack.apiUrl, created.key, fetchFn, options.persisted, setupBounds);
+    const applyMs = options.applyTimeoutMs ?? 60_000;
+    await applyBundle(api, setup.bundle, fetchFn, clock, applyMs, setupBounds);
 
     const { channels: rows } = await api.request(CHANNELS, {}, channelsSchema);
     const channels = new Map<string, TwinChannel>();
@@ -671,9 +685,20 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     // worker could take this one's drop, or its output could satisfy this one's expectations.
     // WP-314g: the keys come from the bound settings, and prepared folders are held too, so
     // locations bound with `{scenario}` never wait for another scenario.
-    const release = await locations.claim([
-      ...new Set([...[...twins.values()].map((t) => t.key), ...folders.map((f) => f.key)]),
-    ]);
+    let release: () => void;
+    try {
+      // WP-608j: a claim held by an open session gives up on the interrupt (no deadlock).
+      release = await locations.claim(
+        [...new Set([...[...twins.values()].map((t) => t.key), ...folders.map((f) => f.key)])],
+        interrupt.signal,
+      );
+    } catch (error) {
+      await closeDrivers();
+      throw error;
+    }
+    /** WP-608j: aborted first thing in `close()`, and when the target closes. */
+    const closing = new AbortController();
+    const signal = AbortSignal.any([closing.signal, interrupt.signal]);
     let worker: TenantWorker;
     /** Twins a prepared file went into: cleaned when the setup fails after it. */
     const placed = new Set<Twin>();
@@ -719,7 +744,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
           );
         }
       }
-      worker = await stack.startWorker(tenantId).catch(() => {
+      worker = await stack.startWorker(tenantId, { signal }).catch(() => {
         throw new SetupError('starting the worker for the scenario tenant failed');
       });
     } catch (error) {
@@ -744,6 +769,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     const session: Session = {
       tenantId,
       apiBase: stack.apiBase,
+      signal,
       ...(created.slug === undefined ? {} : { tenantSlug: created.slug }),
       async graphql(role, query, variables) {
         const key =
@@ -752,7 +778,11 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
             : (created.keys?.[role] ?? (await created.roleKey?.(role)));
         if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
         scrubber.add(key);
-        return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn, options.persisted);
+        return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn, options.persisted, {
+          timeoutMs,
+          // Started after the close: bounded by the timeout only, as a call before it was.
+          signal: signal.aborted ? undefined : signal,
+        });
       },
       outboundChannels: [...channels.values()]
         .filter((c) => c.direction === 'out' && twins.has(c.code))
@@ -810,7 +840,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
       },
       async artifacts(read): Promise<ArtifactView[]> {
         const codes = new Map([...channels.values()].map((c) => [c.id, c.code]));
-        return (await readArtifacts(worker, read?.events === true)).map((a) => ({
+        return (await readArtifacts(worker, read?.events === true, signal)).map((a) => ({
           id: a.id,
           kind: a.kind,
           direction: a.direction,
@@ -897,6 +927,8 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         await faults.apply(step);
       },
       close() {
+        // WP-608j: every read still pending fails now; the clean-up below keeps its own client.
+        closing.abort();
         sessionClosing ??= (async () => {
           let cleanup: string[] = [];
           try {
@@ -926,8 +958,57 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
         return sessionClosing;
       },
     };
+    endReadsOnClose(session, signal);
     if (options.closeTenant !== undefined) sessions.add(session);
     return session;
+  }
+}
+
+/** What a scenario reads or does through its session: each ends when the session closes. */
+const SESSION_CALLS = [
+  'graphql',
+  'drop',
+  'dropAnswered',
+  'outbound',
+  'artifacts',
+  'runs',
+  'channelHealth',
+  'archives',
+  'remote',
+  'fault',
+  'advanceClock',
+  'housekeeping',
+] as const;
+
+/**
+ * WP-608j deliverable 2: races each call of `session` against `signal`, so one pending when the
+ * session closes rejects at once with `<call> failed (SESSION_CLOSED)`. Archive copies' reads end
+ * the same way. A call made after the close runs as before, bounded by its own request or twin
+ * bound (a test may still read the tenant through the API once its scenario has ended).
+ */
+function endReadsOnClose(session: Session, signal: AbortSignal): void {
+  const calls = session as unknown as Record<string, unknown>;
+  for (const name of SESSION_CALLS) {
+    const call = calls[name];
+    if (typeof call !== 'function') continue;
+    calls[name] = (...args: unknown[]): Promise<unknown> => {
+      if (signal.aborted) return Promise.resolve().then(() => call(...args));
+      return endsOn(
+        signal,
+        name,
+        Promise.resolve().then(() => call(...args)),
+      );
+    };
+  }
+  const archives = session.archives;
+  if (archives !== undefined) {
+    Object.assign(session, {
+      archives: async (code: string) =>
+        (await archives(code)).map((copy) => ({
+          ...copy,
+          read: () => (signal.aborted ? copy.read() : endsOn(signal, 'archive read', copy.read())),
+        })),
+    });
   }
 }
 
@@ -1067,17 +1148,24 @@ async function guard<T>(twin: Twin, what: string, work: () => Promise<T>): Promi
  * none of the given locations is held, then holds them all at once (so two scenarios never wait
  * on each other) and returns the release; releasing twice is harmless.
  */
-export function locationClaims(): { claim(keys: readonly string[]): Promise<() => void> } {
+export function locationClaims(): {
+  claim(keys: readonly string[], signal?: AbortSignal): Promise<() => void>;
+} {
   const held = new Map<string, Promise<void>>();
   return {
-    async claim(wanted) {
+    async claim(wanted, signal) {
       for (;;) {
+        // WP-608j: the wait gives up when the target closes, holding nothing.
+        if (signal?.aborted === true) {
+          throw new SetupError('the run was interrupted before the scenario started');
+        }
         // A parent and a child location overlap (review of #286).
         const busy = [...held].flatMap(([key, until]) =>
           wanted.some((k) => overlaps(k, key)) ? [until] : [],
         );
         if (busy.length === 0) break;
-        await Promise.race(busy);
+        const freed = Promise.race(busy);
+        await (signal === undefined ? freed : endsOn(signal, 'claim', freed).catch(() => {}));
       }
       let done!: () => void;
       const released = new Promise<void>((r) => {
@@ -1110,13 +1198,19 @@ const READ_RETRY_MS = 300;
  * The tenant's artifacts through its worker. On the compose stack a fresh search index can answer
  * 503 while its shards start, so a failed read is tried again before it fails the scenario.
  */
-async function readArtifacts(worker: TenantWorker, events: boolean): Promise<WorkerArtifact[]> {
+async function readArtifacts(
+  worker: TenantWorker,
+  events: boolean,
+  signal: AbortSignal,
+): Promise<WorkerArtifact[]> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await worker.artifacts(events ? { events } : undefined);
     } catch (error) {
-      if (attempt >= READ_ATTEMPTS) throw error;
-      await new Promise((r) => setTimeout(r, READ_RETRY_MS * attempt));
+      if (attempt >= READ_ATTEMPTS || signal.aborted) throw error;
+      // WP-608j: the pause ends when the session closes.
+      await sleepUnless(READ_RETRY_MS * attempt, signal);
+      if (signal.aborted) throw sessionClosed('artifacts');
     }
   }
 }
@@ -1130,6 +1224,7 @@ async function applyBundle(
   fetchFn: Fetch,
   clock: Clock,
   timeoutMs: number,
+  bounds: RequestBounds,
 ): Promise<void> {
   const { createUpload } = await api.request(
     UPLOAD,
@@ -1142,11 +1237,15 @@ async function applyBundle(
       }),
     }),
   );
-  const put = await fetchFn(createUpload.url, {
-    method: 'PUT',
-    headers: createUpload.headers ?? {},
-    body: Buffer.from(bundle),
-  }).catch(() => undefined);
+  // WP-608j: the upload has the bound and signal of every request.
+  const put = await bounded('uploading the bundle', bounds, (signal) =>
+    fetchFn(createUpload.url, {
+      method: 'PUT',
+      headers: createUpload.headers ?? {},
+      body: Buffer.from(bundle),
+      signal,
+    }).catch(() => undefined),
+  );
   if (put === undefined || !put.ok) throw new SetupError('uploading the bundle failed');
 
   const { previewConfigImport } = await api.request(
@@ -1166,7 +1265,9 @@ async function applyBundle(
   const until = clock.now().getTime() + timeoutMs;
   while (run.status === 'RUNNING') {
     if (clock.now().getTime() > until) throw new SetupError('the bundle import did not finish');
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // WP-608j: the pause ends on the interrupt, and so does the wait.
+    await sleepUnless(200, bounds.signal ?? new AbortController().signal);
+    if (bounds.signal?.aborted === true) throw sessionClosed('the bundle import');
     const polled: { run?: z.infer<typeof runSchema> | null | undefined } = await api.request(
       RUN,
       { id: run.id },

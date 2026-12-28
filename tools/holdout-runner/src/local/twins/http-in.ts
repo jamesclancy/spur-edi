@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { type DropAnswer, type HttpDropOptions, SetupError } from '../../target.ts';
 import type { Fetch } from '../api.ts';
 import {
+  guardDriver,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   type TwinDriverContext,
@@ -17,6 +19,8 @@ export interface HttpInTwinOptions {
   fetch?: Fetch;
   /** The clock the HMAC timestamp is read from (Q-052). Default the system clock. */
   clock?: Clock;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 const settingsSchema = z.looseObject({
@@ -124,7 +128,7 @@ export function createHttpInDriver(
     return { status, artifactId };
   }
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: true,
     claimKey: (channel) => `http-in:${tenantOf(channel)}/${channel.id}`,
     async prepare(channel, secrets) {
@@ -145,4 +149,5 @@ export function createHttpInDriver(
     async clean() {},
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

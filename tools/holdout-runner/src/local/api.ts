@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bounded } from '../abort.ts';
 import { type GraphqlAnswer, SetupError } from '../target.ts';
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -6,6 +7,49 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** A GraphQL client for one tenant's API key (REQ-API-003 `Authorization: Bearer spur_...`). */
 export interface ApiClient {
   request<T>(query: string, variables: Record<string, unknown>, schema: z.ZodType<T>): Promise<T>;
+}
+
+/**
+ * WP-608j: the bound of each request, its body read included (default 30 s; a target option), and
+ * the signal that ends it at once (the session's or the target's close).
+ */
+export interface RequestBounds {
+  timeoutMs?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+/** A request whose failure is neither a timeout nor a close: `the API did not answer ...`. */
+class NoAnswer extends Error {}
+
+/** Posts one operation and reads its JSON body, both inside `bounds` (WP-608j deliverable 1). */
+async function post(
+  operation: string,
+  url: string,
+  apiKey: string,
+  body: unknown,
+  fetchFn: Fetch,
+  bounds: RequestBounds,
+): Promise<unknown> {
+  return bounded(operation, bounds, async (signal) => {
+    let response: Response;
+    try {
+      response = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch {
+      throw new NoAnswer();
+    }
+    return response.json().catch(() => {
+      if (signal.aborted) throw signal.reason;
+      return undefined;
+    });
+  }).catch((error: unknown) => {
+    if (error instanceof NoAnswer) throw new SetupError(`the API did not answer ${operation}`);
+    throw error;
+  });
 }
 
 const userErrors = z.array(z.object({ code: z.string(), field: z.array(z.string()).nullish() }));
@@ -27,24 +71,21 @@ export function createApiClient(
   apiKey: string,
   fetchFn: Fetch = fetch,
   persisted?: ReadonlyMap<string, string>,
+  bounds: RequestBounds = {},
 ): ApiClient {
   return {
     async request(query, variables, schema) {
       const operation = /(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? 'request';
       const documentId = persisted?.get(query);
-      let response: Response;
-      try {
-        response = await fetchFn(url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify(
-            documentId === undefined ? { query, variables } : { documentId, variables },
-          ),
-        });
-      } catch {
-        throw new SetupError(`the API did not answer ${operation}`);
-      }
-      const body = (await response.json().catch(() => ({}))) as {
+      const answer = await post(
+        operation,
+        url,
+        apiKey,
+        documentId === undefined ? { query, variables } : { documentId, variables },
+        fetchFn,
+        bounds,
+      );
+      const body = (answer ?? {}) as {
         data?: unknown;
         errors?: { extensions?: { code?: unknown } }[];
       };
@@ -73,26 +114,22 @@ export async function graphqlAnswer(
   variables: Record<string, unknown>,
   fetchFn: Fetch = fetch,
   persisted?: ReadonlyMap<string, string>,
+  bounds: RequestBounds = {},
 ): Promise<GraphqlAnswer> {
   const operation = /(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? 'request';
   const documentId = persisted?.get(query);
   if (persisted !== undefined && documentId === undefined) {
     throw new SetupError(`${operation} is not a persisted document of the runner`);
   }
-  let body: { data?: unknown; errors?: { extensions?: { code?: unknown } }[] };
-  try {
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(
-        documentId === undefined ? { query, variables } : { documentId, variables },
-      ),
-    });
-    body = (await response.json()) as typeof body;
-  } catch {
-    throw new SetupError(`the API did not answer ${operation}`);
-  }
-  if (body === null || typeof body !== 'object') {
+  const body = (await post(
+    operation,
+    url,
+    apiKey,
+    documentId === undefined ? { query, variables } : { documentId, variables },
+    fetchFn,
+    bounds,
+  )) as { data?: unknown; errors?: { extensions?: { code?: unknown } }[] } | null | undefined;
+  if (body === null || body === undefined || typeof body !== 'object') {
     throw new SetupError(`the API did not answer ${operation}`);
   }
   return {

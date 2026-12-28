@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import type { Fetch } from '../api.ts';
-import { notEmpty, type TwinChannel, type TwinDriver, twinError, twinSettings } from './driver.ts';
+import {
+  guardDriver,
+  notEmpty,
+  type TwinCallBounds,
+  type TwinChannel,
+  type TwinDriver,
+  twinError,
+  twinSettings,
+} from './driver.ts';
 
 /** The compose partner simulator (docker/compose.yaml `partner-simulator`). */
 export const DEFAULT_HTTP_TWIN_URL = 'http://127.0.0.1:4980';
@@ -10,6 +18,8 @@ export interface HttpOutTwinOptions {
   /** Base URL of the partner-simulator HTTP twin (`SPUR_HOLDOUT_HTTP_TWIN_URL`). */
   twinUrl: string;
   fetch?: Fetch;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 const settingsSchema = z.looseObject({ url: z.string().min(1) });
@@ -122,7 +132,7 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
     return parsed.data.captures;
   }
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey: (channel) => `http-out:${base.origin}${pathOf(channel)}`,
     async prepare(channel) {
@@ -176,4 +186,5 @@ export function createHttpOutDriver(options: HttpOutTwinOptions): TwinDriver {
     tokens: () => ({ url: `${base.origin}${basePath}` }),
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

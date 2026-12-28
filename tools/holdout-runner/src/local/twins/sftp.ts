@@ -3,11 +3,15 @@ import SftpClient from 'ssh2-sftp-client';
 import { z } from 'zod';
 import { type OutboundFile, SetupError } from '../../target.ts';
 import {
+  guardDriver,
   locationOf,
   notEmpty,
   relocated,
   remoteClaimKey,
   remoteJoin,
+  settleWithin,
+  TWIN_CLOSE_MS,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   type TwinSecrets,
@@ -44,13 +48,20 @@ export interface SftpTwinClient {
   /** Removes a folder; with `recursive`, everything in it too (WP-314g prepared folders). */
   rmdir(path: string, recursive: boolean): Promise<unknown>;
   end(): Promise<unknown>;
+  /**
+   * Ends the connection at once (WP-608j): `ssh2-sftp-client` ignores the end and close events
+   * after `end()`, so an operation in flight could otherwise stay pending for ever.
+   */
+  destroy?(): void;
 }
 
 export type SftpTwinClientFactory = () => SftpTwinClient;
 
 /** A real client; library errors after connect surface through the pending operation. */
-export const ssh2SftpClientFactory: SftpTwinClientFactory = () =>
-  new SftpClient('spur-holdout', { error: () => {} });
+export const ssh2SftpClientFactory: SftpTwinClientFactory = () => {
+  const client = new SftpClient('spur-holdout', { error: () => {} });
+  return Object.assign(client, { destroy: () => client.client.destroy() });
+};
 
 const settingsSchema = z.looseObject({
   host: z.string().min(1),
@@ -83,8 +94,21 @@ const AUTH_FAILED = /authentication methods failed|authentication failed/i;
  */
 export function createSftpDriver(
   factory: SftpTwinClientFactory = ssh2SftpClientFactory,
+  bounds: TwinCallBounds = {},
 ): TwinDriver {
   const open = new Map<string, Promise<SftpTwinClient>>();
+  /** WP-608j: `end()` for at most half the close bound, then the connection is destroyed. */
+  const endMs = Math.min(2_000, (bounds.closeMs ?? TWIN_CLOSE_MS) / 2);
+  const retire = async (opening: Promise<SftpTwinClient>): Promise<void> => {
+    const client = await opening.catch(() => undefined);
+    if (client === undefined) return;
+    await settleWithin(client.end(), endMs);
+    try {
+      client.destroy?.();
+    } catch {
+      // Already gone.
+    }
+  };
 
   const settingsOf = (channel: TwinChannel): SftpSettings & { location: string } => {
     const s = twinSettings(channel, settingsSchema);
@@ -151,8 +175,8 @@ export function createSftpDriver(
       return await work(client, s);
     } catch (error) {
       if (error instanceof SetupError) throw error;
-      open.delete(channel.code);
-      await client.end().catch(() => {});
+      if (open.get(channel.code) === opening) open.delete(channel.code);
+      void retire(opening);
       throw twinError(channel, `the sftp twin failed to ${what}`);
     }
   }
@@ -162,7 +186,7 @@ export function createSftpDriver(
       (await client.list(location)).map((e) => ({ name: e.name, isFile: e.type === '-' })),
     );
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: true,
     claimKey(channel) {
       const s = settingsOf(channel);
@@ -223,9 +247,17 @@ export function createSftpDriver(
     async close() {
       const clients = [...open.values()];
       open.clear();
-      for (const opening of clients) {
-        await opening.then((c) => c.end()).catch(() => {});
-      }
+      await Promise.all(clients.map(retire));
     },
   };
+  return guardDriver(driver, {
+    ...bounds,
+    // A connection a call timed out on is not used again.
+    onTimeout: (channel) => {
+      const opening = open.get(channel.code);
+      if (opening === undefined) return;
+      open.delete(channel.code);
+      void retire(opening);
+    },
+  });
 }

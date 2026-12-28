@@ -9,8 +9,10 @@ import {
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import {
+  guardDriver,
   notEmpty,
   relocated,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   twinError,
@@ -44,6 +46,8 @@ export interface S3TwinOptions {
   /** The local stack's keys; absent on `aws`, where `remote` is given instead. */
   stack?: S3TwinStack;
   remote?: S3RemoteTwin;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 // The connection fields of section 11 row `s3`, with the defaults of the worker's s3 adapter, so
@@ -128,7 +132,7 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
       .map((o) => o.key)
       .filter((k) => !isTempName(baseName(k)));
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey(channel) {
       const l = locationOf(channel);
@@ -208,4 +212,5 @@ export function createS3Driver(options: S3TwinOptions): TwinDriver {
     },
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

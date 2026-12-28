@@ -231,6 +231,15 @@ JSON `cleanup` list, one line per scenario, `<set>/<name>: clean-up incomplete: 
 (counts and kinds only, Q-883). What stays for G6-09 is the empty `holdout-*` tenants, the runner
 user, and whatever those lines list.
 
+**Bounds (WP-608j).** Every API request, its body included, ends within 30 s (`requestTimeoutMs`,
+a target option, not a manifest field) or fails as `<operation> failed (TIMEOUT after 30 s)`.
+Every twin call ends within 60 s (`operationMs` of the driver) or fails as `channel <code>: the
+<type> twin did not answer <step> within 60 s`, and closing a driver takes at most 5 s. When a
+scenario's session closes, or Ctrl-C closes the target, each read still pending fails at once as
+`<read> failed (SESSION_CLOSED)` and the scenario's pauses and waits end; the clean-up keeps its
+own client, bounded by the request timeout only, so an interrupt still closes the tenant down. A
+read still pending when the time budget has passed is waited for one request bound more at most.
+
 **`spur-holdout check`.** `spur-holdout check --scenarios <path> [--set <id>] --target <local|aws>
 [--target-config <file>]` loads the scenarios and the config and prints, without running
 anything, one line per scenario the target cannot run, `<set>/<name>: <reason>[; <reason>]`, then

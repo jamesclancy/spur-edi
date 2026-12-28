@@ -4,7 +4,9 @@ import { AS2_STUB_MANIFEST, as2ConnectorIdSchema, stubInboxFolder } from '@spur/
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import {
+  guardDriver,
   notEmpty,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   tempNameOf,
@@ -15,6 +17,8 @@ import {
 export interface As2TwinOptions {
   /** The WP-407 stub root, the worker's `SPUR_AS2_STUB_DIR`. */
   stubRoot: string;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 const outboundSchema = z.looseObject({ connectorId: as2ConnectorIdSchema });
@@ -62,7 +66,7 @@ export function createAs2Driver(options: As2TwinOptions): TwinDriver {
     return (await transfersIn(outboxOf(channel))).filter((t) => !old.has(t));
   };
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey(channel) {
       if (channel.direction === 'in') return `as2-inbox://${channel.id}`;
@@ -132,4 +136,5 @@ export function createAs2Driver(options: As2TwinOptions): TwinDriver {
     },
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

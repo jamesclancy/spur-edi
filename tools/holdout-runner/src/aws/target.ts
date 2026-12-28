@@ -3,6 +3,7 @@ import { SystemClock } from '@spur/adapters-local';
 import type { S3ClientFactory } from '@spur/channels';
 import type { Clock } from '@spur/ports';
 import { z } from 'zod';
+import { REQUEST_TIMEOUT_MS } from '../abort.ts';
 import type { TwinValues } from '../bindings.ts';
 import { PERSISTED, ROLE_KEY } from '../documents.ts';
 import { createApiClient, type Fetch, refuseErrors, userErrors } from '../local/api.ts';
@@ -50,6 +51,8 @@ export interface AwsTargetOptions {
   slug?: () => string;
   /** How long an applied import may run. Default 60 s. */
   applyTimeoutMs?: number;
+  /** WP-608j: the bound of each API request, its body included. Default 30 s. */
+  requestTimeoutMs?: number;
   /** Where `{ env }` secret references are read (WP-608f). Default `process.env`. */
   env?: Readonly<Record<string, string | undefined>>;
   /** The checkout secret files must stay out of; default the runner's own. */
@@ -224,7 +227,13 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
   });
   /** The admin key of each open scenario tenant, for its artifact reads. Never printed. */
   const keys = new Map<string, string>();
-  const client = (key: string) => createApiClient(config.apiUrl, key, fetchFn, PERSISTED);
+  const timeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  /**
+   * WP-608j: every request is bounded; a session's reads also end on its `signal`. The clean-up's
+   * client has no signal, so an interrupt still closes the tenant down (REQ-SEC-005, Q-883).
+   */
+  const client = (key: string, signal?: AbortSignal) =>
+    createApiClient(config.apiUrl, key, fetchFn, PERSISTED, { timeoutMs, signal });
 
   const createTenant = async (name: string): Promise<ScenarioTenant> => {
     const { tenantId, key, slug } = await create(name);
@@ -279,19 +288,21 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
     closeTenant: (tenant) => tenantCloser(client(tenant.key), tenant.key),
     createTenant,
     ...(options.applyTimeoutMs === undefined ? {} : { applyTimeoutMs: options.applyTimeoutMs }),
+    requestTimeoutMs: timeoutMs,
     openStack: async () => ({
       apiUrl: config.apiUrl,
       apiBase: config.inboundUrl ?? new URL(config.apiUrl).origin,
-      async startWorker(tenantId) {
+      async startWorker(tenantId, reads) {
         const key = keys.get(tenantId);
         if (key === undefined) throw new SetupError('the scenario tenant has no key');
         const served = await options.serveTenant?.(tenantId);
         const startedAt = clock.now().getTime();
+        const api = client(key, reads?.signal);
         return {
-          artifacts: apiArtifacts(client(key), clock, startedAt),
+          artifacts: apiArtifacts(api, clock, startedAt),
           // CR-065 section 6: runs and channel health through the API, as `artifacts`.
-          runs: apiRuns(client(key), startedAt),
-          channelHealth: apiChannelHealth(client(key)),
+          runs: apiRuns(api, startedAt),
+          channelHealth: apiChannelHealth(api),
           async stop() {
             keys.delete(tenantId);
             await served?.stop();

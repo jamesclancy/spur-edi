@@ -81,9 +81,10 @@ export interface ScenarioStack {
   readonly apiBase: string;
   /**
    * Starts the scenario's worker for its tenant; once per stack. While a `worker` fault has it
-   * stopped, the returned worker reads artifacts through the scenario's API instance.
+   * stopped, the returned worker reads artifacts through the scenario's API instance. Its reads
+   * end when `reads.signal` aborts (WP-608j: the session's close).
    */
-  startWorker(tenantId: string): Promise<TenantWorker>;
+  startWorker(tenantId: string, reads?: { signal: AbortSignal }): Promise<TenantWorker>;
   /**
    * WP-314n `fault: worker`: `stopped` kills the worker at once, as a crash would; `running`
    * starts a new one for the tenant on the same queues. Both are idempotent.

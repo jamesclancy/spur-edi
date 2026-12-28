@@ -41,6 +41,13 @@ export interface StepEnv {
   pollMs: number;
   /** When the time budget ends, on the `now` scale. */
   deadline: number;
+  /**
+   * WP-608j: bounds a wait step's reads to the deadline plus one request bound; a read that would
+   * end later fails with `TIMEOUT`. Absent: reads are bounded by their own request bounds only.
+   */
+  bound?<T>(work: Promise<T>): Promise<T>;
+  /** WP-608j: the session's close signal; no step starts once it has aborted. */
+  signal?: AbortSignal;
   /** Captured values by name; filled by capture steps. Never printed. */
   captures: Map<string, string>;
   /** The grammars `expect.outbound` entries name (CR-037 section 14). */
@@ -263,7 +270,7 @@ async function wait(env: StepEnv, step: StepOf<'wait'>, n: number): Promise<Outc
   for (;;) {
     let unmet: string[];
     try {
-      unmet = await unmetOf(env, step);
+      unmet = await (env.bound?.(unmetOf(env, step)) ?? unmetOf(env, step));
     } catch (error) {
       return `reading the stack failed: ${safe(error)}`;
     }
@@ -375,6 +382,7 @@ export async function runSteps(
       }
       await env.sleep(delay);
     }
+    if (env.signal?.aborted === true) return fail('the scenario session closed (SESSION_CLOSED)');
     let outcome: Outcome;
     if (step.do === 'drop') outcome = await drop(env, step, answers);
     else if (step.do === 'wait') outcome = await wait(env, step, n);

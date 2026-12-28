@@ -141,6 +141,11 @@ export interface Session {
   readonly apiBase?: string;
   /** The tenant's slug: console screens live under `/t/<slug>` (WP-314m); local target only. */
   readonly tenantSlug?: string;
+  /**
+   * Aborted when the session closes or its target does (WP-608j): the runner's pauses and waits
+   * end on it, and every read pending then fails with `SESSION_CLOSED`.
+   */
+  readonly signal?: AbortSignal;
   /** Drops an inbound file into the twin of an inbound channel. */
   drop(channel: string, name: string, bytes: Uint8Array): Promise<void>;
   /**

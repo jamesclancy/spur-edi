@@ -2,7 +2,15 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { z } from 'zod';
 import { type OutboundFile, SetupError } from '../../target.ts';
-import { notEmpty, type TwinChannel, type TwinDriver, twinError, twinSettings } from './driver.ts';
+import {
+  guardDriver,
+  notEmpty,
+  type TwinCallBounds,
+  type TwinChannel,
+  type TwinDriver,
+  twinError,
+  twinSettings,
+} from './driver.ts';
 
 /** The compose `mailpit` service's HTTP API (WP-406b). */
 export const DEFAULT_MAILPIT_API_URL = 'http://127.0.0.1:8025';
@@ -45,6 +53,8 @@ export interface SmtpTwinOptions {
   /** The Mailpit API base URL. Default `DEFAULT_MAILPIT_API_URL`. */
   apiUrl?: string;
   client?: MailpitClientFactory;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 const settingsSchema = z.looseObject({
@@ -225,7 +235,7 @@ export function createSmtpDriver(options: SmtpTwinOptions = {}): TwinDriver {
       .filter((m) => m.to.some((t) => t.toLowerCase() === address))
       .sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey(channel) {
       return `smtp:${open(channel).address}`;
@@ -264,4 +274,5 @@ export function createSmtpDriver(options: SmtpTwinOptions = {}): TwinDriver {
       }),
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

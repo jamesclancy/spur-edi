@@ -4,12 +4,14 @@ import { type AccessOptions, Client } from 'basic-ftp';
 import { z } from 'zod';
 import { type OutboundFile, SetupError } from '../../target.ts';
 import {
+  guardDriver,
   locationOf,
   notEmpty,
   relocated,
   remoteClaimKey,
   remoteJoin,
   serial,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   type TwinSecrets,
@@ -107,7 +109,10 @@ interface Connection {
  * certificate or fingerprints. One connection per channel for the session, one command at a time,
  * reopened after a failure.
  */
-export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFactory): TwinDriver {
+export function createFtpDriver(
+  factory: FtpTwinClientFactory = basicFtpClientFactory,
+  bounds: TwinCallBounds = {},
+): TwinDriver {
   const open = new Map<string, Promise<Connection>>();
 
   const settingsOf = (channel: TwinChannel): FtpSettings => {
@@ -177,7 +182,7 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
   const names = async (client: FtpTwinClient, location: string) =>
     visibleFiles(await client.list(location));
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: true,
     claimKey(channel) {
       const s = settingsOf(channel);
@@ -261,9 +266,10 @@ export function createFtpDriver(factory: FtpTwinClientFactory = basicFtpClientFa
     async close() {
       const connections = [...open.values()];
       open.clear();
-      for (const opening of connections) {
-        await opening.then((c) => c.client.close()).catch(() => {});
-      }
+      // WP-608j: `close()` rejects the task in flight; a connect still pending is closed when it
+      // ends, while `guardDriver` bounds the wait.
+      await Promise.all(connections.map((o) => o.then((c) => c.client.close()).catch(() => {})));
     },
   };
+  return guardDriver(driver, bounds);
 }

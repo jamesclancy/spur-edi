@@ -4,7 +4,9 @@ import MailComposer from 'nodemailer/lib/mail-composer';
 import { z } from 'zod';
 import { SetupError } from '../../target.ts';
 import {
+  guardDriver,
   notEmpty,
+  type TwinCallBounds,
   type TwinChannel,
   type TwinDriver,
   type TwinDriverContext,
@@ -49,6 +51,8 @@ export interface MailboxTwinOptions {
   /** `host:port` of the IMAPS endpoint of the GreenMail behind `pop3` channels. */
   greenmailImaps?: string;
   connect?: MailboxConnect;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 /** TLS for every runner connection to a mail twin: chain and host checked, TLS 1.2 or later. */
@@ -306,7 +310,7 @@ export function createMailboxDriver(
     }
   }
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: true,
     claimKey(channel, secrets) {
       const m = mailboxOf(channel);
@@ -336,4 +340,5 @@ export function createMailboxDriver(
       }),
     async close() {},
   };
+  return guardDriver(driver, options.bounds);
 }

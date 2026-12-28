@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { OutboundFile } from '../../target.ts';
 import {
+  guardDriver,
   notEmpty,
   relocated,
   type TwinChannel,
@@ -25,7 +26,7 @@ async function files(folder: string): Promise<string[]> {
 
 /** The `localdir` twin: the channel's own folder (WP-314, unchanged by WP-314b). */
 export function createLocaldirDriver(): TwinDriver {
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey: folderOf,
     async prepare(channel) {
@@ -78,4 +79,5 @@ export function createLocaldirDriver(): TwinDriver {
     },
     async close() {},
   };
+  return guardDriver(driver);
 }

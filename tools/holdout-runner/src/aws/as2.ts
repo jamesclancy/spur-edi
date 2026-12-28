@@ -6,7 +6,13 @@ import {
   type S3ChannelClient,
   type S3ClientFactory,
 } from '@spur/channels';
-import { type TwinDriver, type TwinDriverContext, twinError } from '../local/twins/driver.ts';
+import {
+  guardDriver,
+  type TwinCallBounds,
+  type TwinDriver,
+  type TwinDriverContext,
+  twinError,
+} from '../local/twins/driver.ts';
 import { type OutboundFile, SetupError } from '../target.ts';
 import type { AwsTargetConfig } from './config.ts';
 
@@ -73,6 +79,8 @@ export interface AwsAs2TwinOptions {
   /** The operator's S3 client (WP-608g); the drop and received buckets. */
   clientFactory: S3ClientFactory;
   lock: AgreementLock;
+  /** WP-608j: the operation and close bounds of the driver's calls. */
+  bounds?: TwinCallBounds;
 }
 
 /** Ids that go into the agreement's base directory: one path segment, never `/` or `..`. */
@@ -154,7 +162,7 @@ export function createAwsAs2Driver(
     return released;
   };
 
-  return {
+  const driver: TwinDriver = {
     needsSecret: false,
     claimKey(channel) {
       // Inbound: the tenant's own inbox. Outbound: the partner twin's received prefix is shared
@@ -250,4 +258,5 @@ export function createAwsAs2Driver(
       await release();
     },
   };
+  return guardDriver(driver, options.bounds);
 }

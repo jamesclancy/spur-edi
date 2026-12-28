@@ -258,6 +258,24 @@ export async function removeTenantSchedules(
 }
 
 /**
+ * WP-608j: publishes the finished tenant's snapshot without its inbound channels. A poll tick of
+ * the tenant still in the shared ingest queue (queued, or in flight and redelivered after the
+ * visibility timeout) is otherwise taken by the next scenario's worker, which then polls the old
+ * channel and takes that scenario's file from the twin location they share. Without the channel
+ * the tick is acknowledged with `ingest.no_channel`.
+ */
+export async function retireInboundChannels(
+  adapters: Pick<AdapterSet, 'configSnapshots'>,
+  tenantId: string,
+): Promise<void> {
+  const config = await adapters.configSnapshots.current(tenantId);
+  await adapters.configSnapshots.publish(tenantId, {
+    ...config,
+    channels: config.channels.filter((c) => c.direction !== 'in'),
+  });
+}
+
+/**
  * Starts the WP-310 local worker for one scenario tenant (SPEC-Q-287 point 1). It publishes the
  * tenant's snapshot first, compiled from PostgreSQL after the secrets are stored, so the channels
  * carry their secret references; the handlers are those of `pnpm dev` (REQ-ARC-005).
@@ -300,6 +318,7 @@ export function localWorkerStarter(options: WorkerStarterOptions) {
           // A shared runtime outlives the worker, and so would the tenant's schedules.
           if (options.runtime !== undefined) {
             await removeTenantSchedules(worker.runtime.adapters, tenantId);
+            await retireInboundChannels(worker.runtime.adapters, tenantId);
           }
         } finally {
           await worker.stop();

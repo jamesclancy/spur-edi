@@ -843,6 +843,8 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
   let prodServer: Server;
   let prodUrl: string;
   let readsBundle: Uint8Array;
+  /** `readsBundle` plus the unscheduled route `MANUAL-ORDERS` for `runRoute` (Q-923). */
+  let actionsBundle: Uint8Array;
   /** The product's requests on capture paths, as the twin answered them. */
   const attempts: { path: string; status: number }[] = [];
   const s3Credentials = () => inject('s3Credentials');
@@ -924,7 +926,7 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
     );
     await bootstrapBucket(s3, TWIN_BUCKET);
     s3.destroy();
-    readsBundle = await readsDemoBundle();
+    ({ reads: readsBundle, actions: actionsBundle } = await readsDemoBundle());
   });
 
   afterAll(async () => {
@@ -947,9 +949,11 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
   /**
    * acme's demo route with `demo-out` on the HTTP twin (three quick retries), `demo-in` archived,
    * an sftp channel polled every second that only ever gets a wrong password, and an `s3` channel
-   * on the compose S3 server; exported, then acme's channels are put back.
+   * on the compose S3 server; exported, then acme's channels are put back. Also returns the same
+   * bundle with a route `MANUAL-ORDERS` whose inbound channel has no schedule (Q-923): `runRoute`
+   * on it never meets a scheduled poll holding the channel's lease.
    */
-  async function readsDemoBundle(): Promise<Uint8Array> {
+  async function readsDemoBundle(): Promise<{ reads: Uint8Array; actions: Uint8Array }> {
     const connection = {
       host: sftp.getHost(),
       port: sftp.getMappedPort(22),
@@ -1006,17 +1010,65 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
       },
     });
     // The whole configuration: the route needs its grammars, mapping and code lists too.
-    const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
-      'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
-    );
-    const stream = await runtime.adapters.blobs.get(
-      `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
-    );
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    const exported = async (): Promise<Uint8Array> => {
+      const data = await asAcme<{ exportConfig: { bundle: { id: string } } }>(
+        'mutation { exportConfig(scope: { all: true }) { bundle { id } errors { code } } }',
+      );
+      const stream = await runtime.adapters.blobs.get(
+        `t/${SEED_IDS.tenants.acme}/bundles/${data.exportConfig.bundle.id}.zip`,
+      );
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      return Buffer.concat(chunks);
+    };
+    const reads = await exported();
+    // Q-923: an unscheduled inbound channel and its own route to `demo-out`, as the demo route's
+    // legs are, for the `runRoute` action.
+    const manualIn = {
+      code: 'manual-in',
+      name: 'manual-in',
+      direction: 'IN',
+      type: 'sftp',
+      settings: { ...connection, inboundPath: '/upload/manual', minAgeSeconds: 0 },
+    };
+    const manualId = await upsert(manualIn);
+    const { routes } = await asAcme<{
+      routes: {
+        code: string;
+        mode: string;
+        inbound: { editype: string | null; unknownPartnerPolicy: string }[];
+      }[];
+    }>('{ routes { code mode inbound { editype unknownPartnerPolicy } } }');
+    const demo = routes.find((r) => r.code === 'DEMO-ORDERS');
+    const leg = demo?.inbound[0];
+    if (demo === undefined || leg === undefined) throw new Error('acme has no demo route');
+    const manualRoute = (active: boolean) => ({
+      code: 'MANUAL-ORDERS',
+      name: 'MANUAL-ORDERS',
+      mode: demo.mode,
+      active,
+      settings: {},
+      inbound: [{ channelId: manualId, ...leg, seq: 1 }],
+      outbound: [{ channelId: DEMO_IDS.channels.out, mergePolicy: { kind: 'none' }, seq: 1 }],
+    });
+    const upsertRoute = async (input: Record<string, unknown>): Promise<string> => {
+      const answer = await asAcme<{
+        upsertRoute: { route: { id: string } | null; errors: unknown[] };
+      }>(
+        'mutation ($input: RouteInput!) { upsertRoute(input: $input) { route { id } errors { code field } } }',
+        { input },
+      );
+      expect(answer.upsertRoute.errors).toEqual([]);
+      return answer.upsertRoute.route?.id ?? '';
+    };
+    const routeId = await upsertRoute(manualRoute(true));
+    const actions = await exported();
+    // acme as it was for the later exports: the extra route and channel inactive.
+    await upsertRoute({ ...manualRoute(false), id: routeId });
+    await upsert({ ...manualIn, id: manualId, active: false });
     await upsert(demoIn);
     await upsert(demoOut);
-    return Buffer.concat(chunks);
+    return { reads, actions };
   }
 
   const httpOut = { settings: { url: '{twin.url}/capture/{scenario}' } };
@@ -1290,35 +1342,41 @@ describe('WP-608g status faults, actions and reads on the stand-in', () => {
   });
 
   it('WP-608g AC3 REQ-API-006 REQ-API-009 Q-882 retry, resend, reprocess, runRoute and testChannel pass on aws against an API that accepts persisted documents only', async () => {
-    const root = await scenarios({
-      'a-actions': {
-        secrets,
-        channels: { 'demo-out': httpOut },
-        steps: [
-          status(400),
-          drop,
-          { do: 'wait', until: { artifacts: [{ match: outFile, status: 'error' }] } },
-          { do: 'fault', fault: 'channel', channel: 'demo-out', mode: 'clear' },
-          { do: 'action', action: 'retry', target: { match: outFile }, as: 'operator' },
-          { do: 'action', action: 'resend', target: { match: outFile } },
-          {
-            do: 'action',
-            action: 'reprocess',
-            target: { match: { kind: 'file', direction: 'in' } },
+    const root = await scenarios(
+      {
+        'a-actions': {
+          // Q-923: `manual-in` is polled by `runRoute` only; its twin folder is prepared too.
+          secrets: { ...secrets, 'manual-in': { password: SFTP_PASSWORD } },
+          channels: { 'demo-out': httpOut },
+          steps: [
+            status(400),
+            drop,
+            { do: 'wait', until: { artifacts: [{ match: outFile, status: 'error' }] } },
+            { do: 'fault', fault: 'channel', channel: 'demo-out', mode: 'clear' },
+            { do: 'action', action: 'retry', target: { match: outFile }, as: 'operator' },
+            { do: 'action', action: 'resend', target: { match: outFile } },
+            {
+              do: 'action',
+              action: 'reprocess',
+              target: { match: { kind: 'file', direction: 'in' } },
+            },
+            // Q-923: a route whose inbound channel has no schedule, so no scheduled poll holds its
+            // lease when the manual poll comes (Q-300 point 2); the drop above is on DEMO-ORDERS.
+            { do: 'action', action: 'runRoute', target: { route: 'MANUAL-ORDERS' } },
+            { do: 'action', action: 'testChannel', target: { channel: 'demo-in' } },
+          ],
+          expect: {
+            // Retry, resend and reprocess each deliver once more.
+            extraOutbound: [{ channel: 'demo-out', name: '*' }],
+            runs: ['retry', 'resend', 'reprocess', 'manual'].map((trigger) => ({
+              match: { trigger },
+              status: 'ok',
+            })),
           },
-          { do: 'action', action: 'runRoute', target: { route: 'DEMO-ORDERS' } },
-          { do: 'action', action: 'testChannel', target: { channel: 'demo-in' } },
-        ],
-        expect: {
-          // Retry, resend and reprocess each deliver once more.
-          extraOutbound: [{ channel: 'demo-out', name: '*' }],
-          runs: ['retry', 'resend', 'reprocess', 'manual'].map((trigger) => ({
-            match: { trigger },
-            status: 'ok',
-          })),
         },
       },
-    });
+      actionsBundle,
+    );
     const aws = await awsRun(root);
     expect(failures(aws)).toEqual({});
     clean(aws.printed);

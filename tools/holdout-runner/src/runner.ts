@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
 import type { Clock } from '@spur/ports';
+import { REQUEST_TIMEOUT_MS, sessionClosed, sleepUnless } from './abort.ts';
 import { cannotRun, rootOf } from './capabilities.ts';
 import {
   artifactSymptoms,
@@ -24,6 +25,7 @@ import {
   type ChannelBinding,
   cleanupOf,
   type Session,
+  SetupError,
   type Target,
 } from './target.ts';
 
@@ -53,22 +55,57 @@ export interface RunOptions {
   features?: Readonly<Record<Feature, boolean>>;
   /** Console journeys (WP-314m); without it a `console` step fails. */
   console?: ConsoleRunner;
+  /**
+   * WP-608j: how long past the time budget the runner waits for reads still pending (one request
+   * bound, default 30 s); then the scenario fails with `TIMEOUT`.
+   */
+  readBoundMs?: number;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
-/** Sleeps `ms`, or less when `stop` aborts first. */
-const sleepUnless = (ms: number, stop: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (stop.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      stop.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, Math.max(0, ms));
-    stop.addEventListener('abort', done);
+/** `pause`, ended early when `signal` aborts (WP-608j: the session closed). */
+function pauseUnless(
+  pause: ((ms: number) => Promise<void>) | undefined,
+  signal: AbortSignal | undefined,
+): (ms: number) => Promise<void> {
+  if (signal === undefined) return pause ?? sleep;
+  if (pause === undefined) return (ms) => sleepUnless(ms, signal);
+  return (ms) =>
+    signal.aborted
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          // Removed when the pause ends first, so a long poll loop does not pile listeners up.
+          const done = () => {
+            signal.removeEventListener('abort', done);
+            resolve();
+          };
+          signal.addEventListener('abort', done);
+          void pause(ms).then(done);
+        });
+}
+
+/**
+ * `work`, or a `TIMEOUT` failure after `ms` (WP-608j deliverable 5): a read that would end after
+ * the deadline is not waited for beyond it plus one request bound. Real time, as the requests'
+ * own bounds are: a test's instant `sleep` must not end reads that are still answering.
+ */
+function readWithin<T>(work: Promise<T>, ms: number, boundMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new SetupError(
+            `the reads did not end within the time budget (TIMEOUT after ${boundMs / 1000} s)`,
+          ),
+        ),
+      Math.max(0, ms),
+    );
   });
+  late.catch(() => {});
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 /** The `expect` of a manifest and of its wait steps, for format 2; none for format 1. */
 function observationsOf(scenario: Scenario): Partial<Expect2>[] {
@@ -154,7 +191,8 @@ export async function runScenario(
   const clock = options.clock ?? new SystemClock();
   const now = () => clock.now().getTime();
   const pollMs = options.pollMs ?? 500;
-  const pause = options.sleep ?? sleep;
+  const readBoundMs = options.readBoundMs ?? REQUEST_TIMEOUT_MS;
+  let pause = options.sleep ?? sleep;
   const m = scenario.manifest;
   /** The last result made: the clean-up's remains are added to it when the session closes. */
   let last: ScenarioResult | undefined;
@@ -220,9 +258,24 @@ export async function runScenario(
   } catch (error) {
     return withCleanup(result([`setup failed: ${safe(error)}`]), cleanupOf(error));
   }
+  // WP-608j: a closed session ends every pause, step delay and wait at once.
+  pause = pauseUnless(options.sleep, session.signal);
+  /** Set once the budget is known: reads are not waited for past it plus one request bound. */
+  let readsUntil = Number.POSITIVE_INFINITY;
+  const bound = <T>(work: Promise<T>): Promise<T> => {
+    // A read once the session has closed is not waited for: the scenario ends at this check.
+    if (session.signal?.aborted === true) {
+      work.catch(() => {});
+      return Promise.reject(sessionClosed('the scenario session'));
+    }
+    return readsUntil === Number.POSITIVE_INFINITY
+      ? work
+      : readWithin(work, readsUntil - now(), readBoundMs);
+  };
   /** Unmet expectations and the outbound match, read once. */
   const observations: Observations = m.format === 2 ? m.expect : {};
-  const evaluate = async () => {
+  const evaluate = () => bound(evaluateOnce());
+  const evaluateOnce = async () => {
     const seen = await observe(session, needsEvents(observations));
     const matched = outboundSymptoms(m, seen.outbound, expected, grammars);
     const unmet = [
@@ -246,6 +299,7 @@ export async function runScenario(
   try {
     const start = now();
     let deadline = start + m.timeBudgetSeconds * 1000;
+    readsUntil = deadline + readBoundMs;
     let dropFailure: string | undefined;
     let dropped = false;
     let drops: Promise<void> = Promise.resolve();
@@ -259,6 +313,8 @@ export async function runScenario(
           sleep: pause,
           pollMs,
           deadline,
+          bound,
+          ...(session.signal === undefined ? {} : { signal: session.signal }),
           captures,
           grammars,
           ...(consoleScenario === undefined ? {} : { console: consoleScenario }),
@@ -280,11 +336,17 @@ export async function runScenario(
     } else {
       const inbound = m.inbound ?? [];
       deadline = start + (inbound[0]?.afterSeconds ?? 0) * 1000 + m.timeBudgetSeconds * 1000;
+      readsUntil = deadline + readBoundMs;
       drops = (async () => {
         for (const item of inbound) {
-          await sleepUnless(start + item.afterSeconds * 1000 - now(), stop.signal);
+          await sleepUnless(
+            start + item.afterSeconds * 1000 - now(),
+            session.signal === undefined
+              ? stop.signal
+              : AbortSignal.any([stop.signal, session.signal]),
+          );
           // No drop into a session that has ended.
-          if (stop.signal.aborted) return;
+          if (stop.signal.aborted || session.signal?.aborted === true) return;
           await session.drop(item.channel, item.name ?? basename(item.file), await file(item.file));
         }
         dropped = true;
