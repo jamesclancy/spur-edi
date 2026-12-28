@@ -1,0 +1,24 @@
+{
+  "sheets": [
+    {
+      "name": "Orders",
+      "rows": [
+        ["recordType", "orderNumber", "orderDate", "buyer"],
+        [
+          "HDR",
+          "PO-1",
+          {
+            "date": "2026-12-21"
+          },
+          "ACME Buyer"
+        ],
+        ["LIN", 1, "A", 12.5],
+        ["LIN", 2, "B", 0.30000000000000004],
+        ["LIN", 3, "C", 1e21],
+        ["LIN", 4, "D", 1e-7],
+        ["LIN", 5, "E", -0.0],
+        ["LIN", 6, "F", -42.125]
+      ]
+    }
+  ]
+}

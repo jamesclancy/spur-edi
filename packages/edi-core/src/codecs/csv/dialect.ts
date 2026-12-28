@@ -39,6 +39,9 @@ function structureRecords(nodes: readonly StructureNode[], out: Set<string>): Se
   return out;
 }
 
+/** `CSV`, or `XLSX` for the xlsx codec, which shares the row model (WP-705). */
+const label = (grammar: GrammarDocument): string => grammar.editype.toUpperCase();
+
 /** Reads the CSV settings of `grammar`; defaults are `,` and `"`, no header (RFC 4180). */
 export function csvDialect(grammar: GrammarDocument): CsvDialect {
   const syntax = grammar.syntax ?? {};
@@ -47,7 +50,7 @@ export function csvDialect(grammar: GrammarDocument): CsvDialect {
   if (recordIdColumn === undefined && ids.length !== 1) {
     throw new SpurError(
       'GRAMMAR_INVALID',
-      `CSV grammar ${grammar.messageType} needs recordIdColumn when its structure has ${ids.length} records`,
+      `${label(grammar)} grammar ${grammar.messageType} needs recordIdColumn when its structure has ${ids.length} records`,
       { details: { messageType: grammar.messageType, records: ids.length } },
     );
   }

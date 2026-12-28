@@ -83,7 +83,7 @@ catalog:
   # ADR-004: mapping script compiler (WP-201); also WP-206's dev-only typegen bundle test.
   esbuild: 0.28.2
   fast-check: 5.0.1
-  # WP-522: config bundle zip archives (Q-069 point 9, ADR-011).
+  # WP-522: config bundle zip archives (Q-069 point 9, ADR-011); WP-705: xlsx packages (Q-938).
   fflate: 0.8.3
   graphql: 16.15.0
   graphql-yoga: 5.24.6

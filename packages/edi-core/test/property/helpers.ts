@@ -70,6 +70,7 @@ function loadSample(editype: string): EffectiveGrammar {
     tradacoms: ['tradacoms/ZZDEMO_1.sample.yaml', 'yaml'],
     x12: ['x12/ZZ_DEMO_ORDER.sample.yaml', 'yaml'],
     xml: ['xml/acme_order_v1.sample.yaml', 'yaml'],
+    xlsx: ['xlsx/acme_order_v1.sample.yaml', 'yaml'],
   };
   const [file, format] = files[editype] as [string, 'yaml' | 'json'];
   const doc = parseGrammar(SAMPLES[`../../../grammar-packs/samples/${file}`] ?? '', format);

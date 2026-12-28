@@ -1,0 +1,8 @@
+[
+  {
+    "code": "PARSE_SYNTAX",
+    "severity": "warning",
+    "message": "Cell D4 has a formula without a cached value; formulas are not evaluated",
+    "segment": 4
+  }
+]

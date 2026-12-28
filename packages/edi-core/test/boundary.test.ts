@@ -17,8 +17,17 @@ const sources = import.meta.glob('../src/**/*.ts', {
 });
 
 // WP-103 adds iconv-lite (charsets) and decimal.js (exact decimals), WP-107 saxes (streaming XML),
-// all allowed by ADR-011.
-const ALLOWED = ['@spur/domain', '@spur/grammar', 'decimal.js', 'iconv-lite', 'saxes', 'zod'];
+// all allowed by ADR-011. WP-705 adds fflate for xlsx zip packages: the one dependency Q-743
+// allows (Q-938); ADR-011 already lists it for bundle archives.
+const ALLOWED = [
+  '@spur/domain',
+  '@spur/grammar',
+  'decimal.js',
+  'fflate',
+  'iconv-lite',
+  'saxes',
+  'zod',
+];
 
 const IMPORT =
   /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -37,7 +46,7 @@ describe('package boundary (AC8)', () => {
     }
   });
 
-  it('REQ-CON-002 depends only on domain, grammar, zod, decimal.js, iconv-lite and saxes at runtime', () => {
+  it('REQ-CON-002 depends only on domain, grammar, zod, decimal.js, fflate, iconv-lite and saxes at runtime', () => {
     expect(Object.keys(pkg.dependencies).sort()).toEqual(ALLOWED);
   });
 });

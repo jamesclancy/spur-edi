@@ -1,0 +1,37 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-1",
+            "buyer": {
+              "name": "ACME Buyer"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "quantity": "7"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "item": "X"
+          }
+        }
+      ]
+    }
+  ]
+}

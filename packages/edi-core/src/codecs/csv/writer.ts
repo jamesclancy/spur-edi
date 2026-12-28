@@ -21,6 +21,14 @@ interface Location {
   readonly field?: string;
 }
 
+/** One row a tree writes: the header row has no record id. */
+export interface CsvRow {
+  /** Cell texts, formatted, trailing empty ones dropped; empty for a record with no values. */
+  readonly cells: readonly string[];
+  readonly recordId?: string;
+  readonly nodePath?: string;
+}
+
 const EXTRA_KEY = new RegExp(`^${CSV_EXTRA_PREFIX}([1-9]\\d*)$`);
 
 function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
@@ -37,6 +45,7 @@ export class CsvWriter {
   }
 
   readonly #dialect: CsvDialect;
+  readonly #rows: CsvRow[] = [];
   readonly #lines: string[] = [];
   #charsetProblem = false;
 
@@ -44,16 +53,28 @@ export class CsvWriter {
     this.#dialect = dialect;
   }
 
-  write(tree: Node): Uint8Array {
+  /** The rows of `tree`, the header row first when the grammar has one (the xlsx writer, WP-705). */
+  rows(tree: Node): CsvRow[] {
     const { header, headerRecord, records } = this.#dialect;
     if (header) {
       // SPEC-Q-158 point 1: the header row names the first structure record's fields.
       const ids = (headerRecord === undefined ? [] : (records[headerRecord]?.fields ?? [])).map(
         (f) => f.id,
       );
-      this.#line(ids, undefined);
+      this.#rows.push({ cells: ids });
     }
     this.#container(tree, '');
+    return this.#rows;
+  }
+
+  write(tree: Node): Uint8Array {
+    for (const { cells, recordId, nodePath } of this.rows(tree)) {
+      if (recordId === undefined) this.#line(cells, undefined);
+      // SPEC-Q-158 point 5: a record with no values is written as `""` so it stays a line.
+      else if (cells.length === 0) {
+        this.#lines.push(`${this.#dialect.quote}${this.#dialect.quote}${CSV_LINE_END}`);
+      } else this.#line(cells, { recordId, nodePath: nodePath ?? '' });
+    }
     const text = this.#lines.join('');
     const encoded = encode(text, this.#dialect.charset);
     if (encoded.ok && !this.#charsetProblem) return encoded.bytes;
@@ -107,13 +128,11 @@ export class CsvWriter {
     // The record id column always holds the node's record id.
     if (column !== undefined) cells[column - 1] = node.rec;
     const filled = Array.from(cells, (cell) => cell ?? '');
-    const used = filled.slice(0, lastPresent(filled) + 1);
-    // SPEC-Q-158 point 5: a record with no values is written as `""` so it stays a line.
-    if (used.length === 0) {
-      this.#lines.push(`${this.#dialect.quote}${this.#dialect.quote}${CSV_LINE_END}`);
-      return;
-    }
-    this.#line(used, { recordId: node.rec, nodePath });
+    this.#rows.push({
+      cells: filled.slice(0, lastPresent(filled) + 1),
+      recordId: node.rec,
+      nodePath,
+    });
   }
 
   #line(cells: readonly string[], at: Location | undefined): void {

@@ -37,6 +37,9 @@ import {
 } from './helpers.ts';
 
 const params = propertyParams();
+const PRINTABLE_ASCII = Array.from({ length: 0x7f - 0x20 }, (_, i) =>
+  String.fromCharCode(0x20 + i),
+).join('');
 
 /** Fails with the issues, so a counterexample report shows them. */
 function expectNoErrors(issues: readonly Issue[], step: string): void {
@@ -60,6 +63,8 @@ interface Suite {
   readonly editype: string;
   readonly options?: TreeFromGrammarOptions;
   readonly fill?: (tree: Node) => Node;
+  /** False when `fill` sets no trailer counts. */
+  readonly counts?: false;
 }
 
 const SUITES: readonly Suite[] = [
@@ -74,7 +79,22 @@ const SUITES: readonly Suite[] = [
   { editype: 'tradacoms', options: { records: tradacomsRecords }, fill: fillTradacomsCounts },
   { editype: 'x12', options: { records: x12Records }, fill: fillX12Counts },
   { editype: 'xml' },
+  // WP-705 AC2: as for CSV, a cell cannot escape the component separator `|`, and column 1 holds
+  // the record id.
+  {
+    editype: 'xlsx',
+    options: { alphabet: PRINTABLE_ASCII.replace('|', '') },
+    fill: withRecordIds,
+    counts: false,
+  },
 ];
+
+/** Sets each record's `recordType` (the record id column) to its record id. */
+function withRecordIds(node: Node): Node {
+  if (node.c === undefined) node.f.recordType = node.rec;
+  for (const child of node.c ?? []) withRecordIds(child);
+  return node;
+}
 
 describe('WP-112 property round trip per sample grammar', () => {
   for (const suite of SUITES) {
@@ -112,7 +132,7 @@ function withWrongCounts(node: Node): Node {
 }
 
 describe('WP-112 serialization fills counts', () => {
-  for (const suite of SUITES.filter((s) => s.fill !== undefined)) {
+  for (const suite of SUITES.filter((s) => s.fill !== undefined && s.counts !== false)) {
     const grammar = sampleGrammar(suite.editype);
     const fill = suite.fill as (tree: Node) => Node;
     it(

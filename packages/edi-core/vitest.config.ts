@@ -26,6 +26,8 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 90 }), {
         'src/codecs/edifact/**': { lines: 90, branches: 90 },
         // WP-702: the same bar for the TRADACOMS codec module.
         'src/codecs/tradacoms/**': { lines: 90, branches: 90 },
+        // WP-705: the same bar for the xlsx codec module.
+        'src/codecs/xlsx/**': { lines: 90, branches: 90 },
       },
     },
   },

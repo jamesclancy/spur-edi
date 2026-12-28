@@ -103,10 +103,8 @@ describe('inbound leg and editype', () => {
     expect(templateLike.map(sniff)).not.toContain('template');
   });
 
-  it.each([
-    ['xlsx', 'PK\u0003\u0004'],
-    ['template', 'Order PO-1'],
-  ])(
+  // WP-705 registers the xlsx codec; template still has none.
+  it.each([['template', 'Order PO-1']])(
     'section-8 CR-043 a %s leg without a codec ends the file CONFIG_INVALID naming the editype',
     async (editype, input) => {
       const { failed, file, documents } = await run(input, {
@@ -119,10 +117,11 @@ describe('inbound leg and editype', () => {
     },
   );
 
-  it('section-8 CR-043 a sniffed xlsx file without a codec is CONFIG_INVALID naming xlsx', async () => {
+  it('section-8 CR-043 WP-705 a sniffed xlsx file fails on its grammar, not on a missing codec', async () => {
     const { file, documents } = await run('PK\u0003\u0004', { leg: { messageType: 'ZZ' } });
+    // The codec is registered, so the file fails on the missing grammar, not on the editype.
     expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
-    expect(file.error?.message).toContain('xlsx');
+    expect(file.error?.message).toBe('No published grammar for the message type');
     expect(documents).toEqual([]);
   });
 

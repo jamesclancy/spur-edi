@@ -66,6 +66,12 @@ Dependencies allowed in P6 work packages, each subject to the section 17 license
 | `@opennextjs/aws` (MIT), build time only | `apps/web` dev dependency, the OpenNext AWS build of the console (`build:aws`); the CDK construct that deploys its output is in-repo (WP-603) | Q-695 |
 | `@aws-sdk/client-athena` and `@aws-sdk/client-cloudwatch` (Apache-2.0), at the catalog's AWS SDK version | `packages/adapters-aws` only, served from `@spur/adapters-aws/cost`: the Athena query and the `DocumentsParsed` sum of `spur-cost daily` (WP-608c, NFR-10) | Q-868 |
 
+Dependencies allowed in P7 work packages, each subject to the section 17 license gate:
+
+| Package | Allowed in | Source |
+| --- | --- | --- |
+| `fflate` (MIT), at the catalog version already used by `packages/graphql` | `packages/edi-core`, the zip container of xlsx workbooks; the SpreadsheetML reader and writer are in-repo, with `saxes` (WP-705) | Q-743, Q-938 |
+
 ## Alternatives
 - Section 20 lists no decision or alternatives for these libraries. Section 5's reasons for each choice are: Yoga is built on the Fetch API and runs on Lambda and Node unchanged; Pothos gives type-safe resolvers; Zod gives one schema for API input, config JSON and channel settings; the channel clients are mature MIT or Apache-licensed clients; Powertools and ADOT give structured logs, EMF metrics and traces. The spec names no alternatives to compare.
 - The Rust codec alternative for EDI codecs is D-01, recorded in ADR-001.

@@ -1,0 +1,15 @@
+{
+  "sheets": [
+    {
+      "name": "Orders",
+      "rows": [
+        ["recordType", "orderNumber", "orderDate", "buyer"],
+        ["HDR", "PO-1", null, "ACME Buyer|"],
+        [],
+        ["LIN", 1, "", 7],
+        [null, "", null],
+        ["LIN", null, "X"]
+      ]
+    }
+  ]
+}

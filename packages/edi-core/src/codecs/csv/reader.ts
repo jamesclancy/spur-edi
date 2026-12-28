@@ -11,8 +11,7 @@ import { CSV_EXTRA_PREFIX, type CsvDialect } from './dialect.ts';
 import type { CsvLine } from './tokenizer.ts';
 
 interface At {
-  readonly line: number;
-  readonly offset: number;
+  readonly line: CsvLine;
   readonly recordId: string;
 }
 
@@ -25,11 +24,30 @@ export class CsvRecordReader {
   readonly #dialect: CsvDialect;
   readonly #issues: IssueLog;
   readonly #maxNodes: number;
+  readonly #unit: 'line' | 'row';
 
-  constructor(dialect: CsvDialect, issues: IssueLog, maxNodes = MAX_TREE_NODES) {
+  /** `unit` names a source line in issues: CSV lines carry a byte offset, xlsx rows (WP-705) none. */
+  constructor(
+    dialect: CsvDialect,
+    issues: IssueLog,
+    maxNodes = MAX_TREE_NODES,
+    unit: 'line' | 'row' = 'line',
+  ) {
     this.#dialect = dialect;
     this.#issues = issues;
     this.#maxNodes = maxNodes;
+    this.#unit = unit;
+  }
+
+  /** Where `line` sits: its number, and its byte offset for CSV. */
+  #at(line: CsvLine): { segment: number; offset?: number } {
+    return this.#unit === 'line'
+      ? { segment: line.line, offset: line.offset }
+      : { segment: line.line };
+  }
+
+  #name(line: CsvLine): string {
+    return `${this.#unit === 'line' ? 'Line' : 'Row'} ${line.line}`;
   }
 
   *records(lines: Iterable<CsvLine>): Generator<RecordToken> {
@@ -46,12 +64,14 @@ export class CsvRecordReader {
       const token = this.#record(line);
       if (token === undefined) continue;
       if (!nodes.take(token.id)) {
+        const where =
+          this.#unit === 'line' ? `Line ${line.line}, byte ${line.offset}` : `Row ${line.line}`;
+        const rest = this.#unit === 'line' ? 'input' : 'sheet';
         this.#issues.keep({
           code: 'PARSE_STRUCTURE',
           severity: 'error',
-          message: `Line ${line.line}, byte ${line.offset} makes the tree hold more than ${nodes.max} nodes; the rest of the input is not read`,
-          segment: line.line,
-          offset: line.offset,
+          message: `${where} makes the tree hold more than ${nodes.max} nodes; the rest of the ${rest} is not read`,
+          ...this.#at(line),
         });
         return;
       }
@@ -67,18 +87,20 @@ export class CsvRecordReader {
       this.#issues.push({
         code: 'PARSE_STRUCTURE',
         severity: 'error',
-        message: `Line ${line.line} has no record id in column ${column}`,
-        segment: line.line,
-        offset: line.offset,
+        message: `${this.#name(line)} has no record id in column ${column}`,
+        ...this.#at(line),
       });
       return undefined;
     }
     const def = this.#dialect.records[id];
     const defs = def?.fields ?? [];
-    const at: At = { line: line.line, offset: line.offset, recordId: id };
+    const at: At = { line, recordId: id };
     const fields: Record<string, FieldValue> = {};
-    line.cells.forEach((cell, j) => {
-      if (cell === '') return;
+    // By key, so a sparse row (xlsx, WP-705) costs its cells present, not its last column.
+    for (const key of Object.keys(line.cells)) {
+      const j = Number(key);
+      const cell = line.cells[j] as string;
+      if (cell === '') continue;
       const field = defs[j];
       if (field === undefined) {
         // Unknown records are reported by the structure engine; only known ones are checked here.
@@ -90,11 +112,11 @@ export class CsvRecordReader {
           );
         }
         setField(fields, `${CSV_EXTRA_PREFIX}${j + 1}`, cell);
-        return;
+        continue;
       }
       this.#field(fields, field, cell, at);
-    });
-    return { id, fields, segment: line.line, offset: line.offset };
+    }
+    return { id, fields, ...this.#at(line) };
   }
 
   /** Sets the value of `field` from its cell; empty values stay absent (Q-126 point 4). */
@@ -154,11 +176,10 @@ export class CsvRecordReader {
     this.#issues.push({
       code: 'PARSE_STRUCTURE',
       severity: this.#dialect.unknown,
-      message: `${message} (line ${at.line})`,
+      message: `${message} (${this.#unit} ${at.line.line})`,
       recordId: at.recordId,
       field,
-      segment: at.line,
-      offset: at.offset,
+      ...this.#at(at.line),
     });
   }
 }

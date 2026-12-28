@@ -1,0 +1,77 @@
+{
+  "rec": "acme_order_v1",
+  "f": {},
+  "c": [
+    {
+      "rec": "ORDER",
+      "f": {},
+      "c": [
+        {
+          "rec": "HDR",
+          "f": {
+            "recordType": "HDR",
+            "orderNumber": "PO-1",
+            "orderDate": "2026-12-21",
+            "buyer": {
+              "name": "ACME Buyer"
+            }
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "1",
+            "item": "A",
+            "quantity": "12.5"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "2",
+            "item": "B",
+            "quantity": "0.30000000000000004"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "3",
+            "item": "C",
+            "quantity": "1000000000000000000000"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "4",
+            "item": "D",
+            "quantity": "0.0000001"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "5",
+            "item": "E",
+            "quantity": "0"
+          }
+        },
+        {
+          "rec": "LIN",
+          "f": {
+            "recordType": "LIN",
+            "lineNumber": "6",
+            "item": "F",
+            "quantity": "-42.125"
+          }
+        }
+      ]
+    }
+  ]
+}

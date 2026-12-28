@@ -1,0 +1,45 @@
+{
+  "sharedStrings": true,
+  "sheets": [
+    {
+      "name": "Orders",
+      "rows": [
+        ["recordType", "orderNumber", "orderDate", "buyer"],
+        [
+          "HDR",
+          {
+            "formula": "CONCAT(\"PO-\",\"1\")",
+            "cached": "PO-1"
+          },
+          {
+            "date": "2026-12-21"
+          },
+          "ACME Buyer"
+        ],
+        [
+          "LIN",
+          {
+            "formula": "ROW()-2",
+            "cached": 1
+          },
+          "WIDGET-9",
+          {
+            "formula": "2*2",
+            "cached": 4
+          }
+        ],
+        [
+          "LIN",
+          2,
+          {
+            "formula": "TRUE()",
+            "cached": true
+          },
+          {
+            "formula": "B4*3"
+          }
+        ]
+      ]
+    }
+  ]
+}

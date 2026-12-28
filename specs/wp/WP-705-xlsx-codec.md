@@ -24,7 +24,7 @@ library Q-743 allows is added to `packages/edi-core` only and passes the license
 - [ ] AC4 A formula cell yields its cached value; no formula is evaluated (a workbook whose formula has no cached value yields an absent field and a warning).
 - [ ] AC5 A macro-enabled workbook and a file that is not a zip are refused with `PARSE_SYNTAX`.
 - [ ] AC6 A workbook whose rows would pass `MAX_TREE_NODES` stops with the node-limit issue kept (REQ-GRM-004).
-- [ ] AC7 The new dependency passes `pnpm license:check` and osv-scanner, and only `packages/edi-core` declares it.
+- [ ] AC7 The new dependency passes `pnpm license:check` and osv-scanner, and no other package gains the dependency (Q-938: `fflate`, already declared elsewhere before WP-705).
 
 ## Test plan
 Codec unit and golden tests; the property suite for the sample grammar (semantic equality).

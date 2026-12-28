@@ -25,6 +25,7 @@
     "@spur/domain": "workspace:*",
     "@spur/grammar": "workspace:*",
     "decimal.js": "catalog:",
+    "fflate": "catalog:",
     "iconv-lite": "catalog:",
     "saxes": "catalog:",
     "zod": "catalog:"
