@@ -1,7 +1,7 @@
-import { ROLES, type Role } from '@spur/domain';
+import { type ClockLike, ROLES, type Role } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import { mfaRequired } from '../src/errors.ts';
-import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
+import { createMockWorld, FIXTURE_NOW, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
 import type { World } from '../src/records.ts';
 import { MFA_LOCKOUT_MESSAGE } from '../src/schema/admin.ts';
 import { createStubContext, fixedClock, STUB_PRINCIPAL } from '../src/stub-context.ts';
@@ -19,9 +19,10 @@ const as = (
     world?: World;
     tenantId?: string;
     kind?: 'user' | 'api-key';
+    clock?: ClockLike;
   } = {},
 ) =>
-  createStubContext(options.world ?? createMockWorld(), fixedClock(), {
+  createStubContext(options.world ?? createMockWorld(), options.clock ?? fixedClock(), {
     ...STUB_PRINCIPAL,
     kind: options.kind ?? 'user',
     tenantId: options.tenantId ?? acme,
@@ -95,12 +96,24 @@ describe('CR-041 setTenantMfaRequired and Tenant.mfaRequired', () => {
   });
 
   it('WP-711 AC3 turning it off needs no MFA session and is audited', async () => {
+    // The two changes happen a minute apart: under one fixed instant both audit rows share `at`,
+    // and the newest-first order then falls to the random bits of their UUIDv7 ids.
+    const later = fixedClock(new Date(Date.parse(FIXTURE_NOW) + 60_000).toISOString());
     const world = createMockWorld();
     await run(SET, { required: true }, as('admin', { world, mfa: true }));
-    const off = await run(SET, { required: false }, as('admin', { world }));
+    const off = await run(SET, { required: false }, as('admin', { world, clock: later }));
     expect(off.data?.setTenantMfaRequired.tenant).toEqual({ id: acme, mfaRequired: false });
+    expect((await mfaOf(world))[acme]).toBe(false);
     const audit = await run(AUDIT, {}, as('admin', { world }));
-    expect(audit.data?.auditEvents.edges[0].node.after).toEqual({ mfaRequired: false });
+    expect(
+      audit.data?.auditEvents.edges.map((e: { node: { before: unknown; after: unknown } }) => [
+        e.node.before,
+        e.node.after,
+      ]),
+    ).toEqual([
+      [{ mfaRequired: true }, { mfaRequired: false }],
+      [{ mfaRequired: false }, { mfaRequired: true }],
+    ]);
   });
 
   it('WP-711 AC4 section 15 non-admin roles get FORBIDDEN from the mutation', async () => {
