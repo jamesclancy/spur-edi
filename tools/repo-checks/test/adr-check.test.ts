@@ -6,6 +6,7 @@ import {
   checkAdrDirectory,
   checkAdrFile,
   checkAdrIndex,
+  checkAdrNumbering,
   parseAdr,
 } from '../src/adr-check.ts';
 import { fixture, readFixture, readRepoFile, repoRoot } from './helpers.ts';
@@ -69,11 +70,41 @@ describe('adr-check (heading check)', () => {
   });
 });
 
-describe('ADR-001 to ADR-012 in specs/adr', () => {
-  it('REQ-CON-009 WP-009 AC1 twelve ADR files 001 to 012 exist and pass the heading check', () => {
-    expect(adrFiles().map((f) => f.slice(0, 3))).toEqual(
-      Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(3, '0')),
-    );
+const numbered = (...numbers: number[]) =>
+  numbers.map((n) => `${String(n).padStart(3, '0')}-decision-${n}.md`);
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+describe('adr-check (numbering)', () => {
+  it('REQ-CON-009 WP-009 AC1 adr-check accepts ADRs after 012 when numbering is contiguous', () => {
+    expect(checkAdrNumbering(numbered(...range(1, 12)))).toEqual([]);
+    expect(checkAdrNumbering(numbered(...range(1, 14)))).toEqual([]);
+  });
+
+  it('REQ-CON-009 WP-009 AC1 adr-check fails a gap in numbering (001 to 012 then 014)', () => {
+    expect(checkAdrNumbering(numbered(...range(1, 12), 14))).toEqual([
+      { path: '014-decision-14.md', problem: 'expected ADR number 013 at this position' },
+    ]);
+  });
+
+  it('REQ-CON-009 WP-009 AC1 adr-check fails a duplicate ADR number', () => {
+    const files = [...numbered(...range(1, 12)), '012-another-decision.md'].sort();
+    expect(checkAdrNumbering(files)).toEqual([
+      {
+        path: '012-decision-12.md',
+        problem: 'duplicate ADR number 012 (also 012-another-decision.md)',
+      },
+      { path: '012-decision-12.md', problem: 'expected ADR number 013 at this position' },
+    ]);
+  });
+});
+
+describe('ADR-001 to ADR-012 and later ADRs in specs/adr', () => {
+  it('REQ-CON-009 WP-009 AC1 ADR files 001 to 012 exist, later ADRs follow on, all pass the heading check', () => {
+    const numbers = adrFiles().map((f) => f.slice(0, 3));
+    expect(numbers.length).toBeGreaterThanOrEqual(12);
+    expect(numbers.slice(0, 12)).toEqual(range(1, 12).map((n) => String(n).padStart(3, '0')));
+    expect(numbers).toEqual(range(1, numbers.length).map((n) => String(n).padStart(3, '0')));
     expect(checkAdrDirectory(adrDir)).toEqual([]);
   });
 

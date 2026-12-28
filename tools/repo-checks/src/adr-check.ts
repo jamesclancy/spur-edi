@@ -94,6 +94,28 @@ export function checkAdrIndex(readme: string, files: readonly string[]): string[
     .map((f) => `README index does not link ${f}`);
 }
 
+/**
+ * Problems with ADR numbering: sorted file names must run 001, 002, ... with no gap and no
+ * duplicate number. Any count is accepted, so ADRs after ADR-012 pass when they follow on.
+ */
+export function checkAdrNumbering(files: readonly string[]): AdrProblem[] {
+  const problems: AdrProblem[] = [];
+  const seen = new Map<string, string>();
+  for (const f of files) {
+    const number = f.slice(0, 3);
+    const first = seen.get(number);
+    if (first === undefined) seen.set(number, f);
+    else problems.push({ path: f, problem: `duplicate ADR number ${number} (also ${first})` });
+  }
+  [...files].sort().forEach((f, i) => {
+    const expected = String(i + 1).padStart(3, '0');
+    if (!f.startsWith(`${expected}-`)) {
+      problems.push({ path: f, problem: `expected ADR number ${expected} at this position` });
+    }
+  });
+  return problems;
+}
+
 /** Checks every ADR in a directory, numbering without gaps from 001, and the README index. */
 export function checkAdrDirectory(dir: string): AdrProblem[] {
   if (!existsSync(dir)) return [];
@@ -103,12 +125,7 @@ export function checkAdrDirectory(dir: string): AdrProblem[] {
   const problems: AdrProblem[] = files.flatMap((f) =>
     checkAdrFile(f, readFileSync(join(dir, f), 'utf8')).map((problem) => ({ path: f, problem })),
   );
-  files.forEach((f, i) => {
-    const expected = String(i + 1).padStart(3, '0');
-    if (!f.startsWith(`${expected}-`)) {
-      problems.push({ path: f, problem: `expected ADR number ${expected} at this position` });
-    }
-  });
+  problems.push(...checkAdrNumbering(files));
   const readmePath = join(dir, 'README.md');
   if (!existsSync(readmePath)) {
     problems.push({ path: 'README.md', problem: 'README.md is missing' });
