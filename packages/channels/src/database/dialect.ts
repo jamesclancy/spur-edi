@@ -1,7 +1,7 @@
 // The dialect seam of the `database` channel (WP-707 deliverable 2): what the adapters need
-// from a database driver. The `pg` dialect is in pg.ts; WP-708 adds MySQL and SQL Server.
+// from a database driver. The dialects are in pg.ts, mysql.ts and mssql.ts (WP-708).
 
-export const DATABASE_DIALECTS = ['postgres'] as const;
+export const DATABASE_DIALECTS = ['postgres', 'mysql', 'mssql'] as const;
 export type DatabaseDialectName = (typeof DATABASE_DIALECTS)[number];
 
 /** A column value as the JSON document carries it (Q-745 point 2). */
@@ -35,6 +35,11 @@ export interface SelectOptions {
    * rows are dropped without being kept, so a capped document stays in memory bounds.
    */
   accept?(row: DatabaseRow): boolean;
+  /**
+   * The watermark column, when the read has one: a dialect whose row cap can lose the query's
+   * own order (SQL Server's TOP over a derived table) orders the capped rows by it again.
+   */
+  orderBy?: string;
 }
 
 /**

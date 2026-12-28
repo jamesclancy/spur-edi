@@ -2,6 +2,8 @@ import { SpurError } from '@spur/domain';
 import { connectEach, connectTargets, type DestinationOptions } from '../destination/index.ts';
 import type { Secrets } from '../types.ts';
 import type { DatabaseDialect, DatabaseDialectName, DatabaseSession } from './dialect.ts';
+import { mssqlDialect } from './mssql.ts';
+import { mysqlDialect } from './mysql.ts';
 import { pgDialect } from './pg.ts';
 import type { DatabaseConnectionSettings } from './settings.ts';
 
@@ -17,18 +19,25 @@ export interface DatabaseAdapterOptions extends DestinationOptions {
   requireTls?: boolean;
   /** The file size cap an inbound document stays under (NFR-06); `maxFileBytesFrom(env)`. */
   maxDocumentBytes?: number;
-  /** Dialects by name; tests replace them. Default: the `pg` dialect. */
+  /** Dialects by name; tests replace them. Default: `pg`, `mysql2` and `mssql` dialects. */
   dialects?: Partial<Record<DatabaseDialectName, DatabaseDialect>>;
 }
 
 export const requiresTls = (options: DatabaseAdapterOptions): boolean =>
   options.requireTls ?? options.destinations.enforce;
 
+const DIALECTS: Record<string, DatabaseDialect> = {
+  postgres: pgDialect,
+  mysql: mysqlDialect,
+  mssql: mssqlDialect,
+};
+
 export function dialectOf(
   options: DatabaseAdapterOptions,
   name: DatabaseDialectName,
 ): DatabaseDialect {
-  const dialect = options.dialects?.[name] ?? (name === 'postgres' ? pgDialect : undefined);
+  const dialect =
+    options.dialects?.[name] ?? (Object.hasOwn(DIALECTS, name) ? DIALECTS[name] : undefined);
   if (dialect === undefined) {
     throw new SpurError('CONFIG_INVALID', 'Unknown database dialect', {
       details: { dialect: name },

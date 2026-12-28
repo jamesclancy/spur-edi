@@ -22,7 +22,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:int": "vitest run --config vitest.int.config.ts"
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "test:mssql": "vitest run --config vitest.mssql.config.ts"
   },
   "dependencies": {
     "@spur/domain": "workspace:*",
@@ -30,6 +31,8 @@
     "basic-ftp": "catalog:",
     "imapflow": "catalog:",
     "mailparser": "catalog:",
+    "mssql": "catalog:",
+    "mysql2": "catalog:",
     "nodemailer": "catalog:",
     "pg": "catalog:",
     "ssh2-sftp-client": "catalog:",
@@ -49,6 +52,7 @@
     "@spur/adapters-local": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
+    "@types/mssql": "catalog:",
     "@types/pg": "catalog:",
     "@types/ssh2": "catalog:",
     "@vitest/coverage-v8": "catalog:",

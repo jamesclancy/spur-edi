@@ -28,6 +28,26 @@ services:
       timeout: 3s
       retries: 60
 
+  # The MySQL twin of the `database` channel (WP-708, Q-746): integration profile only, so
+  # `pnpm stack:up` does not start it; `docker compose --profile integration up mysql` does.
+  mysql:
+    image: mysql:8.4.13
+    profiles: ["integration"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${SPUR_MYSQL_ROOT_PASSWORD:-dev-only-mysql-root}
+      MYSQL_DATABASE: partnerdb
+      MYSQL_USER: partner
+      MYSQL_PASSWORD: ${SPUR_MYSQL_PARTNERDB_PASSWORD:-dev-only-mysql-partnerdb}
+    ports:
+      - "127.0.0.1:${SPUR_MYSQL_PORT:-3306}:3306"
+    volumes:
+      - ./mysql/partnerdb/seed.sql:/docker-entrypoint-initdb.d/20-partnerdb.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
   dynamodb-local:
     image: amazon/dynamodb-local:3.3.2
     # Root only so the process can write the named volume, which Docker creates owned by root.

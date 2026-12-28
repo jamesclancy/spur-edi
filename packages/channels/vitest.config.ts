@@ -8,8 +8,9 @@ export default {
   ...config,
   test: {
     ...config.test,
-    // Integration tests need Docker; `pnpm test:int` runs them (vitest.int.config.ts).
-    exclude: [...(config.test?.exclude ?? []), 'test/**/*.int.test.ts'],
+    // Integration tests need Docker; `pnpm test:int` runs them (vitest.int.config.ts), and
+    // `pnpm test:mssql` the opt-in SQL Server test (vitest.mssql.config.ts).
+    exclude: [...(config.test?.exclude ?? []), 'test/**/*.int.test.ts', 'test/**/*.mssql.test.ts'],
     coverage: {
       ...config.test?.coverage,
       exclude: [

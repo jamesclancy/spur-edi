@@ -156,7 +156,11 @@ export function createDatabaseInboundAdapter(
       name === WATERMARK ? watermark : undefined,
     );
     return inTransaction(session, true, () =>
-      session.select(text, params, { maxRows, ...(accept === undefined ? {} : { accept }) }),
+      session.select(text, params, {
+        maxRows,
+        ...(accept === undefined ? {} : { accept }),
+        ...(s.watermarkColumn === undefined ? {} : { orderBy: s.watermarkColumn }),
+      }),
     );
   };
 

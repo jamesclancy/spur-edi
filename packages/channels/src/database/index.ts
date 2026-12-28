@@ -6,6 +6,8 @@ import { createDatabaseOutboundAdapter } from './outbound.ts';
 export * from './connect.ts';
 export * from './dialect.ts';
 export * from './inbound.ts';
+export * from './mssql.ts';
+export * from './mysql.ts';
 export * from './outbound.ts';
 export * from './pg.ts';
 export * from './settings.ts';

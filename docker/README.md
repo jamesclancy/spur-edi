@@ -18,6 +18,7 @@ The stack works with Docker, and with rootless Podman through its Docker-compati
 | Service | Host port | Container port | Credentials source | Used by |
 | --- | --- | --- | --- | --- |
 | `postgres` | 5432 (`SPUR_POSTGRES_PORT`) | 5432 | `SPUR_POSTGRES_SUPERUSER_PASSWORD` (user `postgres`), `SPUR_DB_OWNER_PASSWORD` (`spur_owner`), `SPUR_DB_APP_PASSWORD` (`spur_app`), `SPUR_PARTNERDB_PASSWORD` (`partner`) | Configuration database (section 7); migrations and seed data (WP-005); API; the `partnerdb` twin of the `database` channel (WP-707) |
+| `mysql` (profile `integration`) | 3306 (`SPUR_MYSQL_PORT`) | 3306 | `SPUR_MYSQL_ROOT_PASSWORD` (user `root`), `SPUR_MYSQL_PARTNERDB_PASSWORD` (`partner`) | MySQL twin of the `database` channel (WP-708): database `partnerdb` with the tables of `mysql/partnerdb/seed.sql`; not started by `pnpm stack:up` |
 | `dynamodb-local` | 8000 (`SPUR_DYNAMODB_PORT`) | 8000 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (any values are accepted; letters and digits only in the key id) | Tracking store (WP-010) |
 | `opensearch` | 9200 (`SPUR_OPENSEARCH_PORT`) | 9200 | None: security plugin disabled for local use only | Search index (WP-011) |
 | `s3` | 7070 (`SPUR_S3_PORT`) | 7070 | `SPUR_AWS_ACCESS_KEY_ID`, `SPUR_AWS_SECRET_ACCESS_KEY` (root user) | Object store: payloads, snapshots (WP-313) |

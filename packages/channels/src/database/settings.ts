@@ -44,7 +44,7 @@ const NAME = /^\P{Cc}+$/u;
 export const databaseConnectionShape = {
   dialect: z.enum(DATABASE_DIALECTS).default('postgres'),
   host: hostSchema,
-  /** Default: the dialect's port (5432 for PostgreSQL). */
+  /** Default: the dialect's port (5432 PostgreSQL, 3306 MySQL, 1433 SQL Server). */
   port: z.number().int().min(1).max(65_535).optional(),
   database: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
   user: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
@@ -100,14 +100,49 @@ const inboundShape = {
 
 type InboundShape = z.infer<z.ZodObject<typeof inboundShape>>;
 
+/**
+ * Words that start a T-SQL statement (SPEC-Q-950). SQL Server runs a batch of several
+ * statements without any `;` between them, so in an `update` for `mssql` none of these may
+ * stand outside parentheses after the first word, `set` only once, and `else` and `end` only
+ * inside a `case` expression. A column named like
+ * one of them is written quoted: "end". A `with` that opens a second statement must be
+ * followed by one of them, so it needs no rule of its own.
+ */
+const MSSQL_STATEMENT_WORDS = new Set(
+  (
+    'add alter backup begin break bulk checkpoint close commit continue create dbcc deallocate ' +
+    'declare delete deny disable drop else enable end exec execute fetch get goto grant if ' +
+    'insert kill merge move open print raiserror readtext receive reconfigure restore return ' +
+    'revert revoke rollback save select send setuser shutdown throw truncate update ' +
+    'updatetext use waitfor while writetext'
+  ).split(' '),
+);
+
+/** True when an `update` for SQL Server can hold a second statement (SPEC-Q-950). */
+function mssqlSecondStatement(words: readonly string[]): boolean {
+  let sets = 0;
+  let cases = 0;
+  return words.slice(1).some((word) => {
+    if (word === 'set') return ++sets > 1;
+    if (word === 'case') cases++;
+    if (word === 'else' && cases > 0) return false;
+    if (word === 'end' && cases > 0) {
+      cases--;
+      return false;
+    }
+    return MSSQL_STATEMENT_WORDS.has(word);
+  });
+}
+
 function checkStatement(
   sql: string | undefined,
   keyword: string,
   path: string,
   ctx: z.RefinementCtx,
+  dialect: DatabaseDialectName,
 ) {
   if (sql === undefined) return undefined;
-  const scan = scanSql(sql);
+  const scan = scanSql(sql, dialect);
   if (scan.firstWord !== keyword || scan.semicolon) {
     ctx.addIssue({
       code: 'custom',
@@ -119,14 +154,27 @@ function checkStatement(
     ctx.addIssue({
       code: 'custom',
       path: [path],
-      message: "E'…' escape strings and $ quoting are not supported; use standard '…' strings",
+      message:
+        "Unsupported syntax: E'…' strings, $ quoting, MySQL /*! */ or --x comments, or a " +
+        'letter glued to a number on SQL Server',
+    });
+  }
+  // The row cap wraps the query in parentheses: an unbalanced `)` could close them early.
+  if (!scan.balanced) {
+    ctx.addIssue({ code: 'custom', path: [path], message: 'Unbalanced parentheses' });
+  }
+  if (dialect === 'mssql' && keyword === 'update' && mssqlSecondStatement(scan.topWords)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [path],
+      message: 'Expected one UPDATE statement; quote a column named like a keyword',
     });
   }
   return scan;
 }
 
 function refineInbound(s: InboundShape, ctx: z.RefinementCtx): void {
-  const query = checkStatement(s.query, 'select', 'query', ctx);
+  const query = checkStatement(s.query, 'select', 'query', ctx, s.dialect);
   const names = new Set(query?.names);
   if ([...names].some((name) => name !== 'watermark')) {
     ctx.addIssue({ code: 'custom', path: ['query'], message: 'The only parameter is :watermark' });
@@ -153,7 +201,7 @@ function refineInbound(s: InboundShape, ctx: z.RefinementCtx): void {
   if (s.initialWatermark !== undefined && s.watermarkColumn === undefined) {
     ctx.addIssue({ code: 'custom', path: ['initialWatermark'], message: 'Set watermarkColumn' });
   }
-  checkStatement(s.update, 'update', 'update', ctx);
+  checkStatement(s.update, 'update', 'update', ctx, s.dialect);
 }
 
 /** Inbound `database`: the connection, the query and the watermark or post-action. */

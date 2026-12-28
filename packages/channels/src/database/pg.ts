@@ -1,6 +1,7 @@
 import { SpurError } from '@spur/domain';
 import pg from 'pg';
 import { ChannelFailure, type ChannelFailureKind } from '../errors.ts';
+import { sessionGuard } from './deadline.ts';
 import {
   type DatabaseConnectOptions,
   type DatabaseDialect,
@@ -77,11 +78,6 @@ export function pgFailure(error: unknown): unknown {
 
 const quotePart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
 
-/** Time a call may take beyond the server's statement timeout before the client gives up. */
-export const PG_DEADLINE_MARGIN_MS = 2_000;
-/** Longest wait for a clean disconnect before the socket is destroyed. */
-export const PG_CLOSE_LIMIT_MS = 5_000;
-
 // Every statement uses the extended protocol, which the server runs as exactly one statement
 // ("cannot insert multiple commands into a prepared statement"), whatever the settings
 // scanner thought (Q-745 point 5). pg's types do not list `queryMode`.
@@ -89,47 +85,14 @@ const extended = (text: string, values: readonly DatabaseValue[]) =>
   ({ text, values: [...values], queryMode: 'extended' }) as pg.QueryConfig;
 
 function session(client: pg.Client, options: DatabaseConnectOptions): DatabaseSession {
-  const { signal } = options;
-  const deadlineMs = options.statementTimeoutMs + PG_DEADLINE_MARGIN_MS;
-  let broken = false;
   // Ends the connection at once: a server that stopped answering never sends the replies a
   // clean end waits for. The pending query then fails and the session is unusable.
-  const destroy = (): void => {
-    broken = true;
+  const guard = sessionGuard(options, () => {
     const stream = (client as unknown as { connection?: { stream?: { destroy(): void } } })
       .connection?.stream;
     stream?.destroy();
-  };
-
-  /**
-   * Runs one call with a client-side deadline and the poll's or send's abort signal: the
-   * server's statement timeout works only while it answers (NFR-08). On expiry or abort the
-   * socket is destroyed and the call fails as a timeout (CHANNEL_UNREACHABLE).
-   */
-  async function bounded<T>(start: () => Promise<T>): Promise<T> {
-    if (broken) throw new ChannelFailure('reset');
-    if (signal?.aborted) {
-      destroy();
-      throw new ChannelFailure('timeout');
-    }
-    let timer: NodeJS.Timeout | undefined;
-    let onAbort: (() => void) | undefined;
-    const stop = new Promise<never>((_, reject) => {
-      const fail = (): void => {
-        destroy();
-        reject(new ChannelFailure('timeout'));
-      };
-      timer = setTimeout(fail, deadlineMs);
-      onAbort = fail;
-      signal?.addEventListener('abort', fail, { once: true });
-    });
-    try {
-      return await Promise.race([start(), stop]);
-    } finally {
-      clearTimeout(timer);
-      if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort);
-    }
-  }
+  });
+  const bounded = guard.run;
 
   const run = (sql: string, params: readonly DatabaseValue[] = []) =>
     bounded(async () => {
@@ -179,19 +142,7 @@ function session(client: pg.Client, options: DatabaseConnectOptions): DatabaseSe
       await run('ROLLBACK');
     },
     async close() {
-      if (broken) return;
-      let timer: NodeJS.Timeout | undefined;
-      const limit = new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          destroy();
-          resolve();
-        }, PG_CLOSE_LIMIT_MS);
-      });
-      try {
-        await Promise.race([client.end().catch(() => undefined), limit]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await guard.close(() => client.end());
     },
   };
 }
