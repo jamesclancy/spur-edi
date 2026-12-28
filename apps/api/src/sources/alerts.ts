@@ -1,7 +1,6 @@
 import { type DestinationPolicy, httpOutDestinationIssues } from '@spur/channels';
-import { type TenantTx, validateJsonb, withTenant } from '@spur/db';
-import { tenant as tenantTable } from '@spur/db/schema';
-import { type AlertRule, newId, SpurError, tenantSettingsSchema } from '@spur/domain';
+import { type TenantTx, withTenant } from '@spur/db';
+import { type AlertRule, newId } from '@spur/domain';
 import {
   type AlertRulesSource,
   alertRulesAudit,
@@ -18,6 +17,7 @@ import {
   refuseIf,
   tenantOf,
 } from './config-shared.ts';
+import { readSettings, writeSettings } from './tenant-settings.ts';
 
 export interface AlertRulesDeps extends ConfigArea {
   secrets: SecretStore;
@@ -30,30 +30,10 @@ export interface AlertRulesDeps extends ConfigArea {
   destinations?: DestinationPolicy;
 }
 
-/**
- * The tenant's own row, through row-level security: `withTenant` shows and changes only that
- * row (REQ-DB-001), and the id is checked as well, so a policy fault can never reach another.
- */
-async function readSettings(tx: TenantTx, tenant: string) {
-  const rows = await tx
-    .select({ id: tenantTable.id, settings: tenantTable.settings })
-    .from(tenantTable);
-  const own = rows.length === 1 && rows[0]?.id === tenant ? rows[0] : undefined;
-  if (own === undefined) throw new SpurError('INTERNAL', 'The tenant row is not visible');
-  return tenantSettingsSchema.parse(own.settings ?? {});
-}
-
+/** Replaces the rules only; the row is locked, so a concurrent `mfaRequired` change is kept. */
 async function writeRules(tx: TenantTx, tenant: string, rules: AlertRule[]): Promise<void> {
-  const { alertRules: _, ...rest } = await readSettings(tx, tenant);
-  const settings = rules.length === 0 ? rest : { ...rest, alertRules: rules };
-  const written = await tx
-    .update(tenantTable)
-    .set(validateJsonb(tenantTable, { settings }))
-    .returning({ id: tenantTable.id });
-  // Throwing rolls the transaction back, whatever the update reached.
-  if (written.length !== 1 || written[0]?.id !== tenant) {
-    throw new SpurError('INTERNAL', 'The tenant settings update reached other rows');
-  }
+  const { alertRules: _, ...rest } = await readSettings(tx, tenant, { lock: true });
+  await writeSettings(tx, tenant, rules.length === 0 ? rest : { ...rest, alertRules: rules });
 }
 
 // Q-806: alert webhook URLs live in their own `alert/` ref namespace.

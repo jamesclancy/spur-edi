@@ -43,7 +43,7 @@ const image = (service: string) => {
 
 /**
  * The local mock-oauth2-server config, which gives every user `aud: spur-api` (Q-119), plus a
- * user the seed does not know, for the first sign-in test.
+ * user the seed does not know, for the first sign-in test, and the local admin with MFA.
  */
 function oidcConfigWithNewcomer(): string {
   const config = JSON.parse(readFileSync(`${dockerDir}mock-oauth2-server/config.json`, 'utf8')) as {
@@ -60,6 +60,19 @@ function oidcConfigWithNewcomer(): string {
         email_verified: true,
         name: 'Newcomer',
         aud: 'spur-api',
+      },
+    });
+    // CR-041: the local admin signed in with a second factor (RFC 8176 `amr`).
+    callback.requestMappings.push({
+      requestParam: 'username',
+      match: 'admin-mfa@spur.local',
+      claims: {
+        sub: '00000000-0000-4000-8000-00000000a001',
+        email: 'admin@spur.local',
+        email_verified: true,
+        name: 'Local Admin',
+        aud: 'spur-api',
+        amr: ['pwd', 'otp'],
       },
     });
   }

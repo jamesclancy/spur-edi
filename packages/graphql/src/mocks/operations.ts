@@ -132,6 +132,8 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
   createApiKey: { name: 'CLI', scopes: ['viewer'] },
   revokeApiKey: { id: I.apiKey[0] },
+  // CR-041: turning it off needs no MFA session, so the stub principal's call succeeds.
+  setTenantMfaRequired: { required: false },
   // CR-042: the fixture tenant's webhook rule is kept, so the webhook mutation finds it.
   setAlertRules: {
     rules: [

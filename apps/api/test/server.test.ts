@@ -208,6 +208,7 @@ describe('AC2 AC5 REQ-SEC-005 Q-071 API keys', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const session = await auth.authenticate(
       new Headers({ 'x-api-key': repo.rawKeys.adminByAdmin }),

@@ -730,6 +730,11 @@ type Tenant {
   id: ID!
   slug: String!
   name: String!
+
+  """
+  True when every user of this tenant must sign in with MFA (REQ-SEC-002).
+  """
+  mfaRequired: Boolean!
 }
 
 type Membership {
@@ -802,6 +807,11 @@ type MembershipPayload {
 
 type ConfigBundlePayload {
   bundle: ConfigBundle
+  errors: [UserError!]!
+}
+
+type TenantPayload {
+  tenant: Tenant
   errors: [UserError!]!
 }
 
@@ -1082,6 +1092,11 @@ type Mutation {
   inviteUser(email: String!, role: Role!): MembershipPayload!
   setRole(userId: ID!, role: Role!): MembershipPayload!
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
+
+  """
+  Admin only. Turns the tenant's MFA requirement on or off (REQ-SEC-002).
+  """
+  setTenantMfaRequired(required: Boolean!): TenantPayload!
   revokeApiKey(id: ID!): DeletePayload!
   upsertTranslationRule(input: TranslationRuleInput!): TranslationRulePayload!
   saveGrammarDraft(input: GrammarInput!): GrammarPayload!

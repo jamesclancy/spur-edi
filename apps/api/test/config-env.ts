@@ -37,6 +37,7 @@ import { createApiServer } from '../src/server.ts';
 import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
 import { realSources } from '../src/sources/index.ts';
 import type { ScheduleSync } from '../src/sources/schedules.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, offlineChannelClients } from './fakes.ts';
 import type { IntegrationEnv } from './global-setup.ts';
 
@@ -161,6 +162,7 @@ export async function startConfigEnv(
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,

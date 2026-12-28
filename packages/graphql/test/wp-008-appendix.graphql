@@ -16,7 +16,7 @@ enum ConfigChangeAction { CREATE UPDATE DELETE }
 # ---- identity ----
 type Me { user: User!, memberships: [Membership!]! }
 type User { id: ID!, email: String!, name: String }
-type Tenant { id: ID!, slug: String!, name: String! }
+type Tenant { id: ID!, slug: String!, name: String!, mfaRequired: Boolean! }
 type Membership { tenant: Tenant!, user: User!, role: Role! }
 # Query.members(first: Int, after: String): MembershipConnection!   (current tenant; section 13)
 # Query.apiKeys: [ApiKey!]!                                          (current tenant; section 13)
@@ -192,6 +192,7 @@ input AuditFilter { entityType: String, entityId: ID, actorId: ID, action: Strin
 type ConfigBundle { id: ID!, version: Int!, manifest: JSON!, sourceEnv: String, createdBy: User, createdAt: DateTime!, downloadUrl: String! }
 input ConfigScopeInput { all: Boolean, partnerIds: [ID!], channelIds: [ID!], routeIds: [ID!], ruleIds: [ID!], grammarIds: [ID!], mappingIds: [ID!], codeListIds: [ID!] }
 type ConfigBundlePayload { bundle: ConfigBundle, errors: [UserError!]! }
+type TenantPayload { tenant: Tenant, errors: [UserError!]! }   # CR-041
 type ConfigDiff { diffHash: String!, changes: [ConfigChange!]! }
 type ConfigChange { entityType: String!, code: String!, action: ConfigChangeAction!, before: JSON, after: JSON }
 

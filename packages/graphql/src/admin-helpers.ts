@@ -7,6 +7,17 @@ import type { KeysetPage } from './sources/index.ts';
 // Shared by the admin resolvers and every AdminSource implementation (WP-505), so the mock and
 // the database sources page and audit the same way.
 
+/** `setTenantMfaRequired` (CR-041, REQ-SEC-008): the setting before and after. */
+export function tenantMfaAudit(tenantId: string, before: boolean, after: boolean): AuditEntry {
+  return {
+    action: 'setTenantMfaRequired',
+    entityType: 'tenant',
+    entityId: tenantId,
+    before: { mfaRequired: before },
+    after: { mfaRequired: after },
+  };
+}
+
 /** The audit entry of a membership change (REQ-SEC-008 "role changes"). */
 export function membershipAudit(
   action: string,

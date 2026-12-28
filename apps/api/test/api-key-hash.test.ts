@@ -53,6 +53,7 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const raw = key(repo);
     const spies = hashSpies();
@@ -72,6 +73,7 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const answers = await Promise.all(
       [
@@ -102,6 +104,7 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const spies = hashSpies();
     const session = await auth.authenticate(
@@ -121,6 +124,7 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const wrong = generateApiKeyFor(KEY_IDS.adminByAdmin);
     expect(await codeOf(auth.authenticate(new Headers({ 'x-api-key': wrong })))).toBe(
@@ -139,6 +143,7 @@ describe('WP-533 AC1 AC2 AC3 API key check', () => {
       clock,
       userinfo: new FakeUserinfo(),
       profiles: repo,
+      mfaPolicy: repo,
     });
     const spies = hashSpies();
     const session = await auth.authenticate(

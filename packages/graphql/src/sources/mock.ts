@@ -5,6 +5,7 @@ import {
   apiKeyRevokedAudit,
   keysetSlice,
   membershipAudit,
+  tenantMfaAudit,
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
 import {
@@ -150,6 +151,13 @@ function mockAdminSource(
         await record(apiKeyRevokedAudit(before, key));
       }
       return key;
+    },
+    async setTenantMfaRequired(required, record) {
+      const tenant = world.tenants.find((t) => t.id === tenantId);
+      if (tenant === undefined) throw new SpurError('INTERNAL', 'The tenant is not in the world');
+      await record(tenantMfaAudit(tenant.id, tenant.mfaRequired === true, required));
+      tenant.mfaRequired = required;
+      return tenant;
     },
     auditEvents: async (f, first, after) =>
       keysetSlice(
@@ -893,6 +901,7 @@ export function createMockSources(
       getUsers: async (ids) => pick(world.users, ids),
       getTenants: async (ids) => pick(world.tenants, ids),
       membershipsOfUser: async (userId) => world.memberships.filter((m) => m.userId === userId),
+      mfaRequired: async (id) => world.tenants.find((t) => t.id === id)?.mfaRequired === true,
     },
     partners: mockPartnersSource(data, clock),
     channels: mockChannelsSource(data, clock),

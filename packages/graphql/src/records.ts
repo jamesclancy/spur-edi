@@ -28,6 +28,8 @@ export interface TenantRec {
   id: Id;
   slug: string;
   name: string;
+  /** CR-041: the mock world's tenant setting; absent means false. The API reads the database. */
+  mfaRequired?: boolean;
 }
 export interface MembershipRec {
   tenantId: Id;

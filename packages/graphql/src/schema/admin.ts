@@ -57,6 +57,10 @@ const Tenant = builder.objectRef<TenantRec>('Tenant').implement({
     id: t.exposeID('id'),
     slug: t.exposeString('slug'),
     name: t.exposeString('name'),
+    mfaRequired: t.boolean({
+      description: 'True when every user of this tenant must sign in with MFA (REQ-SEC-002).',
+      resolve: (tenant, _, ctx) => ctx.sources.identity.mfaRequired(tenant.id),
+    }),
   }),
 });
 
@@ -203,6 +207,11 @@ const ConfigDiff = builder.objectRef<ConfigDiffRec>('ConfigDiff').implement({
 
 const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
 const ConfigBundlePayload = payloadOf('ConfigBundlePayload', 'bundle', ConfigBundle);
+const TenantPayload = payloadOf('TenantPayload', 'tenant', Tenant);
+
+/** CR-041 open point 3: turning MFA on from a session without MFA would lock the caller out. */
+export const MFA_LOCKOUT_MESSAGE =
+  'Sign in with multi-factor authentication before requiring it for the tenant';
 
 const scopeIds = z
   .array(idSchema)
@@ -493,6 +502,21 @@ builder.mutationFields((t) => ({
         auditIn(ctx),
       );
       return { ...created, errors: [] };
+    },
+  }),
+  setTenantMfaRequired: t.field({
+    description: "Admin only. Turns the tenant's MFA requirement on or off (REQ-SEC-002).",
+    authScopes: { admin: true },
+    type: TenantPayload,
+    args: { required: t.arg.boolean({ required: true }) },
+    resolve: async (_, { required }, ctx) => {
+      // CR-041 open point 3: only a session that used MFA may require it (an API key never has).
+      if (required && ctx.principal.mfa !== true) {
+        return failed('tenant', [
+          { field: ['required'], code: 'MFA_REQUIRED', message: MFA_LOCKOUT_MESSAGE },
+        ]);
+      }
+      return done('tenant', await ctx.sources.admin.setTenantMfaRequired(required, auditIn(ctx)));
     },
   }),
   revokeApiKey: t.field({

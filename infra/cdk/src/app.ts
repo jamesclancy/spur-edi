@@ -81,6 +81,7 @@ export function buildSpurApp(
   const auth = new AuthStack(app, name('auth'), {
     ...common,
     key: keys.key,
+    functionCode: options.functionCode,
     description: `spur ${config.envName}: Cognito user pool and the console's app client`,
   });
   const network = new NetworkStack(app, name('network'), {

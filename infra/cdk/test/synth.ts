@@ -112,7 +112,12 @@ export function synthAuthStackWithStack(config: EnvironmentConfig): {
   const app = new App({ outdir: tempDir('b603b-auth-'), context: { ...SPUR_APP_CONTEXT } });
   const env = { account: config.account, region: config.region };
   const keys = new KeysStack(app, 'keys', { env, config });
-  const stack = new AuthStack(app, 'auth', { env, config, key: keys.key });
+  const stack = new AuthStack(app, 'auth', {
+    env,
+    config,
+    key: keys.key,
+    functionCode: stubFunctionCode,
+  });
   return { template: Template.fromStack(stack), stack };
 }
 

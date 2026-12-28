@@ -54,6 +54,11 @@ export interface IdentitySource {
   getTenants(ids: readonly string[]): Promise<(TenantRec | null)[]>;
   /** Every membership of the user across tenants (Q-070); the API allows only the caller. */
   membershipsOfUser(userId: string): Promise<MembershipRec[]>;
+  /**
+   * CR-041: true when the tenant requires MFA. Only for a tenant `getTenants` shows the caller;
+   * false for any other.
+   */
+  mfaRequired(tenantId: string): Promise<boolean>;
 }
 
 /** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
@@ -652,6 +657,11 @@ export interface AdminSource {
   ): Promise<CreatedApiKey>;
   /** Sets `revokedAt` (once); null when the key does not exist in the tenant. */
   revokeApiKey(id: string, record: RecordAudit): Promise<ApiKeyRec | null>;
+  /**
+   * CR-041: sets the request tenant's `mfaRequired` setting and audits it with before and after
+   * values; returns the tenant. The resolver has checked the role and the lock-out guard.
+   */
+  setTenantMfaRequired(required: boolean, record: RecordAudit): Promise<TenantRec>;
   /** Newest first, by `at` then `id`; `first` events after the event `after`. */
   auditEvents(
     filter: AuditEventFilter,

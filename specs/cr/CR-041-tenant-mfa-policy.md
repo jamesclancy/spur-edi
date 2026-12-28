@@ -116,3 +116,11 @@ Option A.
 
 ## Decision
 Approved by the spec owner on 2026-12-26.
+
+## Amendment (2026-12-28, Q-947)
+Cognito does not let a pre-token-generation trigger add, override or suppress `amr`. Section 4's
+Cognito mechanism therefore reads: the trigger adds `spur_amr: ["mfa"]` to the access token (event
+version 2), and the OIDC verifier reads `spur_amr` as it reads `amr`. Decided by the spec owner on 2026-12-28: "Accepted: the trigger writes MFA methods to the custom `spur_amr`
+access-token claim, accepted only from the Spur pool issuer in access tokens." The trigger adds the
+claim at full sign-in only, not on token refresh, and federated users get none yet (Q-949). Its
+`AdminGetUser` call uses `@aws-sdk/client-cognito-identity-provider` (Q-948).

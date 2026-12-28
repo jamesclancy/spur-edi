@@ -422,3 +422,13 @@ describe('other jsonb schemas', () => {
     expect(redactSecrets('x')).toBe('x');
   });
 });
+
+describe('CR-041 tenant MFA setting', () => {
+  it('REQ-SEC-002 CR-041 mfaRequired is an optional boolean; absent means not required', () => {
+    expect(tenantSettingsSchema.parse({ mfaRequired: true })).toEqual({ mfaRequired: true });
+    expect(tenantSettingsSchema.parse({}).mfaRequired).toBeUndefined();
+    for (const value of ['true', 1, null]) {
+      expect(tenantSettingsSchema.safeParse({ mfaRequired: value }).success).toBe(false);
+    }
+  });
+});

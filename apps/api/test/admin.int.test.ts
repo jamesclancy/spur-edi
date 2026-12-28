@@ -29,6 +29,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, channelDeps, gql } from './fakes.ts';
 
 // WP-505 AC1 to AC5, AC10 and AC11 against Testcontainers Postgres (WP-005 migrations and seed,
@@ -93,6 +94,7 @@ beforeAll(async () => {
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,
@@ -249,6 +251,7 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     });
     const session = await fresh.authenticate(new Headers(await asUser('admin')));
     expect(await session.identity.getUsers([U.admin])).toEqual([

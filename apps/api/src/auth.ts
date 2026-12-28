@@ -11,6 +11,7 @@ import {
   forbidden,
   type IdentitySource,
   type MembershipRec,
+  mfaRequired,
   type Principal,
   ROLE_RANK,
   type TenantRec,
@@ -34,6 +35,12 @@ export interface Authenticator {
   authenticate(headers: Headers): Promise<Session>;
 }
 
+/** A tenant's MFA requirement (CR-041), read from `tenant.settings`. */
+export interface TenantMfaPolicy {
+  /** True when the tenant requires MFA. Rejects when it cannot tell, so the request fails. */
+  mfaRequired(tenantId: string): Promise<boolean>;
+}
+
 export interface AuthDeps {
   verifier: IdentityVerifier;
   repo: IdentityRepository;
@@ -42,6 +49,11 @@ export interface AuthDeps {
   userinfo: UserinfoClient;
   /** Stores a refreshed email and name (CR-039, migration 0005). */
   profiles: Pick<MembersRepository, 'refreshProfile'>;
+  /**
+   * CR-041, REQ-SEC-002: refuses a user session without MFA in a tenant that requires it.
+   * Required, so no wiring can leave the check out.
+   */
+  mfaPolicy: TenantMfaPolicy;
   /** Failure reasons only, never an email or a userinfo body (REQ-CON-008). */
   logger?: Logger;
   /** Bound on the in-process refresh map; default 10,000 (tests lower it). */
@@ -101,6 +113,7 @@ const toMembership =
 /** The identity area over the database, for one verified caller. */
 function databaseIdentity(
   repo: IdentityRepository,
+  mfaPolicy: TenantMfaPolicy,
   principal: Principal,
   self: UserRec | null,
   memberships: () => Promise<UserMembershipRow[]>,
@@ -129,6 +142,11 @@ function databaseIdentity(
       if (userId !== principal.userId) return [];
       return (await memberships()).map(toMembership(userId));
     },
+    async mfaRequired(tenantId) {
+      // REQ-SEC-001: only a tenant the caller belongs to; any other reads false.
+      const mine = (await memberships()).some((m) => m.tenantId === tenantId);
+      return mine && mfaPolicy.mfaRequired(tenantId);
+    },
   };
 }
 
@@ -151,6 +169,7 @@ export function createAuthenticator({
   clock,
   userinfo,
   profiles,
+  mfaPolicy,
   logger,
   maxTrackedSubjects = MAX_TRACKED_SUBJECTS,
 }: AuthDeps): Authenticator {
@@ -210,7 +229,10 @@ export function createAuthenticator({
     const memberships = once(async () =>
       (await repo.membershipsOfUser(row.createdBy)).filter((m) => m.tenantId === row.tenantId),
     );
-    return { principal, identity: databaseIdentity(repo, principal, null, memberships) };
+    return {
+      principal,
+      identity: databaseIdentity(repo, mfaPolicy, principal, null, memberships),
+    };
   }
 
   async function fromBearer(token: string, tenantHint: string | null): Promise<Session> {
@@ -248,14 +270,20 @@ export function createAuthenticator({
     } else if (memberships.length === 1) {
       chosen = memberships[0] ?? null;
     }
+    // CR-041: once the tenant scope is known, a session without MFA is refused in a tenant that
+    // requires it, before any resolver runs. A failed lookup rejects too (fail closed).
+    if (chosen !== null && !identity.mfa && (await mfaPolicy.mfaRequired(chosen.tenantId))) {
+      throw mfaRequired();
+    }
     const principal: Principal = {
       kind: 'user',
       userId: user.id,
       tenantId: chosen?.tenantId ?? null,
       role: chosen?.role ?? null,
+      mfa: identity.mfa,
     };
     const all = async () => memberships;
-    return { principal, identity: databaseIdentity(repo, principal, self, all) };
+    return { principal, identity: databaseIdentity(repo, mfaPolicy, principal, self, all) };
   }
 
   return {

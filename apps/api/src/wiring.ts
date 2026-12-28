@@ -45,6 +45,7 @@ import {
 } from './sources/bundle-import-runner.ts';
 import { importExecutorFor, type RealSourcesDeps, realSources } from './sources/index.ts';
 import { scheduleSyncFor } from './sources/schedules.ts';
+import { databaseMfaPolicy } from './sources/tenant-settings.ts';
 
 export interface Api {
   env: ApiEnv;
@@ -260,6 +261,8 @@ export function buildApi(
       clock: adapters.clock,
       userinfo,
       profiles: createMembersRepository(db.db),
+      // CR-041: read per request from the tenant's own row.
+      mfaPolicy: databaseMfaPolicy(db.db),
       logger,
     }),
     clock: adapters.clock,

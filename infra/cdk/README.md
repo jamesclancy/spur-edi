@@ -161,12 +161,18 @@ email only when the token or userinfo says it is verified (REQ-SEC-013). Adminis
 create users should send the invitation to the address and leave `email_verified` to Cognito
 (Q-815).
 
-**Per-tenant MFA is not enforced.** MFA is optional with TOTP for every user (Q-699); a tenant
-cannot yet require it. CR-041 (WP-711) adds that: a pre-token-generation trigger, event version
-2, puts the authentication method into the access token, and the API refuses a token without MFA
-for a tenant that requires it. Add the trigger to `AuthStack.userPool`; the pool's feature plan
-(Essentials or Plus) already allows access-token customization. Real sign-in against the
-deployed pool is a step of the G6 checklist (Q-690).
+**Per-tenant MFA (CR-041).** MFA is optional with TOTP for every user (Q-699); a tenant admin
+can require it (`setTenantMfaRequired`), and the API then refuses every user request for that
+tenant whose access token does not state MFA. The pool's pre-token-generation trigger
+(`spur-<env>-pre-token-generation`, event version 2, which both feature plans allow) adds
+`spur_amr: ["mfa"]` to the access token after a hosted or SDK sign-in of a user whose TOTP factor
+is enabled and preferred, read with `AdminGetUser` on this pool only. Cognito does not let a
+trigger set `amr` itself (Q-947). A token refresh adds nothing (Q-949), so in such a tenant a user
+signs in again when the access token expires; federated users get nothing from the trigger. API
+keys are not affected (CR-041): keys created before the setting was turned on stay valid, so rotate
+them when turning it on. Real sign-in against the deployed pool is a step of the G6 checklist
+(Q-690), including whether a silent `/authorize` from a managed-login session runs the trigger
+again as `TokenGeneration_HostedAuth`.
 
 ## Edge secrets: who can see them and how to rotate them
 

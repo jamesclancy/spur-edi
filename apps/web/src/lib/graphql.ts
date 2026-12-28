@@ -32,7 +32,8 @@ export function requestBody<R, V>(
 
 export interface GraphQLErrorShape {
   message: string;
-  extensions?: { code?: string };
+  /** `reason` refines a code, such as FORBIDDEN with `MFA_REQUIRED` (CR-041). */
+  extensions?: { code?: string; reason?: string };
 }
 
 /**
@@ -61,6 +62,16 @@ function requestErrorCode(errors: GraphQLErrorShape[]): ErrorCode {
   const code = errors.map((e) => e.extensions?.code).find(isErrorCode);
   return code ?? 'INTERNAL';
 }
+
+/**
+ * CR-041 section 5: the API refused the session because the tenant requires MFA and the sign-in
+ * did not use it.
+ */
+export const isMfaRequired = (error: unknown): boolean =>
+  error instanceof GraphQLRequestError &&
+  error.errors.some(
+    (e) => e.extensions?.code === 'FORBIDDEN' && e.extensions.reason === 'MFA_REQUIRED',
+  );
 
 /** Reads a GraphQL response: data on success, GraphQLRequestError on errors or a bad status. */
 export async function readResponse<R>(response: Response): Promise<R> {

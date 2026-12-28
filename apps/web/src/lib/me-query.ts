@@ -15,6 +15,7 @@ export const ShellMeQuery = graphql(`
           id
           slug
           name
+          mfaRequired
         }
       }
     }

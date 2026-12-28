@@ -115,6 +115,8 @@ export class FakeRepo implements IdentityRepository {
   rawKeys: Record<keyof typeof KEY_IDS, string>;
   keys: (ApiKeyAuthRow & { lastUsedAt: Date | null })[];
   pingFails = false;
+  /** Tenants whose `mfaRequired` setting is on (CR-041); none by default. */
+  mfaTenants = new Set<string>();
 
   constructor() {
     this.rawKeys = {
@@ -175,6 +177,9 @@ export class FakeRepo implements IdentityRepository {
       this.memberships.filter((m) => m.tenantId === tenantId).map((m) => m.userId),
     );
     return this.users.filter((u) => ids.includes(u.id) && members.has(u.id));
+  }
+  async mfaRequired(tenantId: string) {
+    return this.mfaTenants.has(tenantId);
   }
   async ping() {
     if (this.pingFails) throw new Error('connection refused to 10.0.0.1 password=x');
@@ -268,6 +273,7 @@ export function testServer(
         clock,
         userinfo: options.userinfo ?? new FakeUserinfo(),
         profiles: repo,
+        mfaPolicy: repo,
       }),
     clock,
     production: options.production ?? false,

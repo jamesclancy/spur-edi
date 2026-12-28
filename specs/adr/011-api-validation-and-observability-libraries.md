@@ -71,6 +71,7 @@ Dependencies allowed in P7 work packages, each subject to the section 17 license
 | Package | Allowed in | Source |
 | --- | --- | --- |
 | `fflate` (MIT), at the catalog version already used by `packages/graphql` | `packages/edi-core`, the zip container of xlsx workbooks; the SpreadsheetML reader and writer are in-repo, with `saxes` (WP-705) | Q-743, Q-938 |
+| `@aws-sdk/client-cognito-identity-provider` (Apache-2.0), at the catalog's AWS SDK version | `packages/adapters-aws` only: `AdminGetUser` in the Cognito pre-token-generation trigger (WP-711, CR-041) | Q-948 |
 
 ## Alternatives
 - Section 20 lists no decision or alternatives for these libraries. Section 5's reasons for each choice are: Yoga is built on the Fetch API and runs on Lambda and Node unchanged; Pothos gives type-safe resolvers; Zod gives one schema for API input, config JSON and channel settings; the channel clients are mature MIT or Apache-licensed clients; Powertools and ADOT give structured logs, EMF metrics and traces. The spec names no alternatives to compare.

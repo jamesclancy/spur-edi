@@ -270,6 +270,13 @@ const functions = z.strictObject({
   indexer: functionSize,
   /** WP-609: the tracking table's stream to Data Firehose (Q-696). */
   analytics: functionSize,
+  /**
+   * WP-711: the user pool's pre-token-generation trigger. Cognito waits at most 5 s for it.
+   * Defaults, so the committed configs need no entry.
+   */
+  preTokenGeneration: functionSize
+    .extend({ timeoutSeconds: z.number().int().min(1).max(5) })
+    .default({ memoryMiB: 256, timeoutSeconds: 5 }),
   /** Q-725: invoked synchronously by the API, so it must answer inside API Gateway's 30 s. */
   channelTest: functionSize.extend({ timeoutSeconds: z.number().int().min(1).max(25) }),
   /** WP-602c: receives pushed files and AS2 MDN events (Q-691). */

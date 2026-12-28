@@ -59,6 +59,15 @@ export interface AnalyticsFunctionEnvironment {
   readonly SPUR_FIREHOSE_STREAM: string;
 }
 
+/**
+ * The `pre-token-generation` function's environment (WP-711): it reads users of its user pool
+ * only, so it gets the region and nothing else.
+ */
+export interface PreTokenFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_AWS_REGION: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -75,12 +84,13 @@ export interface SpurFunctionProps {
   readonly size: FunctionSize;
   /**
    * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
-   * the `migrate` or `analytics` environment.
+   * the `migrate`, `analytics` or `pre-token-generation` environment.
    */
   readonly environment: (
     | SpurFunctionEnvironment
     | MigrateFunctionEnvironment
     | AnalyticsFunctionEnvironment
+    | PreTokenFunctionEnvironment
   ) & {
     readonly [name: string]: string;
   };

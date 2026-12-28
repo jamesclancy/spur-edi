@@ -11,6 +11,8 @@ export interface Principal {
   scopes: string[];
   email?: string;
   name?: string;
+  /** Users: true when the verified token states that MFA was used. Absent for API keys. */
+  mfa?: boolean;
 }
 
 export interface TokenVerifier {

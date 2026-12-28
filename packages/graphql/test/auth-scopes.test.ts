@@ -32,6 +32,8 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose'> = {
   setChannelSecret: MATRIX.secrets,
   // CR-042 open point 4: admins set alert rules and their webhooks.
   setAlertRules: MATRIX.access,
+  // CR-041, section 15 "Users, roles, API keys": admins set the tenant's MFA requirement.
+  setTenantMfaRequired: MATRIX.access,
   setAlertRuleWebhook: MATRIX.secrets,
   testChannel: MATRIX.editConfig,
   upsertRoute: MATRIX.editConfig,

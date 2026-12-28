@@ -48,6 +48,7 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
       subject: 'user-1',
       email: 'ada@spur.local',
       name: 'Ada',
+      mfa: false,
     });
   });
 
@@ -56,6 +57,7 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
     await expect(verifier.verifyIdentity(bearer)).resolves.toEqual({
       subject: 'user-1',
       name: 'Ada',
+      mfa: false,
     });
   });
 
@@ -71,6 +73,7 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
       email: 'ada@spur.local',
       emailVerified: expected,
       name: 'Ada',
+      mfa: false,
     });
   });
 
@@ -94,6 +97,35 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
   ])('REQ-API-003 rejects a token that is %s', async (_, make) => {
     // SPEC-Q-022: NOT_FOUND until the catalogue has an authentication code.
     expect(await rejection(await make())).toBe('NOT_FOUND');
+  });
+
+  it.each([
+    [['mfa'], true],
+    [['pwd', 'otp'], true],
+    [['hwk'], true],
+    [['pwd'], false],
+    [['MFA'], false],
+    [[], false],
+    ['mfa', false],
+    [[1], false],
+    [{ mfa: true }, false],
+  ] as const)('WP-711 CR-041 RFC 8176 an amr of %j reads as mfa %j', async (amr, mfa) => {
+    const identity = await verifier.verifyIdentity(await token({ aud: AUDIENCE, amr }));
+    expect(identity.mfa).toBe(mfa);
+  });
+
+  it('WP-711 CR-041 a token without amr is no MFA', async () => {
+    expect((await verifier.verifyIdentity(await token({ aud: AUDIENCE }))).mfa).toBe(false);
+  });
+
+  it('WP-711 Q-947 the Cognito trigger claim spur_amr counts as amr does', async () => {
+    const cognito = { client_id: AUDIENCE, token_use: 'access' };
+    const read = async (claims: JWTPayload) =>
+      (await verifier.verifyIdentity(await token({ ...cognito, ...claims }))).mfa;
+    expect(await read({ spur_amr: ['mfa'] })).toBe(true);
+    expect(await read({ spur_amr: ['pwd'] })).toBe(false);
+    expect(await read({ spur_amr: true })).toBe(false);
+    expect(await read({ spur_mfa: true })).toBe(false);
   });
 
   it('REQ-SEC-002 rejects an HS256 token even when it names a known kid', async () => {
@@ -152,8 +184,14 @@ describe('REQ-SEC-002 discovery and JWKS over HTTP (local server, random port)',
         .setIssuer(issuer)
         .setExpirationTime(seconds(NOW) + 60)
         .sign(good.privateKey);
-    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({ subject: 'user-2' });
-    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({ subject: 'user-2' });
+    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({
+      subject: 'user-2',
+      mfa: false,
+    });
+    await expect(remote.verifyIdentity(await sign())).resolves.toEqual({
+      subject: 'user-2',
+      mfa: false,
+    });
     expect(jwksHits).toBe(1);
   });
 

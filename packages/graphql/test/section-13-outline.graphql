@@ -76,6 +76,7 @@ type Mutation {
   inviteUser(email: String!, role: Role!): MembershipPayload!
   setRole(userId: ID!, role: Role!): MembershipPayload!
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
+  setTenantMfaRequired(required: Boolean!): TenantPayload!   # CR-041
   revokeApiKey(id: ID!): DeletePayload!
   setAlertRules(rules: [AlertRuleInput!]!): AlertRulesPayload!   # CR-042
   setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!   # CR-042

@@ -312,11 +312,50 @@ describe.each(ENVIRONMENT_NAMES)('auth stack (%s)', (env) => {
     expect(client()[1].Properties.LogoutURLs).toEqual([logoutUri]);
   });
 
-  it('WP-603b REQ-SEC-011 the auth stack has no role, no policy and no Resource "*"', () => {
-    expect(resources(template(), 'AWS::IAM::Role')).toEqual([]);
-    expect(resources(template(), 'AWS::IAM::Policy')).toEqual([]);
-    expect(resources(template(), 'AWS::Lambda::Function')).toEqual([]);
+  it('WP-603b REQ-SEC-011 the auth stack has one role, the trigger\'s, and no Resource "*"', () => {
+    const [roleId, role] = only(template(), 'AWS::IAM::Role');
+    expect(role.Properties.RoleName).toBe(`spur-${env}-pre-token-generation`);
+    expect(role.Properties.ManagedPolicyArns).toBeUndefined();
+    for (const [, policy] of resources(template(), 'AWS::IAM::Policy')) {
+      expect(policy.Properties.Roles).toEqual([{ Ref: roleId }]);
+    }
     expect(wildcardResourceViolations(template())).toEqual([]);
+  });
+
+  it('WP-711 AC6 CR-041 the pre-token-generation trigger, event version 2, is attached to the pool', () => {
+    const [fnId, fn] = only(template(), 'AWS::Lambda::Function');
+    expect(fn.Properties.FunctionName).toBe(`spur-${env}-pre-token-generation`);
+    expect(fn.Properties.Timeout).toBeLessThanOrEqual(5);
+    const [poolId, p] = pool();
+    expect(p.Properties.LambdaConfig).toEqual({
+      PreTokenGenerationConfig: {
+        LambdaArn: { 'Fn::GetAtt': [fnId, 'Arn'] },
+        LambdaVersion: 'V2_0',
+      },
+    });
+    // Essentials or Plus: the plans that allow access-token customization.
+    expect(['ESSENTIALS', 'PLUS']).toContain(p.Properties.UserPoolTier);
+    const [, permission] = only(template(), 'AWS::Lambda::Permission');
+    expect(permission.Properties).toMatchObject({
+      Action: 'lambda:InvokeFunction',
+      FunctionName: { 'Fn::GetAtt': [fnId, 'Arn'] },
+      Principal: 'cognito-idp.amazonaws.com',
+      SourceArn: { 'Fn::GetAtt': [poolId, 'Arn'] },
+    });
+  });
+
+  it('WP-711 Q-948 REQ-SEC-011 the trigger may read users of this pool only, with AdminGetUser only', () => {
+    const [poolId] = pool();
+    const cognito = identityStatements(template()).filter(({ statement }) =>
+      [statement.Action].flat().some((a) => String(a).startsWith('cognito-idp:')),
+    );
+    expect(cognito.map(({ statement }) => statement)).toEqual([
+      {
+        Effect: 'Allow',
+        Action: 'cognito-idp:AdminGetUser',
+        Resource: { 'Fn::GetAtt': [poolId, 'Arn'] },
+      },
+    ]);
   });
 });
 
@@ -425,8 +464,9 @@ describe('WP-603b AC8 Q-690 the console sign-in e2e test uses the pool client se
 });
 
 describe('WP-603b deliverable 5 README', () => {
-  it('WP-603b deliverable 5 Q-699 notes that per-tenant MFA is not enforced', () => {
+  it('WP-711 CR-041 notes how per-tenant MFA is enforced, replacing the Q-699 gap note', () => {
     const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8');
-    expect(readme).toMatch(/per-tenant MFA is not enforced/i);
+    expect(readme).not.toMatch(/per-tenant MFA is not enforced/i);
+    expect(readme).toMatch(/Per-tenant MFA \(CR-041\)/);
   });
 });

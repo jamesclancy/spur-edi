@@ -61,6 +61,23 @@ export const SetRoleMutation = graphql(`
   }
 `);
 
+/** CR-041: turns the tenant's MFA requirement on or off (admins; turning on needs MFA). */
+export const SetTenantMfaRequiredMutation = graphql(`
+  mutation SetTenantMfaRequired($required: Boolean!) {
+    setTenantMfaRequired(required: $required) {
+      tenant {
+        id
+        mfaRequired
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
 export const AdminApiKeysQuery = graphql(`
   query AdminApiKeys {
     apiKeys {

@@ -17,6 +17,8 @@ export async function signIn(
   page: Page,
   path = '/t/acme/',
   user: keyof typeof USERS = 'admin@spur.local',
+  /** Claims added to the token, such as `amr` for a sign-in with MFA (CR-041). */
+  extraClaims: Record<string, unknown> = {},
 ) {
   await page.goto(path);
   await page.waitForURL(/\/spur-local\/authorize/);
@@ -29,6 +31,7 @@ export async function signIn(
       email_verified: true,
       name,
       aud: ['spur-web', 'spur-api'],
+      ...extraClaims,
     }),
   );
   await page.locator('input[type="submit"], button[type="submit"]').first().click();

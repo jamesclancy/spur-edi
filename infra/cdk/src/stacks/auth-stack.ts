@@ -5,6 +5,7 @@ import {
   type AttributeMapping,
   type CfnUserPoolClient,
   FeaturePlan,
+  LambdaVersion,
   Mfa,
   OAuthScope,
   ProviderAttribute,
@@ -16,7 +17,9 @@ import {
   UserPoolIdentityProviderOidc,
   UserPoolIdentityProviderSaml,
   UserPoolIdentityProviderSamlMetadata,
+  UserPoolOperation,
 } from 'aws-cdk-lib/aws-cognito';
+import { Effect, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { IKey } from 'aws-cdk-lib/aws-kms';
 import { ARecord, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { UserPoolDomainTarget } from 'aws-cdk-lib/aws-route53-targets';
@@ -24,6 +27,8 @@ import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import type { EnvironmentConfig } from '../config/index.ts';
 import { type IdentityProviderConfig, missingEmailVerifiedMessage } from '../config/schema.ts';
+import { SpurFunction } from '../constructs/spur-function.ts';
+import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
 import { removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
 import { hostedZoneOf } from './web-stack.ts';
 
@@ -65,9 +70,18 @@ const THREAT_PROTECTION = {
   enforced: StandardThreatProtectionMode.FULL_FUNCTION,
 } as const;
 
+/** The `pre-token-generation` trigger's entry (WP-711, CR-041). */
+export const PRE_TOKEN_FUNCTION_ENTRY: FunctionEntry = {
+  path: 'packages/adapters-aws/src/pre-token-lambda.ts',
+  scriptSandbox: false,
+  compiles: false,
+};
+
 export interface AuthStackProps extends SpurStackProps {
   /** Encrypts the console client's secret (REQ-SEC-003). */
   readonly key: IKey;
+  /** How the trigger's code is made: the esbuild bundle, or a stub in tests. */
+  readonly functionCode: FunctionCodeFactory;
 }
 
 /**
@@ -76,8 +90,9 @@ export interface AuthStackProps extends SpurStackProps {
  * from the client into `spur/<env>/web/oidc-client`, which the console's loader reads (WP-603);
  * it never appears in a template, an output or a function environment.
  *
- * Per-tenant MFA (CR-041, WP-711) adds a pre-token-generation trigger (event version 2, which
- * customizes access tokens) to `userPool`; the pool stays on a feature plan that allows it.
+ * Per-tenant MFA (CR-041, WP-711): a pre-token-generation trigger (event version 2, which
+ * customizes access tokens) on `userPool` states in the access token that the sign-in used TOTP.
+ * Both feature plans the pool uses (Essentials, Plus) allow it.
  */
 export class AuthStack extends SpurStack {
   readonly userPool: UserPool;
@@ -95,6 +110,8 @@ export class AuthStack extends SpurStack {
   readonly hostedDomainUrl: string;
   /** `SPUR_OIDC_USERINFO_URI` (P6 note 4): the hosted domain's userinfo endpoint. */
   readonly userinfoUri: string;
+  /** The pre-token-generation trigger (WP-711). */
+  readonly preTokenFunction: SpurFunction;
 
   constructor(scope: Construct, id: string, props: AuthStackProps) {
     super(scope, id, props);
@@ -135,6 +152,8 @@ export class AuthStack extends SpurStack {
       deletionProtection: config.deletionProtection,
       removalPolicy,
     });
+
+    this.preTokenFunction = this.addPreTokenTrigger(props.functionCode);
 
     const providers = auth.identityProviders.map((provider) => this.addProvider(provider));
 
@@ -203,6 +222,41 @@ export class AuthStack extends SpurStack {
       value: this.hostedDomainUrl,
       description: 'The hosted sign-in domain',
     });
+  }
+
+  /**
+   * WP-711 deliverable 5, CR-041: the trigger, event version 2. It reads the user's MFA settings
+   * with `AdminGetUser` on this pool only (Q-948). The grant is a policy of its own, not the
+   * role's default policy, which the function depends on: the pool names the function, so the
+   * function must not depend on the pool.
+   */
+  private addPreTokenTrigger(code: FunctionCodeFactory): SpurFunction {
+    const { config } = this;
+    const fn = new SpurFunction(this, 'PreTokenGeneration', {
+      config,
+      name: 'pre-token-generation',
+      description: 'Cognito pre-token-generation trigger: MFA in the access token (WP-711)',
+      entry: PRE_TOKEN_FUNCTION_ENTRY,
+      code,
+      size: config.functions.preTokenGeneration,
+      environment: { SPUR_RUNTIME: 'aws', SPUR_AWS_REGION: config.region },
+    });
+    this.userPool.addTrigger(
+      UserPoolOperation.PRE_TOKEN_GENERATION_CONFIG,
+      fn.function,
+      LambdaVersion.V2_0,
+    );
+    new Policy(this, 'PreTokenGenerationReadUsers', {
+      roles: [fn.role],
+      statements: [
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['cognito-idp:AdminGetUser'],
+          resources: [this.userPool.userPoolArn],
+        }),
+      ],
+    });
+    return fn;
   }
 
   /** A SAML or OIDC provider from config (deliverable 2); none is added by default. */

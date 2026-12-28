@@ -59,6 +59,7 @@ import { createApiServer } from '../src/server.ts';
 import { inlineImportRunner } from '../src/sources/bundle-import-runner.ts';
 import { realSources } from '../src/sources/index.ts';
 import { MAPPING_ENTRY_PATH } from '../src/sources/mappings.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, channelDeps, gql, offlineChannelClients } from './fakes.ts';
 
 // WP-522 AC1, AC5 and AC6 (export and configBundles) against Testcontainers Postgres (WP-005
@@ -335,6 +336,7 @@ beforeAll(async () => {
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,

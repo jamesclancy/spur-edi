@@ -24,6 +24,8 @@ export interface Principal {
   /** Effective role in the tenant; for an API key, capped by its scopes (Q-071). */
   role: Role | null;
   apiKeyId?: string;
+  /** Users: true when the verified token states that MFA was used (CR-041). Absent for keys. */
+  mfa?: boolean;
 }
 
 export interface SpurContext {

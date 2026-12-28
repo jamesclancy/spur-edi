@@ -15,7 +15,29 @@ export interface VerifiedIdentity {
   /** The token's `email_verified` claim; absent when the token has none. */
   emailVerified?: boolean;
   name?: string;
+  /**
+   * CR-041: true when the token states that MFA was used (`amr` holds `mfa`, `otp` or `hwk`);
+   * false otherwise, including for an `amr` that is not a list of strings.
+   */
+  mfa: boolean;
 }
+
+/** CR-041 open point 2, RFC 8176: the `amr` values that mean a second factor was used. */
+export const MFA_AMR_VALUES: readonly string[] = ['mfa', 'otp', 'hwk'];
+
+/**
+ * Q-947: Cognito refuses to add `amr` from a pre-token-generation trigger, so the trigger
+ * (packages/adapters-aws `pre-token-mfa.ts`) writes the same values under this claim.
+ */
+export const COGNITO_AMR_CLAIM = 'spur_amr';
+
+/** A claim as a list of `amr` values; anything that is not a list of strings counts as none. */
+const amrClaim = z
+  .unknown()
+  .optional()
+  .transform((v) =>
+    Array.isArray(v) && v.every((item) => typeof item === 'string') ? (v as string[]) : [],
+  );
 
 /**
  * `email_verified` as a boolean. Some providers send the strings `"true"` and `"false"`; any
@@ -78,6 +100,8 @@ const claimsSchema = z.object({
   email: z.string().optional(),
   email_verified: emailVerifiedClaim,
   name: z.string().optional(),
+  amr: amrClaim,
+  [COGNITO_AMR_CLAIM]: amrClaim,
 });
 
 const discoverySchema = z.object({ jwks_uri: z.url() });
@@ -163,6 +187,8 @@ export class OidcTokenVerifier implements IdentityVerifier {
       email,
       email_verified: emailVerified,
       name,
+      amr,
+      [COGNITO_AMR_CLAIM]: cognitoAmr,
     } = claims.data;
     const audiences = aud === undefined ? [] : [aud].flat();
     const audienceOk =
@@ -177,6 +203,7 @@ export class OidcTokenVerifier implements IdentityVerifier {
       ...(email === undefined ? {} : { email }),
       ...(emailVerified === undefined ? {} : { emailVerified }),
       ...(name === undefined ? {} : { name }),
+      mfa: [...amr, ...cognitoAmr].some((value) => MFA_AMR_VALUES.includes(value)),
     };
   }
 

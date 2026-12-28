@@ -34,6 +34,20 @@ export const unauthenticated = (message = 'Sign in again or use a valid API key'
 export const forbidden = (message = 'Your role does not allow this action') =>
   apiError('FORBIDDEN', message);
 
+/** CR-041 section 5: the message of the MFA refusal. */
+export const MFA_REQUIRED_MESSAGE =
+  'This tenant requires multi-factor sign-in. Turn on MFA and sign in again.';
+
+/**
+ * CR-041 section 5: a user session without MFA in a tenant that requires it. FORBIDDEN, with
+ * `extensions.reason` `MFA_REQUIRED`, so the console can tell it from a tenant not joined.
+ */
+export function mfaRequired(): GraphQLError {
+  const error = forbidden(MFA_REQUIRED_MESSAGE);
+  error.extensions.reason = 'MFA_REQUIRED';
+  return error;
+}
+
 /** Q-075: catalogue codes to API codes; every other code is INTERNAL. */
 export function apiCodeOf(code: ErrorCode): ApiErrorCode {
   if (code === 'NOT_FOUND') return 'NOT_FOUND';

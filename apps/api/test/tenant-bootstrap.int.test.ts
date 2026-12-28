@@ -25,6 +25,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, channelDeps, gql } from './fakes.ts';
 
 // WP-606b AC5 and AC6: a tenant made by the bootstrap (as the owner role), then used through the
@@ -72,6 +73,7 @@ beforeAll(async () => {
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,

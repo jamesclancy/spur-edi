@@ -65,6 +65,8 @@ export const tenantSettingsSchema = withoutSecretKeys(
     retention: retentionSettingsSchema.optional(),
     defaultAckSlaMinutes: z.int().positive().max(525_600).optional(),
     alertRules: alertRulesSchema.optional(),
+    /** CR-041, REQ-SEC-002: every user request scoped to the tenant needs MFA; absent is false. */
+    mfaRequired: z.boolean().optional(),
   }),
 );
 export type TenantSettings = z.infer<typeof tenantSettingsSchema>;

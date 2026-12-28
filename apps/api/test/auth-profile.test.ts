@@ -24,6 +24,7 @@ function setup(maxTrackedSubjects?: number) {
     clock,
     userinfo,
     profiles: repo,
+    mfaPolicy: repo,
     logger,
     ...(maxTrackedSubjects === undefined ? {} : { maxTrackedSubjects }),
   });

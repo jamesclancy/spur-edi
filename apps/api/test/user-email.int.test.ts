@@ -22,6 +22,7 @@ import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator, PROFILE_REFRESH_MS } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
 import { realSources } from '../src/sources/index.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, channelDeps, FakeUserinfo, gql, NOW, sign, verifier } from './fakes.ts';
 
 // CR-039 section 4 and WP-532 AC2, AC4, AC5 and AC8 end to end: tokens from the test issuer, a
@@ -71,6 +72,7 @@ beforeAll(async () => {
       clock,
       userinfo,
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,

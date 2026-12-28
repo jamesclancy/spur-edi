@@ -19,7 +19,7 @@ Tenancy is enforced twice: in the application, and in each store through row-lev
 ## Requirements
 
 - REQ-SEC-001 Tenant isolation: RLS on every tenant table (REQ-DB-001), tenant id taken from the verified token and membership, never from client input alone. DynamoDB keys and OpenSearch queries carry the tenant id and are built only in the tracking and search packages. CI runs cross-tenant read and write tests for every repository and query path.
-- REQ-SEC-002 Identity: OIDC. Cognito in AWS, with SAML or OIDC federation to enterprise identity providers. MFA policy per tenant.
+- REQ-SEC-002 Identity: OIDC. Cognito in AWS, with SAML or OIDC federation to enterprise identity providers. MFA policy per tenant. A tenant admin may require MFA for the tenant. When it is required, the API refuses every request by a user principal scoped to that tenant whose verified token does not state that MFA was used, with a GraphQL error of code `FORBIDDEN` whose `extensions.reason` is `MFA_REQUIRED`. API keys are not affected (REQ-SEC-005). The setting change is audited (REQ-SEC-008) (CR-041).
 - REQ-SEC-003 Secrets: Secrets Manager with a KMS customer-managed key per environment. Never returned by the API, never written to logs, bundles or audit diffs.
 - REQ-SEC-004 Encryption: S3 SSE-KMS, Aurora encrypted, TLS 1.2 or later on every connection.
 - REQ-SEC-005 API keys are random 32-byte values shown once, stored as salted hashes, scoped, revocable, with last-used tracking.

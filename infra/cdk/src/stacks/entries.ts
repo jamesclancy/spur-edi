@@ -2,6 +2,7 @@ import type { FunctionEntry } from '../functions/bundle.ts';
 import { LARGE_TASK_ENTRY } from '../functions/task-image.ts';
 import { ANALYTICS_FUNCTION_ENTRY } from './analytics-stack.ts';
 import { API_FUNCTION_ENTRIES, apiEntryFor } from './api-stack.ts';
+import { PRE_TOKEN_FUNCTION_ENTRY } from './auth-stack.ts';
 import { RECEIVE_EVENT_ENTRY } from './inbound-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from './migrate-stack.ts';
 import { FUNCTION_ENTRIES } from './workers-stack.ts';
@@ -26,5 +27,6 @@ export const BUNDLED_ENTRIES: Readonly<Record<string, FunctionEntry>> = {
   'job-ingest': RECEIVE_EVENT_ENTRY,
   migrate: MIGRATE_FUNCTION_ENTRY,
   analytics: ANALYTICS_FUNCTION_ENTRY,
+  'pre-token-generation': PRE_TOKEN_FUNCTION_ENTRY,
   large: LARGE_TASK_ENTRY,
 };

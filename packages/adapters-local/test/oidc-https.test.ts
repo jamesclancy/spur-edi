@@ -111,7 +111,10 @@ describe('WP-535 REQ-SEC-004 an https issuer never hands out an http endpoint', 
 
   it('REQ-SEC-004 an https discovered jwks_uri verifies the token', async () => {
     const verifier = new OidcTokenVerifier({ issuer: ISSUER, audience: AUDIENCE, clock });
-    await expect(verifier.verifyIdentity(await bearer())).resolves.toEqual({ subject: 'user-1' });
+    await expect(verifier.verifyIdentity(await bearer())).resolves.toEqual({
+      subject: 'user-1',
+      mfa: false,
+    });
     expect(paths()).toEqual(['/spur/.well-known/openid-configuration', '/spur/jwks']);
   });
 

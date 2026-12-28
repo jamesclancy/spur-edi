@@ -1,12 +1,31 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { MfaRequired } from '../components/mfa-required';
+import { isMfaRequired } from '../lib/graphql';
 import { getMe } from '../server/graphql';
 
 export const metadata = { title: 'Choose a tenant' };
 
+/** `me`, or null when the API refuses it because the user's only tenant requires MFA (CR-041). */
+async function meOrMfa() {
+  try {
+    return await getMe();
+  } catch (error) {
+    if (isMfaRequired(error)) return null;
+    throw error;
+  }
+}
+
 /** `/` goes to the user's only tenant, or lists their tenants (REQ-WEB-003). */
 export default async function Home() {
-  const me = await getMe();
+  const me = await meOrMfa();
+  if (me === null) {
+    return (
+      <main id="main">
+        <MfaRequired />
+      </main>
+    );
+  }
   const [only, ...more] = me.memberships;
   if (only && more.length === 0) redirect(`/t/${only.tenant.slug}`);
   return (

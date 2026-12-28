@@ -18,6 +18,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
+import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, gql } from './fakes.ts';
 
 const env = inject('env');
@@ -95,6 +96,7 @@ beforeAll(async () => {
       clock,
       userinfo: new OidcUserinfoClient({ issuer: `${env.oidc}/spur-local` }),
       profiles: createMembersRepository(app.db),
+      mfaPolicy: databaseMfaPolicy(app.db),
     }),
     clock,
     production: false,
