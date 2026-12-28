@@ -123,7 +123,7 @@ databaseAdapterSuite({
 });
 
 describe('WP-708 mssql dialect against a real SQL Server', () => {
-  it('Q-745 point 2 SPEC-Q-950 DECIMAL comes back as an exact string; MONEY asks for a CAST', async () => {
+  it('Q-745 point 2 Q-950 DECIMAL comes back as an exact string; MONEY asks for a CAST', async () => {
     const session = await mssqlDialect.connect({
       host: '127.0.0.1',
       servername: undefined,

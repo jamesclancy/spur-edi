@@ -15,7 +15,7 @@ import { toDatabaseValue } from './dialect.ts';
 // The `mssql` dialect on `mssql` (tedious) (WP-708). Values are bound as @p1, @p2, … inputs.
 // Rows are capped with TOP around the settings query, so the server cannot run a second
 // statement from it; an ORDER BY inside needs OFFSET 0 ROWS, and the wrapper orders by the
-// watermark column again (SPEC-Q-950). BIGINT comes back as a string, DECIMAL and NUMERIC up to
+// watermark column again (Q-950). BIGINT comes back as a string, DECIMAL and NUMERIC up to
 // 15 digits and SMALLMONEY as exact decimal strings, dates in UTC (ISO 8601), bit as a boolean.
 
 /** A result column as the driver describes it: type name, precision and scale. */
@@ -124,7 +124,7 @@ const EXACT_DIGITS = 15;
  * A column value as a document value (Q-745 point 2). The driver reads DECIMAL, NUMERIC and
  * the money types as doubles: up to 15 significant digits that double prints back exactly,
  * so the value becomes its decimal string at the column's scale. A wider DECIMAL or NUMERIC,
- * or MONEY (19 digits), could already have lost digits, so it is refused (SPEC-Q-950).
+ * or MONEY (19 digits), could already have lost digits, so it is refused (Q-950).
  */
 export function mssqlValue(column: MssqlColumn | undefined, value: unknown): DatabaseValue {
   const type = column?.type;
@@ -262,7 +262,7 @@ function session(conn: MssqlConnection, options: DatabaseConnectOptions): Databa
         throw new SpurError('INTERNAL', 'The row cap must be a whole number');
       }
       // The newline keeps a trailing `--` comment of the settings query from hiding the `)`.
-      // SQL Server keeps an inner ORDER BY only through TOP's own ORDER BY (SPEC-Q-950).
+      // SQL Server keeps an inner ORDER BY only through TOP's own ORDER BY (Q-950).
       const order = orderBy === undefined ? '' : ` ORDER BY ${quotePart(orderBy)}`;
       const capped = `SELECT TOP (${maxRows}) * FROM (\n${text}\n) AS spur_rows${order}`;
       return run(async () => {

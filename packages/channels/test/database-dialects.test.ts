@@ -230,7 +230,7 @@ describe('WP-708 statement building (Q-745 points 4 and 5)', () => {
     expect(scanSql("SELECT f(1, ')') FROM t", 'mssql').balanced).toBe(true);
   });
 
-  it('Q-745 point 5 SPEC-Q-950 an inbound statement that can hold a second one is CONFIG_INVALID', () => {
+  it('Q-745 point 5 Q-950 an inbound statement that can hold a second one is CONFIG_INVALID', () => {
     const registry = createChannelRegistry(createChannelSettingsRegistry());
     registerDatabaseChannel(registry, { destinations: { enforce: false, allowedNetworks: [] } });
     const inbound = (dialect: string, query: string, update: string) => ({
@@ -575,7 +575,7 @@ describe('WP-708 review round 1: rerouting, decimals, ordering, MySQL settings',
     }
   });
 
-  it('Q-745 point 2 SPEC-Q-950 mssql DECIMAL, NUMERIC and SMALLMONEY become exact decimal strings', () => {
+  it('Q-745 point 2 Q-950 mssql DECIMAL, NUMERIC and SMALLMONEY become exact decimal strings', () => {
     expect(mssqlValue({ type: 'decimal', precision: 12, scale: 2 }, 1.5)).toBe('1.50');
     expect(mssqlValue({ type: 'numeric', precision: 15, scale: 3 }, 123456789012.345)).toBe(
       '123456789012.345',
@@ -632,7 +632,7 @@ describe('WP-708 review round 1: rerouting, decimals, ordering, MySQL settings',
     await session.close();
   });
 
-  it('SPEC-Q-950 WP-708 AC2 a watermark poll on mssql orders the capped rows by the watermark column', async () => {
+  it('Q-950 WP-708 AC2 a watermark poll on mssql orders the capped rows by the watermark column', async () => {
     await fake.harness.reset();
     await fake.harness.addOrders(2);
     const s = adapterSetup(mssqlHarness);

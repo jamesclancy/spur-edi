@@ -101,7 +101,7 @@ const inboundShape = {
 type InboundShape = z.infer<z.ZodObject<typeof inboundShape>>;
 
 /**
- * Words that start a T-SQL statement (SPEC-Q-950). SQL Server runs a batch of several
+ * Words that start a T-SQL statement (Q-950). SQL Server runs a batch of several
  * statements without any `;` between them, so in an `update` for `mssql` none of these may
  * stand outside parentheses after the first word, `set` only once, and `else` and `end` only
  * inside a `case` expression. A column named like
@@ -118,7 +118,7 @@ const MSSQL_STATEMENT_WORDS = new Set(
   ).split(' '),
 );
 
-/** True when an `update` for SQL Server can hold a second statement (SPEC-Q-950). */
+/** True when an `update` for SQL Server can hold a second statement (Q-950). */
 function mssqlSecondStatement(words: readonly string[]): boolean {
   let sets = 0;
   let cases = 0;
