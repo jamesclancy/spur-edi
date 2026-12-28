@@ -4,6 +4,7 @@ import { edifactCodec } from './edifact/index.ts';
 import { fixedCodec } from './fixed/index.ts';
 import { idocCodec } from './idoc/index.ts';
 import { jsonCodec } from './json/index.ts';
+import { templateCodec } from './template/index.ts';
 import { tradacomsCodec } from './tradacoms/index.ts';
 import { x12Codec } from './x12/index.ts';
 import { xlsxCodec } from './xlsx/index.ts';
@@ -15,6 +16,7 @@ export * from './fixed/index.ts';
 export * from './idoc/index.ts';
 export { IssueLog, MAX_CODEC_ISSUES } from './issue-log.ts';
 export * from './json/index.ts';
+export * from './template/index.ts';
 export * from './tradacoms/index.ts';
 export * from './x12/index.ts';
 export * from './xlsx/index.ts';
@@ -31,5 +33,6 @@ export function createCodecRegistry(): CodecRegistry {
     .register(edifactCodec)
     .register(idocCodec)
     .register(tradacomsCodec)
-    .register(xlsxCodec);
+    .register(xlsxCodec)
+    .register(templateCodec);
 }

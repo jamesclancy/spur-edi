@@ -190,4 +190,8 @@ export interface GrammarIssue {
   path: string;
   message: string;
   keyword: string;
+  /** 1-based line inside the value at `path`, for issues in a text such as a template (WP-706). */
+  line?: number;
+  /** 1-based column inside the value at `path`, with `line`. */
+  column?: number;
 }

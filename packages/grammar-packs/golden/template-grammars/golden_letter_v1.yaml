@@ -1,0 +1,52 @@
+# Golden-case grammar for the template editype (WP-706 AC1): an invented order letter whose
+# template uses nested `each` over groups, `if` on present and absent fields, composite and
+# repeated field addresses, a filter, a literal `{{` and paths that match nothing. Original work.
+grammar: 1
+editype: template
+messageType: golden_letter_v1
+version: 1
+extends: null
+syntax:
+  charset: UTF-8
+  template: |
+    Order {{ORDER/HDR/number}} for {{ORDER/HDR/party.name}} of {{ORDER/HDR/party.city}}
+    {{#if ORDER/HDR/note}}Note: {{ORDER/HDR/note}}
+    {{/if}}{{#each ORDER/LINE}}Line {{LIN/item}} x {{LIN/qty}}{{#if LIN/ref[2]}} (refs {{LIN/ref}}, {{LIN/ref[2]}}){{/if}}
+    {{#each NOTE}}  note {{text}} [{{code.value}}/{{code[2].value}}]
+    {{/each}}{{/each}}Second item: {{ORDER/LINE[2]/LIN/item}}; last item: {{ORDER/LINE[last]/LIN/item}}
+    Pieces: {{#each ORDER/LINE/LIN[unit=PCE]}}{{item}} {{/each}}
+    Missing: [{{ORDER/NONE/x}}] [{{ORDER/HDR/none}}]
+    Literal: {{{{ORDER/HDR/number}} stays as typed
+structure:
+  - group: ORDER
+    min: 1
+    max: 1
+    children:
+      - { record: HDR, min: 1, max: 1 }
+      - group: LINE
+        max: 999
+        children:
+          - { record: LIN, min: 1, max: 1 }
+          - { record: NOTE, max: 9 }
+records:
+  HDR:
+    fields:
+      - { id: number, type: AN, max: 35, req: true }
+      - id: party
+        composite:
+          - { id: name, type: AN, max: 70, req: true }
+          - { id: city, type: AN, max: 35 }
+      - { id: note, type: AN, max: 70 }
+  LIN:
+    fields:
+      - { id: item, type: AN, max: 35, req: true }
+      - { id: qty, type: R, max: 15, req: true }
+      - { id: unit, type: AN, max: 3 }
+      - { id: ref, type: AN, max: 10, repeat: 3 }
+  NOTE:
+    fields:
+      - { id: text, type: AN, max: 70, req: true }
+      - id: code
+        repeat: 2
+        composite:
+          - { id: value, type: AN, max: 3, req: true }

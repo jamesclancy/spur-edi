@@ -1,0 +1,50 @@
+{
+  "grammar": "golden_letter_v1",
+  "tree": {
+    "rec": "golden_letter_v1",
+    "f": {},
+    "c": [
+      {
+        "rec": "ORDER",
+        "f": {},
+        "c": [
+          {
+            "rec": "HDR",
+            "f": {
+              "number": "PO-1",
+              "party": { "name": "ACME Buyer", "city": "Springfield" },
+              "note": "Deliver to dock 4"
+            }
+          },
+          {
+            "rec": "LINE",
+            "f": {},
+            "c": [
+              {
+                "rec": "LIN",
+                "f": { "item": "A-100", "qty": "2", "unit": "PCE", "ref": ["R1", "R2"] }
+              },
+              {
+                "rec": "NOTE",
+                "f": { "text": "fragile", "code": { "value": "F" }, "code[2]": { "value": "X" } }
+              },
+              { "rec": "NOTE", "f": { "text": "keep dry", "code": { "value": "D" } } }
+            ]
+          },
+          {
+            "rec": "LINE",
+            "f": {},
+            "c": [
+              { "rec": "LIN", "f": { "item": "B-200", "qty": "1.5", "unit": "KGM", "ref": "R9" } }
+            ]
+          },
+          {
+            "rec": "LINE",
+            "f": {},
+            "c": [{ "rec": "LIN", "f": { "item": "C-300", "qty": "10", "unit": "PCE" } }]
+          }
+        ]
+      }
+    ]
+  }
+}

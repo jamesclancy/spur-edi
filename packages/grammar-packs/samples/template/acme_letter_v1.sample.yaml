@@ -15,10 +15,9 @@ seeAlso:
   - urn:spur:cr:043
 syntax:
   charset: UTF-8
-  template: |
-    Order {{HDR/orderNumber}} for {{HDR/buyer.name}}
-    {{#each LIN}}
-    - {{item}} x {{quantity}}
+  template: |-
+    Order {{ORDER/HDR/orderNumber}} for {{ORDER/HDR/buyer.name}}
+    {{#each ORDER/LIN}}- {{item}} x {{quantity}}
     {{/each}}
   strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
 structure:

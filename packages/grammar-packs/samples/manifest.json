@@ -79,7 +79,7 @@
       "messageType": "acme_letter_v1",
       "format": "yaml",
       "source": "original",
-      "sha256": "45604ef8636b9ae75c07190c1e8d7de29baf36459f75e915e1fe77779f992852"
+      "sha256": "420707b5b0f81c163a8a011d889c86869bd9326b59d9dc00268e9604609d1781"
     }
   ]
 }

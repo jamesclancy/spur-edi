@@ -1,0 +1,6 @@
+Order PO-2 for Solo Buyer of 
+Line Z-1 x 3
+Second item: ; last item: Z-1
+Pieces: 
+Missing: [] []
+Literal: {{ORDER/HDR/number}} stays as typed

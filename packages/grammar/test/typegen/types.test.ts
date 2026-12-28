@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateMessageTypes } from '../../src/typegen/index.ts';
 import { compileWith } from './compile.ts';
-import { acmeJson, invoic, orders } from './grammars.ts';
+import { acmeJson, invoic, letter, orders } from './grammars.ts';
 
 const generated = generateMessageTypes([orders, acmeJson, invoic]);
 
@@ -69,5 +69,14 @@ describe('grammar typegen: typed paths (WP-206)', () => {
   it('REQ-GRM-013 AC9 generating twice gives byte-identical text, whatever the input order', () => {
     expect(generateMessageTypes([orders, acmeJson, invoic])).toBe(generated);
     expect(generateMessageTypes([invoic, acmeJson, orders])).toBe(generated);
+  });
+
+  it('WP-706 AC6 REQ-GRM-013 a wrong output path of a template grammar fails type-check', () => {
+    const text = generateMessageTypes([acmeJson, letter]);
+    // Every @ts-expect-error line must be used; an unused one is itself an error.
+    expect(compileWith(text, ['template-paths.ts']).errors).toEqual([]);
+    const { errors } = compileWith('export {};\n', ['template-paths.ts']);
+    expect(errors.length).toBe(2);
+    for (const e of errors) expect(e).toContain('TS2578');
   });
 });

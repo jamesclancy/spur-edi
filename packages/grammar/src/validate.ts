@@ -5,6 +5,7 @@ import type { ErrorObject } from 'ajv/dist/2020.js';
 import { parseDocument } from 'yaml';
 import grammarSchema from '../schema/grammar.v1.json' with { type: 'json' };
 import precompiledValidator from './generated/grammar-validator.ts';
+import { parseTemplate } from './template.ts';
 import type { GrammarDocument, GrammarIssue, StructureNode } from './types.ts';
 
 export { grammarSchema };
@@ -19,6 +20,8 @@ export const MAX_AT_LEAST_MIN_KEYWORD = 'maxAtLeastMin';
 export const MAX_DEPTH_KEYWORD = 'maxDepth';
 /** Keyword reported when a non-X12 grammar sets an X12-only syntax property (CR-028). */
 export const X12_ONLY_KEYWORD = 'x12Only';
+/** Keyword reported when a `template` grammar's template text does not parse (WP-706). */
+export const TEMPLATE_KEYWORD = 'template';
 /** Syntax properties only an `x12` grammar may set (CR-028). */
 export const X12_ONLY_SYNTAX_KEYS = ['transactionSetId', 'x12Version'] as const;
 /**
@@ -116,8 +119,8 @@ function checkStructure(
 }
 
 /**
- * Rules JSON Schema cannot express: max at least min, structure records defined (Q-007), and
- * X12-only syntax properties on X12 grammars only (CR-028).
+ * Rules JSON Schema cannot express: max at least min, structure records defined (Q-007),
+ * X12-only syntax properties on X12 grammars only (CR-028), and a template that parses (WP-706).
  */
 function semanticIssues(doc: GrammarDocument): GrammarIssue[] {
   const issues: GrammarIssue[] = [];
@@ -132,6 +135,21 @@ function semanticIssues(doc: GrammarDocument): GrammarIssue[] {
     }
   }
   if (doc.structure !== undefined) checkStructure(doc.structure, '/structure', doc, issues);
+  const template = doc.editype === 'template' ? doc.syntax?.template : undefined;
+  if (template !== undefined) {
+    // Q-744 point 3, Q-790 point 3: the text must parse and fit in 65,536 UTF-8 bytes.
+    const parsed = parseTemplate(template);
+    if (!parsed.ok) {
+      const { line, column, reason } = parsed.error;
+      issues.push({
+        path: '/syntax/template',
+        message: `template does not parse at line ${line}, column ${column}: ${reason}`,
+        keyword: TEMPLATE_KEYWORD,
+        line,
+        column,
+      });
+    }
+  }
   for (const [id, record] of Object.entries(doc.records ?? {})) {
     (record.fields ?? []).forEach((field, i) => {
       const fieldPath = `/records/${escapePointer(id)}/fields/${i}`;
@@ -236,7 +254,7 @@ function parseText(text: string, format: GrammarFormat): unknown {
  * Throws SpurError GRAMMAR_INVALID whose `details.issues` lists `{ path, message, keyword }`,
  * `path` being a JSON Pointer into the document. Checks run in stages: syntax, nesting depth
  * (MAX_NESTING_DEPTH), the JSON Schema, then the rules the schema cannot express
- * (`maxAtLeastMin`, `recordExists`, `x12Only`). A stage runs only if the earlier ones passed, so a
+ * (`maxAtLeastMin`, `recordExists`, `x12Only`, `template`). A stage runs only if the earlier ones passed, so a
  * document with both schema and semantic faults reports only the schema issues.
  */
 export function parseGrammar(text: string, format: GrammarFormat): GrammarDocument {

@@ -14,6 +14,8 @@ const sample = (suffix: string): GrammarDocument => {
 
 /** packages/grammar-packs/samples/edifact/ORDERS_D96A.sample.yaml */
 export const ordersSample = sample('edifact/ORDERS_D96A.sample.yaml');
+/** packages/grammar-packs/samples/template/acme_letter_v1.sample.yaml (WP-706 AC6) */
+export const letterSample = sample('template/acme_letter_v1.sample.yaml');
 /** packages/grammar-packs/samples/json/acme_order_v1.sample.json */
 export const acmeJsonSample = sample('json/acme_order_v1.sample.json');
 
@@ -91,6 +93,7 @@ const resolve = (docs: GrammarDocument[], top: GrammarDocument): ResolvedGrammar
 export const orders = resolve([ordersSample], ordersSample);
 export const ordersAcme = resolve([ordersSample, ordersAcmeOverlay], ordersAcmeOverlay);
 export const acmeJson = resolve([acmeJsonSample], acmeJsonSample);
+export const letter = resolve([letterSample], letterSample);
 export const invoic = resolve([invoicTest], invoicTest);
 
 /** D.96A code lists the ORDERS sample uses (REQ-GRM-016), from packages/grammar-packs. */

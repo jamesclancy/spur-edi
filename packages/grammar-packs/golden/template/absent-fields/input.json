@@ -1,0 +1,21 @@
+{
+  "grammar": "golden_letter_v1",
+  "tree": {
+    "rec": "golden_letter_v1",
+    "f": {},
+    "c": [
+      {
+        "rec": "ORDER",
+        "f": {},
+        "c": [
+          { "rec": "HDR", "f": { "number": "PO-2", "party": { "name": "Solo Buyer" } } },
+          {
+            "rec": "LINE",
+            "f": {},
+            "c": [{ "rec": "LIN", "f": { "item": "Z-1", "qty": "3", "ref": "R1" } }]
+          }
+        ]
+      }
+    ]
+  }
+}

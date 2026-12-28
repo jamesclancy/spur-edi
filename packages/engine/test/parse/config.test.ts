@@ -1,6 +1,5 @@
 // Legs, editype detection, grammars, partners and errors of the parse step.
 import { readFileSync } from 'node:fs';
-import type { Editype } from '@spur/domain';
 import { MAX_TREE_NODES, scanEdifactEnvelope } from '@spur/edi-core';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact } from '@spur/ports';
@@ -8,6 +7,7 @@ import { fixturesRoot } from '@spur/test-fixtures';
 import { describe, expect, it } from 'vitest';
 import { MAX_DETAILS_BYTES, readCdxRecord, sniffEditype } from '../../src/index.ts';
 import { fileIssues } from '../../src/parse/envelope.ts';
+import { registry } from '../../src/parse/stage.ts';
 import { events, TENANT } from '../framework/support.ts';
 import {
   artifact,
@@ -103,19 +103,16 @@ describe('inbound leg and editype', () => {
     expect(templateLike.map(sniff)).not.toContain('template');
   });
 
-  // WP-705 registers the xlsx codec; template still has none.
-  it.each([['template', 'Order PO-1']])(
-    'section-8 CR-043 a %s leg without a codec ends the file CONFIG_INVALID naming the editype',
-    async (editype, input) => {
-      const { failed, file, documents } = await run(input, {
-        leg: { editype: editype as Editype, messageType: 'ZZ' },
-      });
-      expect(failed).toEqual([]);
-      expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
-      expect(file.error?.message).toContain(editype);
-      expect(documents).toEqual([]);
-    },
-  );
+  it('WP-706 AC4 Q-744 a template leg ends the file CONFIG_INVALID though its codec is registered', async () => {
+    expect(registry.has('template')).toBe(true);
+    const { failed, file, documents } = await run('Order PO-1', {
+      leg: { editype: 'template', messageType: 'ZZ' },
+    });
+    expect(failed).toEqual([]);
+    expect(file).toMatchObject({ status: 'error', error: { code: 'CONFIG_INVALID' } });
+    expect(file.error?.message).toContain('template editype is write only');
+    expect(documents).toEqual([]);
+  });
 
   it('section-8 CR-043 WP-705 a sniffed xlsx file fails on its grammar, not on a missing codec', async () => {
     const { file, documents } = await run('PK\u0003\u0004', { leg: { messageType: 'ZZ' } });

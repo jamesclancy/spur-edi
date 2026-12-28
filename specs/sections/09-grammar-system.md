@@ -122,6 +122,34 @@ Per-editype extras for `idoc` (Q-742). `idoc` is the flat file of IDoc record ty
 
 Sources (SAP Help Portal): "Data Formatting", https://help.sap.com/doc/saphelp_scm700_ehp02/7.0.2/en-US/82/cecb53ad377114e10000000a174cb4/content.htm (field order, formats and lengths of `EDI_DC40` and `EDI_DD40`; one control record and its data records per IDoc, joined by `DOCNUM`); "Fields of the IDoc Control Record", https://help.sap.com/saphelp_aii710/helpdata/en/13/95244269625633e10000000a155106/content.htm (`TABNAM` constant `EDI_DC40`; partner, port and type fields).
 
+### Text templates
+
+Per-editype extras for `template` (Q-744, Q-944). `template` is write only. A mapping produces a tree, and the writer renders it through the grammar's `syntax.template` text, then encodes the result in `syntax.charset`. The structure and records describe the tree the mapping must produce, so generated types (REQ-GRM-013) work as for any target.
+
+- **Tags.**
+  - `{{path}}` inserts a value.
+  - `{{#each path}}...{{/each}}` renders its body once for each node at a node path. Inside the body, that node is the current node.
+  - `{{#if path}}...{{/if}}` renders its body when `{{path}}` would insert a non-empty text.
+  - `{{{{` writes a literal `{{`.
+  - No code runs, and there are no other tags.
+- **Paths.**
+  - A value path is zero or more section 9 steps, then a field address, all relative to the current node: `{{ORDER/HDR/buyer.name}}`, `{{item}}`, `{{LIN/ref[2]}}`, `{{NOTE/code[2].value}}`. Filters and indexes work as in section 9.
+  - The tree's root is the first current node, so paths name groups as the tree holds them.
+  - The value inserted is the first non-empty one among the matching nodes, in document order.
+  - A path that matches nothing renders empty.
+- **Text.** Values and text outside tags are written exactly as they stand, with no escaping, no white-space trimming and no standalone-line rule, so a tag alone on its line leaves a blank line. A tag allows no white space inside it and ends at the first `}}`.
+- **Validation.** Grammar validation parses the template, so faults are found before any write:
+  - A template that does not parse is `GRAMMAR_INVALID`, naming the line and column of the fault but never quoting the text. Faults include an unclosed or mismatched block, an unknown block, an empty tag and a bad path.
+  - Blocks nest at most 64 deep.
+  - The schema caps the text at 65,536 characters. Validation also caps it at 65,536 UTF-8 bytes and checks the resolved grammar of an overlay chain (Q-790).
+- **Charset.** A value outside `syntax.charset` is a `FIELD_INVALID` error on write and is left out (REQ-GRM-009). Template text the charset cannot carry is a grammar fault, also `FIELD_INVALID`.
+- **Limits.**
+  - A rendered document may have at most 16 MiB in the charset's bytes.
+  - Rendering may spend at most 20 million units of work, counting tags, path steps, children looked at, filter checks and the length of each value checked against the charset.
+  - Past either limit the write fails with `SERIALIZE_INVALID`, quoting no value.
+  - Parsed templates are cached by grammar checksum (REQ-GRM-003), at most 256 of them and 32 MiB of estimated size.
+- **Reading.** An inbound leg or `parseSample` with editype `template` is refused with `CONFIG_INVALID`, and `auto` never detects it (section 8 stage 2).
+
 ## Documentation in grammars
 
 Grammars carry their own help text, so whoever writes a mapping sees what each record and field means, whether it is needed, and what a value looks like, right where they work.

@@ -1,0 +1,21 @@
+{
+  "grammar": "acme_letter_v1",
+  "tree": {
+    "rec": "acme_letter_v1",
+    "f": {},
+    "c": [
+      {
+        "rec": "ORDER",
+        "f": {},
+        "c": [
+          {
+            "rec": "HDR",
+            "f": { "orderNumber": "PO-1", "buyer": { "name": "ACME Buyer", "city": "Springfield" } }
+          },
+          { "rec": "LIN", "f": { "item": "A-100", "quantity": "2" } },
+          { "rec": "LIN", "f": { "item": "B-200", "quantity": "1.5" } }
+        ]
+      }
+    ]
+  }
+}

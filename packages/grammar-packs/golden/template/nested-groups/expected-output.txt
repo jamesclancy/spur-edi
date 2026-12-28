@@ -1,0 +1,11 @@
+Order PO-1 for ACME Buyer of Springfield
+Note: Deliver to dock 4
+Line A-100 x 2 (refs R1, R2)
+  note fragile [F/X]
+  note keep dry [D/]
+Line B-200 x 1.5
+Line C-300 x 10
+Second item: B-200; last item: C-300
+Pieces: A-100 C-300 
+Missing: [] []
+Literal: {{ORDER/HDR/number}} stays as typed

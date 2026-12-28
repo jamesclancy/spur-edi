@@ -154,7 +154,7 @@ describe('v1.1 samples (CR-043, Q-740)', () => {
     expect(xlsx.syntax?.sheet).toBe('Orders');
     expect(xlsx.envelope).toBeUndefined();
     const template = load(byEditype('template'));
-    expect(template.syntax?.template).toContain('{{#each LIN}}');
+    expect(template.syntax?.template).toContain('{{#each ORDER/LIN}}');
     expect(template.envelope).toBeUndefined();
   });
 });

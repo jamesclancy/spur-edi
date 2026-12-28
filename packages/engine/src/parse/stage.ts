@@ -361,6 +361,16 @@ export function planFile(input: PlanInput, editype: Editype): ReturnType<typeof 
   // An editype without a registered codec (raw, or a v1.1 one before its codec lands) fails the
   // file with CONFIG_INVALID naming the editype, before any grammar lookup (CR-043).
   input.registry.get(editype);
+  // Q-744 point 1: `template` is write only, so an inbound leg naming it reads nothing (WP-706).
+  if (editype === 'template') {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      'The template editype is write only; no inbound leg reads it',
+      {
+        details: { editype },
+      },
+    );
+  }
   if (editype === 'idoc') return planIdoc(input);
   if (editype === 'tradacoms') return planTradacoms(input);
   return isEdi(editype) ? planEdi(input, editype) : planPlain(input, editype);
