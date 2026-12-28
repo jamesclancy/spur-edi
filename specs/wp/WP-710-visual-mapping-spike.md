@@ -18,13 +18,13 @@ fixtures. No product package changes.
 2. `tools/visual-mapping-spike`: a script-to-graph and graph-to-script converter and a minimal React Flow page served by Vite or Next in dev only; `private: true`.
 
 ## Acceptance criteria
-- [ ] AC1 The prototype converts three WP-527 fixtures to a graph and back to TypeScript that compiles with the existing compiler and passes the fixtures' test cases unchanged (Q-747 point 1).
+- [ ] AC1 The prototype converts the WP-207 sample mapping folders (`packages/test-fixtures/mappings/samples/`) to a graph and back to TypeScript that compiles with the existing compiler and passes the folders' test cases unchanged (Q-747 point 1). Reworded on 2026-12-28 per Q-953: the WP-527 fixture has no test cases.
 - [ ] AC2 The report's coverage table lists every SDK construct of section 10 as representable, partly representable or code-only, with a reason.
 - [ ] AC3 The report gives an estimate in work packages for a v1.2 visual mapper and names any frozen contract it would change.
 - [ ] AC4 No file under `apps/`, `packages/` or any frozen contract changes; the prototype has no new runtime dependency outside `tools/visual-mapping-spike`, and those pass the license gate.
 
 ## Test plan
-Unit tests for the converters on the three fixtures.
+Unit tests for the converters on the WP-207 sample mapping folders (Q-953).
 
 ## Out of scope
 Any console or API change. Choosing to build a visual mapper (the spec owner decides from the report).
