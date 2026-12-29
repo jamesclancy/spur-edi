@@ -29,9 +29,27 @@ const isFree = (port: number): Promise<boolean> =>
     server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
   });
 
+/**
+ * The lowest port the kernel hands out for outgoing connections. Ports are picked below it: a port
+ * in that range can be free when checked and then taken by one of the connections `compose up`
+ * makes while it pulls images, and Docker then fails to publish it ("address already in use", seen
+ * twice in CI for the FTP ports).
+ */
+function ephemeralLow(): number {
+  try {
+    const low = Number(
+      readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').split(/\s+/)[0],
+    );
+    return Number.isInteger(low) && low > 21_000 ? low : 32_768;
+  } catch {
+    return 32_768;
+  }
+}
+
 async function freeRange(size: number, taken: Set<number>): Promise<number> {
+  const span = ephemeralLow() - size - 20_000;
   for (;;) {
-    const base = 20_000 + Math.floor(Math.random() * 40_000);
+    const base = 20_000 + Math.floor(Math.random() * span);
     const ports = Array.from({ length: size }, (_, i) => base + i);
     if (ports.some((p) => taken.has(p))) continue;
     if ((await Promise.all(ports.map(isFree))).every(Boolean)) {
@@ -97,6 +115,8 @@ async function simulatorHealth(deadline: number): Promise<unknown> {
 }
 
 describe('partner-simulator in the local stack (AC7)', () => {
+  // Pulling the images, building partner-simulator and waiting for health take about 60 s in CI,
+  // but once ran past the 120 s default while the test's own health waits allow 180 s each.
   it('AC7 docker compose up starts partner-simulator healthy and stack:health passes', async () => {
     await compose('up', '--detach');
     const health = await run(
@@ -123,7 +143,7 @@ describe('partner-simulator in the local stack (AC7)', () => {
       await new Promise((r) => setTimeout(r, 1000));
     }
     throw new Error('compose never reported partner-simulator healthy');
-  });
+  }, 300_000);
 
   it('AC1 AC5 the service runs Chaos Partner against the SFTP twin in the stack', async () => {
     // Something from Spur to acknowledge, as the worker would deliver it.
