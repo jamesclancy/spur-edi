@@ -10,11 +10,13 @@ import {
   createMockWorld,
   DEFAULT_INTROSPECTION_LIMITS,
   maskError,
+  memoryToolCallWriter,
   type OperationLimits,
   type Principal,
   type Sources,
   type SpurContext,
   schema,
+  type ToolCallAuditWriter,
   type UploadsSource,
   type World,
 } from '@spur/graphql';
@@ -22,6 +24,7 @@ import type { BlobStore, Clock } from '@spur/ports';
 import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
 import type { Authenticator } from './auth.ts';
+import { createMcpCallAudit } from './mcp-audit.ts';
 import { type PersistedDocuments, persistedDocumentKey } from './persisted-documents.ts';
 
 export interface ApiServerDeps {
@@ -48,6 +51,8 @@ export interface ApiServerDeps {
   limits?: Partial<OperationLimits>;
   /** Where `ctx.audit` writes; the mock world's audit events when absent. */
   auditWriter?: AuditWriter;
+  /** Where MCP tool-call entries go (WP-815); the mock world's audit events when absent. */
+  toolCallWriter?: ToolCallAuditWriter;
   /** Mock records for the areas WP-502 to WP-505 have not moved onto sources yet. */
   world?: World;
   /**
@@ -170,6 +175,11 @@ export function blobUploadsSource(
 export function createApiServer(deps: ApiServerDeps) {
   const world = deps.world ?? createMockWorld();
   const uploads = blobUploadsSource(deps.blobs, deps.uploadHeaders);
+  const mcpAudit = createMcpCallAudit({
+    writer: deps.toolCallWriter ?? memoryToolCallWriter(world, deps.clock),
+    clock: deps.clock,
+    logger: deps.logger,
+  });
   return createYoga<Record<string, unknown>, SpurContext>({
     schema,
     graphqlEndpoint: '/graphql',
@@ -179,6 +189,8 @@ export function createApiServer(deps: ApiServerDeps) {
     maskedErrors: { maskError: (error) => maskError(error) },
     context: async ({ request, params }) => {
       const session = await deps.authenticator.authenticate(request.headers);
+      // WP-815: from here on a refused MCP tool call is still audited.
+      mcpAudit.authenticated(request, session.principal);
       return createContext({
         principal: session.principal,
         clock: deps.clock,
@@ -214,6 +226,7 @@ export function createApiServer(deps: ApiServerDeps) {
         },
       }),
       useOperationLog(deps.logger, deps.clock),
+      mcpAudit.plugin,
     ],
   });
 }

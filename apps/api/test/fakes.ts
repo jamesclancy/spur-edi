@@ -21,6 +21,9 @@ import {
   createMockWorld,
   FIXTURE_IDS,
   type OperationLimits,
+  type Principal,
+  type Sources,
+  type ToolCallAuditWriter,
 } from '@spur/graphql';
 import type { BlobStore } from '@spur/ports';
 import {
@@ -245,6 +248,8 @@ export function testServer(
     userinfo?: UserinfoClient;
     limits?: Partial<OperationLimits>;
     auditWriter?: AuditWriter;
+    toolCallWriter?: ToolCallAuditWriter;
+    sources?: (principal: Principal) => Partial<Sources>;
     blobs?: Pick<BlobStore, 'presignPut'>;
     /** Documents trusted beside the fixture manifest, for production-mode tests. */
     documents?: readonly string[];
@@ -281,6 +286,8 @@ export function testServer(
     blobs: options.blobs ?? new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
+    ...(options.toolCallWriter ? { toolCallWriter: options.toolCallWriter } : {}),
+    ...(options.sources ? { sources: options.sources } : {}),
     logger,
     world,
     ready: async () => {

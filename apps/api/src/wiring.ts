@@ -35,6 +35,7 @@ import { createAuthenticator } from './auth.ts';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
+import { dbToolCallWriter } from './mcp-audit.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import {
@@ -273,6 +274,7 @@ export function buildApi(
     // Q-716: with retention tagging on, the console must also send the staging tag header.
     ...(aws?.SPUR_S3_RETENTION_TAGS ? { uploadHeaders: uploadHeadersFor(true) } : {}),
     auditWriter: dbAuditWriter(audit),
+    toolCallWriter: dbToolCallWriter(audit, adapters.clock),
     sources: realSources(sources),
     logger,
     // Adapters were constructed above, so readiness is the database answering.

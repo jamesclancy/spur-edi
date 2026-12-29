@@ -1,6 +1,8 @@
-import { auditImage, type ClockLike, newId } from '@spur/domain';
+import { createHash } from 'node:crypto';
+import { auditImage, type ClockLike, newId, SPUR_ID_NAMESPACE } from '@spur/domain';
+import { z } from 'zod';
 import type { Principal } from './builder.ts';
-import { forbidden } from './errors.ts';
+import { apiError, forbidden } from './errors.ts';
 import type { AuditEventRec, World } from './records.ts';
 
 /** What a mutation records (REQ-API-008); actor, tenant and time come from the context. */
@@ -124,3 +126,152 @@ export const recordAudit =
   (ctx: { audit: AuditLog }) =>
   (entry: AuditEntry, tx?: unknown): Promise<void> =>
     ctx.audit.record(entry, { tx });
+
+// -- MCP tool calls (WP-815, Q-959, REQ-MCP-008)
+
+/** Header naming the MCP tool a request belongs to. */
+export const MCP_TOOL_HEADER = 'spur-mcp-tool';
+/** Header carrying the tool call's id, a UUID the MCP server makes per call. */
+export const MCP_CALL_HEADER = 'spur-mcp-call';
+
+export const MCP_TOOL_CALL_ACTION = 'mcp.tool_call';
+export const MCP_TOOL_CALL_ENTITY = 'mcp_tool_call';
+
+/** Lower-case letters, digits, `_` and `.`, at most 64 (WP-815 deliverable 1). */
+const toolNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9_.]+$/);
+const mcpCallHeadersSchema = z.object({ tool: toolNameSchema, callId: z.uuid() });
+
+export interface McpCall {
+  tool: string;
+  /** Lower case, so one call id is one entry whatever case the client sent. */
+  callId: string;
+}
+
+/**
+ * The tool-call headers of a request: null when neither is present; a 400 `BAD_USER_INPUT` when
+ * only one is, or either is malformed. The values are untrusted and never echoed back.
+ */
+export function parseMcpCallHeaders(headers: Pick<Headers, 'get'>): McpCall | null {
+  const tool = headers.get(MCP_TOOL_HEADER);
+  const callId = headers.get(MCP_CALL_HEADER);
+  if (tool === null && callId === null) return null;
+  const parsed = mcpCallHeadersSchema.safeParse({ tool, callId });
+  if (!parsed.success) {
+    const error = apiError(
+      'BAD_USER_INPUT',
+      `Send both ${MCP_TOOL_HEADER} (lower-case letters, digits, _ and ., at most 64) and ` +
+        `${MCP_CALL_HEADER} (a UUID), or neither`,
+    );
+    error.extensions.http = { status: 400 };
+    throw error;
+  }
+  return { tool: parsed.data.tool, callId: parsed.data.callId.toLowerCase() };
+}
+
+/** A GraphQL operation name as the language allows it, bounded; anything else is not stored. */
+const operationNameSchema = z
+  .string()
+  .max(100)
+  .regex(/^[_A-Za-z][_0-9A-Za-z]*$/);
+/** `ok`, or an error code of the API's shape. */
+const outcomeSchema = z
+  .string()
+  .max(40)
+  .regex(/^(ok|[A-Z][A-Z_]*)$/);
+
+/** The operation name as stored: a valid GraphQL name, or `anonymous`. */
+export const toolCallOperationName = (name: unknown): string =>
+  operationNameSchema.safeParse(name).success ? (name as string) : 'anonymous';
+
+/** The outcome as stored: `ok`, an error code, or `INTERNAL` for anything else. */
+export const toolCallOutcome = (outcome: unknown): string =>
+  outcomeSchema.safeParse(outcome).success ? (outcome as string) : 'INTERNAL';
+
+/** What one request of a tool call adds to its entry. */
+export interface ToolCallUpdate {
+  tenantId: string;
+  actorId: string;
+  call: McpCall;
+  /** The GraphQL operation name; null or invalid names are stored as `anonymous`. */
+  operation: string | null;
+  outcome: string;
+  at: Date;
+}
+
+/**
+ * The `after` image of a tool-call row: never arguments, variables or results (Q-959). One
+ * operation per row; `continuation` marks every row after the call's first (Q-977).
+ */
+export interface ToolCallImage {
+  tool: string;
+  operations: string[];
+  outcome: string;
+  continuation?: true;
+  [key: string]: unknown;
+}
+
+/** Stores tool-call rows: the memory writer in the mock world, the API's in Postgres. */
+export interface ToolCallAuditWriter {
+  writeToolCall(update: ToolCallUpdate): Promise<void>;
+}
+
+/** RFC 9562 UUIDv5 (SHA-1) of `name` in the Spur namespace. */
+function uuidV5(name: string): string {
+  const namespace = Buffer.from(SPUR_ID_NAMESPACE.replaceAll('-', ''), 'hex');
+  const hash = createHash('sha1').update(namespace).update(name, 'utf8').digest();
+  hash[6] = ((hash[6] as number) & 0x0f) | 0x50;
+  hash[8] = ((hash[8] as number) & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * The entry's row id: derived from tenant and call id, so a retried first request cannot write
+ * a second entry, and one call id in two tenants gives two unrelated rows.
+ */
+export const toolCallEntryId = (tenantId: string, callId: string): string =>
+  uuidV5(`mcp.tool_call:${tenantId}:${callId.toLowerCase()}`);
+
+/**
+ * The row of one request of a tool call (Q-977): the first request's row is the entry, under its
+ * derived id; a later request's row is a continuation with an id of its own and the same call id
+ * as entity id. `audit_event` stays append-only, so rows are never changed afterwards.
+ */
+export function toolCallRow(
+  update: ToolCallUpdate,
+  continuation: boolean,
+  clock: ClockLike,
+): AuditRow {
+  const after: ToolCallImage = {
+    tool: update.call.tool,
+    operations: [toolCallOperationName(update.operation)],
+    outcome: toolCallOutcome(update.outcome),
+    ...(continuation ? { continuation: true } : {}),
+  };
+  return {
+    id: continuation ? newId(clock) : toolCallEntryId(update.tenantId, update.call.callId),
+    tenantId: update.tenantId,
+    actorId: update.actorId,
+    action: MCP_TOOL_CALL_ACTION,
+    entityType: MCP_TOOL_CALL_ENTITY,
+    entityId: update.call.callId,
+    before: null,
+    after,
+    at: update.at,
+  };
+}
+
+/** Tool-call rows in the mock world's audit events, as Postgres stores them (Q-977). */
+export function memoryToolCallWriter(world: World, clock: ClockLike): ToolCallAuditWriter {
+  const writer = memoryAuditWriter(world);
+  return {
+    async writeToolCall(update) {
+      const entryId = toolCallEntryId(update.tenantId, update.call.callId);
+      const exists = world.data[update.tenantId]?.auditEvents.some((e) => e.id === entryId);
+      await writer.write(toolCallRow(update, exists === true, clock));
+    },
+  };
+}
