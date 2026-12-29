@@ -17,6 +17,7 @@ import {
 } from '../../lib/trace';
 import { ArtifactDownloadQuery, ArtifactTreeQuery } from '../../lib/trace-query';
 import { clientQuery } from '../client-graphql';
+import { PayloadViewer } from '../payload/payload-viewer';
 import { useTenant } from '../providers';
 
 const link = cn('rounded underline', focusRing);
@@ -105,6 +106,9 @@ function TreeView({ id }: { id: string }) {
 export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: string }) {
   const tenant = useTenant();
   const mv = node.mappingVersion;
+  // The node the payload viewer is open for; selecting another node closes it.
+  const [viewing, setViewing] = useState<string | null>(null);
+  const open = viewing === node.id;
   return (
     <section
       aria-labelledby="node-details-h"
@@ -122,6 +126,15 @@ export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: s
         )}
         <RoleGate capability="downloadPayload">
           <DownloadButton id={node.id} />
+        </RoleGate>
+        <RoleGate capability="downloadPayload">
+          <Button
+            variant="secondary"
+            aria-expanded={open}
+            onClick={() => setViewing(open ? null : node.id)}
+          >
+            {open ? 'Hide payload' : 'View payload'}
+          </Button>
         </RoleGate>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
@@ -165,6 +178,17 @@ export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: s
           <Time value={asIso(node.updatedAt)} />
         </Row>
       </dl>
+      {open && (
+        <RoleGate capability="downloadPayload">
+          <PayloadViewer
+            key={node.id}
+            artifactId={node.id}
+            name={nodeTitle(node)}
+            editype={node.editype}
+            isDocument={node.kind === 'DOCUMENT'}
+          />
+        </RoleGate>
+      )}
       {node.error && (
         <section
           aria-labelledby="node-error-h"

@@ -150,9 +150,10 @@ describe('WP-508 AC2 and AC5 node details', () => {
     );
   });
 
-  it('REQ-WEB-004 AC5 download and tree controls are hidden for viewers', () => {
+  it('REQ-WEB-004 AC5 WP-842 AC10 download, view and tree controls are hidden for viewers', () => {
     render(withRole('VIEWER', <NodeDetails node={failed} currentId="in-file" />));
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'View payload' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show tree' })).toBeNull();
   });
 
@@ -186,6 +187,34 @@ describe('WP-508 AC2 and AC5 node details', () => {
     render(withRole('OPERATOR', <NodeDetails node={failed} currentId="in-file" />));
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show tree' })).toBeTruthy();
+  });
+
+  it('REQ-WEB-017 WP-842 AC1 AC10 View payload opens the viewer under the facts, resolving downloadUrl once', async () => {
+    const user = userEvent.setup();
+    const ops: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        if (url !== '/api/graphql') return new Response("UNB+UNOA:3+S+R'UNH+1+ORDERS:D:96A:UN'");
+        const { operationName, variables } = JSON.parse(init?.body ?? '{}');
+        ops.push(operationName);
+        const downloadUrl = `https://store.test/${variables.id}`;
+        return Response.json({ data: { artifact: { id: variables.id, downloadUrl } } });
+      }),
+    );
+    const file = MOCK_TRACE.nodes[0];
+    render(withRole('OPERATOR', file ? <NodeDetails node={file} currentId="in-file" /> : null));
+    await user.click(screen.getByRole('button', { name: 'View payload' }));
+    const viewer = await screen.findByTestId('payload-viewer');
+    expect(await within(viewer).findByText("UNB+UNOA:3+S+R'UNH+1+ORDERS:D:96A:UN'")).toBeTruthy();
+    expect(ops).toEqual(['ArtifactDownload']);
+    await user.click(within(viewer).getByRole('button', { name: 'Format' }));
+    expect(within(viewer).getByTestId('payload-text').textContent).toBe(
+      "UNB+UNOA:3+S+R'\n  UNH+1+ORDERS:D:96A:UN'",
+    );
+    await user.click(screen.getByRole('button', { name: 'Hide payload' }));
+    expect(screen.queryByTestId('payload-viewer')).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('REQ-WEB-004 AC5 files get download but no tree view', () => {

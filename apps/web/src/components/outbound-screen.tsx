@@ -28,6 +28,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PayloadDialog } from './payload/payload-viewer';
 import { useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
@@ -54,6 +55,7 @@ export function OutboundScreen() {
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
   const [moving, setMoving] = useState<ArtifactRow | null>(null);
+  const [viewing, setViewing] = useState<ArtifactRow | null>(null);
   const resend = async (row: ArtifactRow, channelId?: string) => {
     try {
       const { resendArtifacts: p } = await clientQuery(ResendArtifactsMutation, tenant, {
@@ -92,6 +94,15 @@ export function OutboundScreen() {
         const name = nameOf(row.original);
         return (
           <div className="flex flex-wrap gap-2">
+            <RoleGate capability="downloadPayload">
+              <Button
+                variant="secondary"
+                aria-label={`View ${name}`}
+                onClick={() => setViewing(row.original)}
+              >
+                View
+              </Button>
+            </RoleGate>
             <RoleGate capability="resend">
               <Button
                 variant="secondary"
@@ -135,6 +146,14 @@ export function OutboundScreen() {
         pageInfo={list.pageInfo}
         filters={OUTBOUND_FILTERS}
       />
+      {viewing && (
+        <PayloadDialog
+          artifactId={viewing.id}
+          name={nameOf(viewing)}
+          editype={viewing.editype}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {moving && (
         <ResendDialog
           name={nameOf(moving)}

@@ -31,6 +31,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PayloadViewer } from './payload/payload-viewer';
 import { useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
@@ -234,10 +235,18 @@ function DocumentDetail({ row, onClose }: { row: ArtifactRow; onClose: () => voi
           </TabsContent>
         )}
         <RoleGate capability="downloadPayload">
-          <TabsContent value="raw" className="pt-2">
-            <Button variant="secondary" onClick={() => downloadArtifact(tenant, row.id)}>
-              Download raw bytes
-            </Button>
+          <TabsContent value="raw" className="flex flex-col gap-2 pt-2">
+            <div>
+              <Button variant="secondary" onClick={() => downloadArtifact(tenant, row.id)}>
+                Download raw bytes
+              </Button>
+            </div>
+            <PayloadViewer
+              artifactId={row.id}
+              name={nameOf(row)}
+              editype={artifact?.editype ?? row.editype}
+              isDocument
+            />
           </TabsContent>
         </RoleGate>
       </TabsRoot>

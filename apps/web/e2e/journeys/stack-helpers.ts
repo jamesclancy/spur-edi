@@ -5,6 +5,8 @@ import type { Page } from '@playwright/test';
 /** The seeded users' subjects (docker/mock-oauth2-server/config.json, packages/db seed). */
 const USERS = {
   'admin@spur.local': { sub: '00000000-0000-4000-8000-00000000a001', name: 'Local Admin' },
+  'operator@spur.local': { sub: '00000000-0000-4000-8000-00000000a003', name: 'Local Operator' },
+  'viewer@spur.local': { sub: '00000000-0000-4000-8000-00000000a004', name: 'Local Viewer' },
 } as const;
 
 /**

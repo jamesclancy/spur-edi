@@ -15,6 +15,7 @@ export const ArtifactListQuery = graphql(`
           direction
           stage
           status
+          editype
           messageType
           businessRef
           controlRef

@@ -118,6 +118,7 @@ export const DocumentDetailQuery = graphql(`
   query DocumentDetail($id: ID!, $withTree: Boolean!) {
     artifact(id: $id) {
       id
+      editype
       businessRef
       messageType
       tree @include(if: $withTree)

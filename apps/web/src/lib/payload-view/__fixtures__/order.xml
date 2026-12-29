@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<order id="PO-4711" note="a &gt; b"><buyer>ACME &amp; Sons</buyer><lines><line sku="A" qty="48"/><line sku="B" qty="12"><note>fragile &lt;glass&gt;</note></line></lines><!-- end --><total>12.30</total></order>

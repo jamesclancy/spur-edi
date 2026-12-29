@@ -15,6 +15,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PayloadDialog } from './payload/payload-viewer';
 import { useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
@@ -38,6 +39,7 @@ export function InboundScreen() {
   const tenant = useTenant();
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<ArtifactRow | null>(null);
   const reprocess = async (row: ArtifactRow) => {
     try {
       const data = await clientQuery(ReprocessArtifactsMutation, tenant, { ids: [row.id] });
@@ -67,6 +69,15 @@ export function InboundScreen() {
         const name = row.original.filename ?? row.original.id;
         return (
           <div className="flex flex-wrap gap-2">
+            <RoleGate capability="downloadPayload">
+              <Button
+                variant="secondary"
+                aria-label={`View ${name}`}
+                onClick={() => setViewing(row.original)}
+              >
+                View
+              </Button>
+            </RoleGate>
             <RoleGate capability="downloadPayload">
               <Button
                 variant="secondary"
@@ -109,6 +120,14 @@ export function InboundScreen() {
         pageInfo={list.pageInfo}
         filters={INBOUND_FILTERS}
       />
+      {viewing && (
+        <PayloadDialog
+          artifactId={viewing.id}
+          name={viewing.filename ?? viewing.id}
+          editype={viewing.editype}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }

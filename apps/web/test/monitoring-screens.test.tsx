@@ -96,7 +96,9 @@ beforeEach(() => {
   };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: string, init: { body: string }) => {
+    vi.fn(async (url: string, init: { body: string }) => {
+      // The payload viewer (WP-842) GETs the presigned URL itself.
+      if (url.startsWith('https://dl.test/')) return new Response(`UNB+UNOA:3+S+R'${url}`);
       const body = JSON.parse(init.body) as Call;
       calls.push(body);
       const answer = answers[body.operationName];
@@ -176,11 +178,22 @@ describe('monitoring lists', () => {
 });
 
 describe('role gating', () => {
-  it('REQ-WEB-004 a viewer sees no download or reprocess controls on Inbound', async () => {
+  it('REQ-WEB-004 WP-842 AC10 a viewer sees no view, download or reprocess controls on Inbound', async () => {
     renderAs('VIEWER', <InboundScreen />);
     await screen.findByText('file-1.edi');
-    expect(screen.queryByRole('button', { name: /Download|Reprocess/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /View|Download|Reprocess/ })).toBeNull();
     expect(screen.getAllByRole('link', { name: /Open trace/ })).toHaveLength(2);
+  });
+
+  it('REQ-WEB-017 WP-842 AC10 an operator views a file in a dialog, resolving downloadUrl once', async () => {
+    const user = userEvent.setup();
+    renderAs('OPERATOR', <InboundScreen />);
+    await user.click(await screen.findByRole('button', { name: 'View file-1.edi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'file-1.edi' });
+    expect(await within(dialog).findByText("UNB+UNOA:3+S+R'https://dl.test/a1")).toBeTruthy();
+    expect(count('ArtifactDownload')).toBe(1);
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('REQ-WEB-004 an operator downloads through downloadUrl and reprocesses', async () => {

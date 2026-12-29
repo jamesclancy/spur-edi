@@ -107,13 +107,14 @@ test('REQ-WEB-004 a viewer sees no action controls; an operator sees them', asyn
   await signIn(page, `/t/globex/inbound?${WINDOW}`);
   const table = page.getByRole('table', { name: 'Inbound files' });
   await expect(table.getByRole('cell', { name: 'broken.edi', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Download|Reprocess|Retry|Discard/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole('button', { name: /View|Download|Reprocess|Retry|Discard/ }),
+  ).toHaveCount(0);
   await page.goto(`/t/globex/errors?${WINDOW}`);
   await expect(page.getByRole('heading', { name: 'Not authorized' })).toBeVisible();
   await page.goto(`/t/acme/inbound?${WINDOW}`);
   await expect(page.getByRole('button', { name: 'Download broken.edi' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View broken.edi' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reprocess broken.edi' })).toBeVisible();
   await page.goto(`/t/acme/errors?${WINDOW}`);
   await expect(page.getByRole('button', { name: /Retry selected/ })).toBeVisible();

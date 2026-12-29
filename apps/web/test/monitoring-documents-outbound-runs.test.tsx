@@ -136,7 +136,9 @@ beforeEach(() => {
   };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: string, init: { body: string }) => {
+    vi.fn(async (url: string, init: { body: string }) => {
+      // The payload viewer (WP-842) GETs the presigned URL itself.
+      if (url.startsWith('https://dl.test/')) return new Response(`UNB+UNOA:3+S+R'${url}`);
       const body = JSON.parse(init.body) as Call;
       calls.push(body);
       const answer = answers[body.operationName];
@@ -254,9 +256,9 @@ describe('URL filters', () => {
 });
 
 describe('role gating', () => {
-  const ACTIONS = /Download|Retry|Resend|Discard|Run route now/;
+  const ACTIONS = /View|Download|Retry|Resend|Discard|Run route now/;
 
-  it('REQ-WEB-004 a viewer sees no download, retry, resend, discard or run-route controls', async () => {
+  it('REQ-WEB-004 WP-842 AC10 a viewer sees no view, download, retry, resend, discard or run-route controls', async () => {
     const user = userEvent.setup();
     renderAs('VIEWER', <DocumentsScreen />);
     await screen.findByText('PO-1');
@@ -288,6 +290,10 @@ describe('role gating', () => {
     expect(await within(details).findByText(/"UNH"/)).toBeTruthy();
     expect(last('DocumentDetail')).toEqual({ id: 'a1', withTree: true });
     await user.click(within(details).getByRole('tab', { name: 'Raw' }));
+    // WP-842 AC11: the Raw tab shows the file that holds the document, read once.
+    expect(await within(details).findByText("UNB+UNOA:3+S+R'https://dl.test/a1")).toBeTruthy();
+    expect(within(details).getByText(/Showing the file that holds this document/)).toBeTruthy();
+    expect(count('ArtifactDownload')).toBe(1);
     await user.click(within(details).getByRole('button', { name: 'Download raw bytes' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://dl.test/a1'));
     await user.click(screen.getByRole('button', { name: 'Retry ORDERS PO-1' }));
@@ -301,6 +307,15 @@ describe('role gating', () => {
     await user.click(confirm);
     expect(await screen.findByText('Discarded 1 of 1')).toBeTruthy();
     expect(last('DiscardArtifacts')).toEqual({ ids: ['a2'], reason: 'Duplicate' });
+  });
+
+  it('REQ-WEB-017 WP-842 AC10 an operator views an outbound file in a dialog', async () => {
+    const user = userEvent.setup();
+    renderAs('OPERATOR', <OutboundScreen />);
+    await user.click(await screen.findByRole('button', { name: 'View out-1.edi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'out-1.edi' });
+    expect(await within(dialog).findByText("UNB+UNOA:3+S+R'https://dl.test/a1")).toBeTruthy();
+    expect(count('ArtifactDownload')).toBe(1);
   });
 
   it('REQ-WEB-004 an operator resends on Outbound and runs a route on Runs', async () => {

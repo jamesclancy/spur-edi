@@ -1,0 +1,1 @@
+﻿{"orderNumber":"PO-4711","total":12345678901234567890.10,"lines":[{"sku":"A","qty":48,"note":"Größe \"L\""},{"sku":"B","qty":12}],"meta":{},"tags":[]}

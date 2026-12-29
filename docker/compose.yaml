@@ -109,6 +109,10 @@ services:
       retries: 60
 
   # One-shot: creates the payload bucket (section 7), then exits. A 409 means it already exists.
+  # It then sets the bucket's CORS rule (s3/cors.xml): the console GETs presigned URLs from the
+  # browser (payload viewer, WP-842) and PUTs uploads, as the deployed bucket allows. Content-MD5
+  # is the base64 MD5 of s3/cors.xml: `openssl dgst -md5 -binary s3/cors.xml | base64`; update
+  # both together.
   s3-init:
     image: curlimages/curl:8.24.0
     depends_on:
@@ -125,7 +129,15 @@ services:
         --aws-sigv4 "aws:amz:$$AWS_REGION:s3" --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY"
         http://s3:7070/spur-local-payloads);
         echo "create bucket spur-local-payloads: HTTP $$code";
-        [ "$$code" = 200 ] || [ "$$code" = 409 ]
+        [ "$$code" = 200 ] || [ "$$code" = 409 ] || exit 1;
+        cors=$$(curl -s -o /dev/null -w '%{http_code}' -X PUT
+        --aws-sigv4 "aws:amz:$$AWS_REGION:s3" --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY"
+        -H 'Content-Type: application/xml' -H 'Content-MD5: xrTvd6WtGOX2ScJy9LKwog=='
+        --data-binary @/s3/cors.xml 'http://s3:7070/spur-local-payloads?cors');
+        echo "set CORS on spur-local-payloads: HTTP $$cors";
+        [ "$$cors" = 200 ] || [ "$$cors" = 204 ]
+    volumes:
+      - ./s3/cors.xml:/s3/cors.xml:ro
     restart: "no"
 
   elasticmq:
