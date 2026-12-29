@@ -85,10 +85,16 @@ export function databaseAdminSource(
       }),
     removeMember: (userId, record) =>
       inTenant(async (tx) => {
-        // WP-803: the delete and its audit row commit together; a refusal writes neither.
+        // WP-803, WP-841: the delete, the key revocations and their audit rows commit together;
+        // a refusal or a not-found answer writes none of them.
         const before = await members.remove(tx, tenant(), userId);
         if (before === null) return null;
         await record(memberRemovedAudit(userId, before.role), tx);
+        // WP-841: the member's keys in this tenant are revoked with the removal, so re-adding
+        // them never brings a key back; each revocation is audited as a manual one is.
+        for (const key of await apiKeys.revokeByCreator(tx, userId, clock.now())) {
+          await record(apiKeyRevokedAudit(toKey(key.before), toKey(key.after)), tx);
+        }
         return membership(userId, before.role);
       }),
     userIdsByEmail: (email) => members.userIdsByEmail(email),

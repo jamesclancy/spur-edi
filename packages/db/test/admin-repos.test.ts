@@ -151,6 +151,48 @@ describe('WP-505 api key repository', () => {
       /update "api_key" set "revoked_at" = \$1 where \("api_key"."id" = \$2 and "api_key"."revoked_at" is null\)/,
     );
   });
+
+  it('WP-841 AC1 REQ-SEC-005 revokeByCreator revokes the live keys of one creator in one update, without the hash', async () => {
+    const K2 = '01940000-0000-7000-8000-000000001302';
+    const { db, sqlOf, statements } = fakeDb([
+      [
+        [K2, 'b', ['admin'], V, AT.toISOString(), AT.toISOString()],
+        [K, 'a', ['viewer'], V, null, AT.toISOString()],
+      ],
+    ]);
+    const repo = createApiKeysRepository();
+    const revoked = await withTenant(db, T, async (tx) => {
+      expect(await repo.revokeByCreator(tx, 'not-a-uuid', AT)).toEqual([]);
+      return repo.revokeByCreator(tx, V, AT);
+    });
+    // In key id order; the before image is the row as it was: live, the rest unchanged.
+    expect(revoked.map((r) => r.after.id)).toEqual([K, K2]);
+    expect(revoked[0]).toEqual({
+      before: {
+        id: K,
+        name: 'a',
+        scopes: ['viewer'],
+        createdBy: V,
+        lastUsedAt: null,
+        revokedAt: null,
+      },
+      after: {
+        id: K,
+        name: 'a',
+        scopes: ['viewer'],
+        createdBy: V,
+        lastUsedAt: null,
+        revokedAt: AT,
+      },
+    });
+    expect(revoked[1]?.before.lastUsedAt).toEqual(AT);
+    expect(sqlOf()).toHaveLength(1);
+    expect(sqlOf()[0]).toMatch(
+      /^update "api_key" set "revoked_at" = \$1 where \("api_key"."created_by" = \$2 and "api_key"."revoked_at" is null\) returning /,
+    );
+    expect(sqlOf()[0]).not.toMatch(/key_hash/);
+    expect(statements.at(-2)?.params).toEqual([AT.toISOString(), V]);
+  });
 });
 
 describe('WP-505 audit read side', () => {

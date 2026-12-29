@@ -139,6 +139,13 @@ function mockAdminSource(
       }
       world.memberships.splice(world.memberships.indexOf(existing), 1);
       await record(memberRemovedAudit(userId, existing.role));
+      // WP-841: as the Postgres source, the member's live keys in this tenant are revoked.
+      for (const key of data().apiKeys) {
+        if (key.createdById !== userId || key.revokedAt !== null) continue;
+        const before = copy(key);
+        key.revokedAt = clock.now().toISOString();
+        await record(apiKeyRevokedAudit(before, key));
+      }
       return existing;
     },
     userIdsByEmail: async (email) =>

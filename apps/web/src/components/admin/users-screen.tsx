@@ -25,8 +25,8 @@ const failure = (error: unknown, action: string): FormUserError => ({
   message: error instanceof Error ? error.message : `${action} failed`,
 });
 
-/** How the screen names a member: their name, else their email. */
-const whoOf = (member: MemberRow) => member.user.name ?? member.user.email;
+/** How the screen names a member: their name, else (also when it is empty) their email. */
+const whoOf = (member: MemberRow) => member.user.name || member.user.email;
 
 /**
  * True when removing `member` could leave the tenant without an admin, judged on the rows
@@ -317,7 +317,7 @@ function ConfirmRemove({ member, onClose }: { member: MemberRow; onClose(): void
   return (
     <ConfigDialog
       title={`Remove ${who}`}
-      description={`Remove ${who} from this tenant? They lose access on their next request, and API keys they created stop working. The removal is audited.`}
+      description={`Remove ${who} from this tenant? They lose access on their next request, and the API keys they created in this tenant are revoked. The removal is audited.`}
       open
       onOpenChange={onClose}
     >

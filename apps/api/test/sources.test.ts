@@ -64,6 +64,14 @@ function repos() {
       key.revokedAt ??= at;
       return { ...key };
     },
+    revokeByCreator: async (_, createdBy, at) =>
+      keys
+        .filter((k) => k.createdBy === createdBy && k.revokedAt === null)
+        .map((key) => {
+          const before = { ...key };
+          key.revokedAt = at;
+          return { before, after: { ...key } };
+        }),
   };
   const filters: unknown[] = [];
   const audit: AuditRepository = {
@@ -167,6 +175,67 @@ describe('WP-505 database admin source', () => {
       },
     ]);
     expect((await source.members(10, null)).items.map((m) => m.userId)).toEqual([U.ada]);
+  });
+
+  it("WP-841 AC1 AC5 REQ-API-013 REQ-API-008 removeMember revokes only that member's live keys and audits each in the transaction", async () => {
+    const r = repos();
+    const source = databaseAdminSource(r.all, T.acme, clock);
+    const { entries, record } = recorder();
+    await source.setMembership(U.bob, 'operator', { requireMember: false, action: 'x' }, record);
+    const mine = await source.createApiKey(
+      { name: 'b1', scopes: ['viewer'], createdById: U.bob },
+      record,
+    );
+    const gone = await source.createApiKey(
+      { name: 'b2', scopes: ['viewer'], createdById: U.bob },
+      record,
+    );
+    const ada = await source.createApiKey(
+      { name: 'a', scopes: ['admin'], createdById: U.ada },
+      record,
+    );
+    const earlier = new Date('2026-12-20T00:00:00Z');
+    const old = r.keys.find((k) => k.id === gone.apiKey.id);
+    if (old) old.revokedAt = earlier;
+    entries.length = 0;
+
+    expect(await source.removeMember(U.bob, record)).toMatchObject({ userId: U.bob });
+    const byId = new Map((await source.apiKeys()).map((k) => [k.id, k.revokedAt]));
+    expect(byId.get(mine.apiKey.id)).toBe(NOW.toISOString());
+    expect(byId.get(gone.apiKey.id)).toBe(earlier.toISOString());
+    expect(byId.get(ada.apiKey.id)).toBeNull();
+    expect(entries.map((e) => [e.entry.action, e.entry.entityId, e.tx])).toEqual([
+      ['removeMember', U.bob, TX],
+      ['revokeApiKey', mine.apiKey.id, TX],
+    ]);
+    expect(entries[1]?.entry).toEqual({
+      action: 'revokeApiKey',
+      entityType: 'api_key',
+      entityId: mine.apiKey.id,
+      before: { name: 'b1', scopes: ['viewer'], revokedAt: null },
+      after: { name: 'b1', scopes: ['viewer'], revokedAt: NOW.toISOString() },
+    });
+    expect(JSON.stringify(entries)).not.toContain(mine.secret);
+    expect(JSON.stringify(entries)).not.toContain('scrypt');
+  });
+
+  it('WP-841 AC3 a not-found removal and a last-admin refusal revoke no key', async () => {
+    const r = repos();
+    const source = databaseAdminSource(r.all, T.acme, clock);
+    const { entries, record } = recorder();
+    // The in-memory members repository has no last-admin rule; the Postgres one throws.
+    r.all.members.remove = async () => {
+      throw Object.assign(new Error('A tenant must keep at least one admin'), {
+        code: 'CONFIG_INVALID',
+      });
+    };
+    await source.createApiKey({ name: 'a', scopes: ['admin'], createdById: U.ada }, record);
+    entries.length = 0;
+    await expect(source.removeMember(U.ada, record)).rejects.toThrow(/at least one admin/);
+    r.all.members.remove = async () => null;
+    expect(await source.removeMember(U.ada, record)).toBeNull();
+    expect(r.keys.map((k) => k.revokedAt)).toEqual([null]);
+    expect(entries).toEqual([]);
   });
 
   it('REQ-SEC-005 createApiKey stores a hash of the returned secret and audits no secret', async () => {

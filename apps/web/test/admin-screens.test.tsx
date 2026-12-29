@@ -268,6 +268,55 @@ describe('WP-803 AC5 remove member', () => {
   });
 });
 
+describe('WP-841 AC6 AC7 remove and role dialogs', () => {
+  const PAT = { id: 'u4', email: 'pat@acme.example', name: '' };
+  const members = [
+    { role: 'ADMIN' as const, user: ADA },
+    { role: 'OPERATOR' as const, user: PAT },
+  ];
+  const description = (dialog: HTMLElement) =>
+    text(document.getElementById(dialog.getAttribute('aria-describedby') ?? ''));
+
+  it("WP-841 AC6 REQ-WEB-014 the remove confirmation says the member's API keys are revoked", async () => {
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove pat@acme.example' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove pat@acme.example' });
+    expect(description(dialog)).toMatch(/API keys they created in this tenant are revoked/);
+    expect(description(dialog)).not.toMatch(/stop working/);
+  });
+
+  it('WP-841 AC7 a member with an empty name is named by email in the remove dialog', async () => {
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove pat@acme.example' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove pat@acme.example' });
+    expect(description(dialog)).toMatch(/^Remove pat@acme\.example from this tenant\?/);
+  });
+
+  it('WP-841 AC7 a member with an empty name is named by email in the role-change dialog', async () => {
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    await userEvent.selectOptions(screen.getByLabelText('New role for pat@acme.example'), 'VIEWER');
+    await userEvent.click(screen.getByRole('button', { name: 'Change role for pat@acme.example' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change role for pat@acme.example' });
+    expect(description(dialog)).toMatch(/^pat@acme\.example is Operator\./);
+  });
+
+  it('WP-841 AC7 a member with a name is still named by name in both dialogs', async () => {
+    const two = [...members, { role: 'ADMIN' as const, user: { ...ADA, id: 'u5' } }];
+    renderAdmin(<UsersScreen members={two} pageInfo={{ hasNextPage: false }} />);
+    const [remove] = screen.getAllByRole('button', { name: 'Remove Ada Admin' });
+    await userEvent.click(remove as HTMLElement);
+    let dialog = screen.getByRole('dialog', { name: 'Remove Ada Admin' });
+    expect(description(dialog)).toMatch(/^Remove Ada Admin from this tenant\?/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const [select] = screen.getAllByLabelText('New role for Ada Admin');
+    await userEvent.selectOptions(select as HTMLElement, 'VIEWER');
+    const [change] = screen.getAllByRole('button', { name: 'Change role for Ada Admin' });
+    await userEvent.click(change as HTMLElement);
+    dialog = screen.getByRole('dialog', { name: 'Change role for Ada Admin' });
+    expect(description(dialog)).toMatch(/^Ada Admin is Admin\./);
+  });
+});
+
 describe('AC2 API keys', () => {
   const keys = [
     {

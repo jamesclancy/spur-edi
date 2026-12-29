@@ -26,6 +26,12 @@ export interface NewApiKeyRow {
   createdBy: string;
 }
 
+/** A key revoked by `revokeByCreator`: the row before and after, neither with the hash. */
+export interface RevokedApiKey {
+  before: ApiKeyRow;
+  after: ApiKeyRow;
+}
+
 export interface ApiKeysRepository {
   /** Every key of the transaction's tenant, revoked ones included, by id (creation order). */
   list(tx: TenantTx): Promise<ApiKeyRow[]>;
@@ -33,6 +39,12 @@ export interface ApiKeysRepository {
   insert(tx: TenantTx, row: NewApiKeyRow): Promise<ApiKeyRow>;
   /** Sets `revoked_at` unless it is already set; returns the key as it is afterwards. */
   revoke(tx: TenantTx, id: string, at: Date): Promise<ApiKeyRow | null>;
+  /**
+   * Sets `revoked_at` on the transaction tenant's keys created by `createdBy` that are not yet
+   * revoked, in one statement (WP-841, member removal). Keys already revoked keep their time.
+   * Returns each key it revoked, before and after, by id; none for a malformed id.
+   */
+  revokeByCreator(tx: TenantTx, createdBy: string, at: Date): Promise<RevokedApiKey[]>;
 }
 
 const columns = {
@@ -65,6 +77,18 @@ export function createApiKeysRepository(): ApiKeysRepository {
         .set({ revokedAt: at })
         .where(and(eq(apiKey.id, id), isNull(apiKey.revokedAt)));
       return get(tx, id);
+    },
+    async revokeByCreator(tx, createdBy, at) {
+      if (!idSchema.safeParse(createdBy).success) return [];
+      const revoked = await tx
+        .update(apiKey)
+        .set({ revokedAt: at })
+        .where(and(eq(apiKey.createdBy, createdBy), isNull(apiKey.revokedAt)))
+        .returning(columns);
+      // Only live keys were updated, so before each one differed only in `revoked_at`.
+      return revoked
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((after) => ({ before: { ...after, revokedAt: null }, after }));
     },
   };
 }

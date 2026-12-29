@@ -1,7 +1,7 @@
 import { ROLES, type Role } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
-import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
-import type { World } from '../src/records.ts';
+import { createMockWorld, FIXTURE_NOW, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
+import type { ApiKeyRec, World } from '../src/records.ts';
 import { createStubContext, fixedClock, STUB_PRINCIPAL } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
 
@@ -54,6 +54,55 @@ describe('WP-803 AC1 REQ-API-013 REQ-API-008 removeMember', () => {
     const r = await run(REMOVE, { id: ada }, as('admin', world));
     expect(r.data?.removeMember).toEqual({ deletedId: ada, errors: [] });
     expect(world.memberships).toContainEqual({ tenantId: globex, userId: ada, role: 'viewer' });
+  });
+});
+
+describe("WP-841 AC1 AC3 AC5 removeMember revokes the member's keys in the mock world", () => {
+  const key = (id: string, createdById: string, revokedAt: string | null = null): ApiKeyRec => ({
+    id,
+    name: `key ${id.slice(-2)}`,
+    scopes: ['viewer'],
+    createdById,
+    lastUsedAt: null,
+    revokedAt,
+  });
+  const K = (n: number) => `01940000-0000-7000-8000-0000000041${String(n).padStart(2, '0')}`;
+  const EARLIER = '2026-12-01T00:00:00.000Z';
+
+  it('WP-841 AC1 AC5 REQ-API-013 REQ-API-008 the live keys of the member are revoked and audited, others untouched', async () => {
+    const world = createMockWorld();
+    const keys = world.data[acme]?.apiKeys as ApiKeyRec[];
+    keys.push(key(K(1), otto), key(K(2), otto), key(K(3), otto, EARLIER), key(K(4), ada));
+    const otherTenant = key(K(5), otto);
+    world.data[globex]?.apiKeys.push(otherTenant);
+    const audits = world.data[acme]?.auditEvents.length as number;
+
+    const r = await run(REMOVE, { id: otto }, as('admin', world));
+    expect(r.data?.removeMember).toEqual({ deletedId: otto, errors: [] });
+    const at = (id: string) => keys.find((k) => k.id === id)?.revokedAt;
+    expect([K(1), K(2), K(3), K(4)].map(at)).toEqual([FIXTURE_NOW, FIXTURE_NOW, EARLIER, null]);
+    expect(at(I.apiKey[0] as string)).toBeNull();
+    expect(otherTenant.revokedAt).toBeNull();
+    const events = (world.data[acme]?.auditEvents ?? []).slice(audits);
+    expect(events.map((e) => [e.action, e.entityType, e.entityId, e.actorId])).toEqual([
+      ['removeMember', 'membership', otto, ada],
+      ['revokeApiKey', 'api_key', K(1), ada],
+      ['revokeApiKey', 'api_key', K(2), ada],
+    ]);
+    expect(events[1]).toMatchObject({
+      before: { name: 'key 01', scopes: ['viewer'], revokedAt: null },
+      after: { name: 'key 01', scopes: ['viewer'], revokedAt: FIXTURE_NOW },
+    });
+  });
+
+  it('WP-841 AC3 a last-admin refusal revokes no key', async () => {
+    const world = createMockWorld();
+    world.data[acme]?.apiKeys.push(key(K(6), ada));
+    const before = snapshot(world);
+    const r = await run(REMOVE, { id: ada }, as('admin', world));
+    expect(r.data?.removeMember.errors[0]?.code).toBe('CONFIG_INVALID');
+    expect(snapshot(world)).toBe(before);
+    expect(world.data[acme]?.apiKeys.map((k) => k.revokedAt)).toEqual([null, null]);
   });
 });
 
