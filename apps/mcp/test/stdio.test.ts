@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PINNED_PROTOCOL_VERSION, TOOL_NAMES } from '../src/server.ts';
+import { LOCAL_TOOL_NAMES, PINNED_PROTOCOL_VERSION, TOOL_NAMES } from '../src/server.ts';
 import { apiHarness } from './harness.ts';
 
 // WP-816 AC2: `spur-mcp` as a child process over stdio, as an MCP client starts it, with the API
@@ -66,7 +69,7 @@ describe('WP-816 stdio server', () => {
     expect(PINNED_PROTOCOL_VERSION).toBe(LATEST_PROTOCOL_VERSION);
   });
 
-  it('REQ-MCP-001 AC2 a client initialises over stdio with the pinned version and lists exactly the three tools', async () => {
+  it('REQ-MCP-001 AC2 a client initialises over stdio with the pinned version and lists exactly the API tools', async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [BIN],
@@ -93,6 +96,59 @@ describe('WP-816 stdio server', () => {
     } finally {
       await client.close();
     }
+    expect(stderr).not.toContain(key);
+  });
+
+  it('REQ-MCP-001 WP-817 AC5 AC6 with SPUR_MCP_ROOT the stdio server offers the local tools and logs each call', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'b817-stdio-'));
+    cpSync(
+      fileURLToPath(
+        new URL(
+          '../../../packages/grammar-packs/samples/x12/ZZ_DEMO_ORDER.sample.yaml',
+          import.meta.url,
+        ),
+      ),
+      join(root, 'demo-grammar.yaml'),
+    );
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [BIN],
+      env: {
+        PATH: process.env.PATH ?? '',
+        SPUR_API_URL: apiUrl,
+        SPUR_API_KEY: key,
+        SPUR_MCP_ROOT: root,
+      },
+      stderr: 'pipe',
+    });
+    let stderr = '';
+    transport.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const client = new Client({ name: 'spur-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES, ...LOCAL_TOOL_NAMES].sort());
+      const before = apiRequests;
+      const result = await client.callTool({
+        name: 'validate_grammar_file',
+        arguments: { path: 'demo-grammar.yaml' },
+      });
+      expect(result.isError).toBeFalsy();
+      expect(apiRequests).toBe(before);
+    } finally {
+      await client.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+    const lines = stderr
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines).toEqual([
+      expect.objectContaining({ level: 'info', tool: 'validate_grammar_file', outcome: 'ok' }),
+    ]);
+    expect(stderr).not.toContain('demo-grammar');
     expect(stderr).not.toContain(key);
   });
 

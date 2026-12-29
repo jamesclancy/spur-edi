@@ -76,21 +76,27 @@ const hash = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 describe('WP-816 MCP manifest', () => {
   it('REQ-API-006 AC3 the committed manifest matches codegen output', () => {
     expect(committed).toEqual(generated);
-    expect(Object.keys(committed).length).toBe(3);
+    // WP-816's three operations and WP-817's twelve.
+    expect(Object.keys(committed).length).toBe(15);
   });
 
   it('REQ-MCP-004 AC5 no operation of the MCP manifest selects a payload field outside the allowlist', () => {
     expect(payloadViolations(committed, schema, PAYLOAD_TOOL_OPERATIONS)).toEqual([]);
   });
 
-  it('REQ-MCP-004 AC5 the payload-tool allowlist is empty until WP-840', () => {
+  it('REQ-MCP-004 AC5 WP-817 AC1 the payload-tool allowlist is empty and lists all ten fields', () => {
     expect([...PAYLOAD_TOOL_OPERATIONS]).toEqual([]);
     expect([...PAYLOAD_FIELDS].sort()).toEqual([
       'Artifact.downloadUrl',
       'Artifact.tree',
+      'ConfigBundle.downloadUrl',
+      'DryRunOutput.preview',
       'MappingTestCase.expectedDownloadUrl',
       'MappingTestCase.inputDownloadUrl',
+      'MappingTestCaseResult.diff',
+      'MappingTestCaseResult.output',
       'ParseResult.tree',
+      'PresignedUpload.url',
     ]);
     for (const coordinate of PAYLOAD_FIELDS) {
       const [type, field] = coordinate.split('.');
@@ -124,5 +130,31 @@ describe('WP-816 MCP manifest', () => {
       { operation: 'TestCases', field: 'MappingTestCase.inputDownloadUrl' },
     ]);
     expect(payloadViolations(fixture, schema, new Set(['Sneak', 'TestCases']))).toEqual([]);
+  });
+
+  it('REQ-MCP-004 WP-817 AC1 the contract test fails on each payload field WP-817 adds', () => {
+    const fixture = {
+      [hash(4)]: `
+        mutation RunCases($id: ID!) {
+          testMapping(mappingId: $id, draft: true) { cases { passed output diff } }
+        }
+      `,
+      [hash(5)]: 'query Bundles { configBundles { id downloadUrl } }',
+      [hash(6)]: `
+        mutation Dry($id: ID!, $key: String!) {
+          dryRunRoute(routeId: $id, uploadKey: $key) { outputs { preview } }
+        }
+      `,
+      [hash(7)]: `
+        mutation Upload($name: String!) { createUpload(purpose: SAMPLE, filename: $name) { url } }
+      `,
+    };
+    expect(payloadViolations(fixture, schema, PAYLOAD_TOOL_OPERATIONS)).toEqual([
+      { operation: 'RunCases', field: 'MappingTestCaseResult.output' },
+      { operation: 'RunCases', field: 'MappingTestCaseResult.diff' },
+      { operation: 'Bundles', field: 'ConfigBundle.downloadUrl' },
+      { operation: 'Dry', field: 'DryRunOutput.preview' },
+      { operation: 'Upload', field: 'PresignedUpload.url' },
+    ]);
   });
 });

@@ -596,9 +596,21 @@ importers:
       '@spur/adapters-local':
         specifier: workspace:*
         version: link:../../packages/adapters-local
+      '@spur/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
       zod:
         specifier: 'catalog:'
         version: 4.6.7

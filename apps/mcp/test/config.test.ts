@@ -1,3 +1,6 @@
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, graphqlEndpoint, parseMcpEnv } from '../src/config.ts';
 import { redact, toolError } from '../src/data-block.ts';
@@ -61,5 +64,23 @@ describe('WP-816 configuration', () => {
     const long = toolError('BAD_USER_INPUT', 'x'.repeat(2000), KEY);
     expect(long.isError).toBe(true);
     expect(long.content[0]?.text.length).toBeLessThan(600);
+  });
+
+  it('REQ-MCP-001 WP-817 SPUR_MCP_ROOT is optional and, when set, an absolute folder taken as its real path', () => {
+    const env = { SPUR_API_URL: 'https://a.example', SPUR_API_KEY: KEY };
+    expect(parseMcpEnv(env)).not.toHaveProperty('root');
+    expect(parseMcpEnv({ ...env, SPUR_MCP_ROOT: ' ' })).not.toHaveProperty('root');
+    const base = mkdtempSync(join(tmpdir(), 'b817-config-'));
+    try {
+      symlinkSync(base, `${base}-link`);
+      writeFileSync(join(base, 'file'), '');
+      expect(parseMcpEnv({ ...env, SPUR_MCP_ROOT: `${base}-link` }).root).toBe(realpathSync(base));
+      for (const bad of ['relative/dir', join(base, 'missing'), join(base, 'file')]) {
+        expect(() => parseMcpEnv({ ...env, SPUR_MCP_ROOT: bad })).toThrow(/SPUR_MCP_ROOT/);
+      }
+    } finally {
+      rmSync(`${base}-link`, { force: true });
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

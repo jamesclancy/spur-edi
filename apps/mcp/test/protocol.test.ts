@@ -6,7 +6,12 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, it } from 'vitest';
 import { createSpurApiClient } from '../src/client.ts';
-import { createSpurMcpServer, PINNED_PROTOCOL_VERSION, pinProtocolVersion } from '../src/server.ts';
+import {
+  createSpurMcpServer,
+  PINNED_PROTOCOL_VERSION,
+  pinProtocolVersion,
+  TOOL_NAMES,
+} from '../src/server.ts';
 import { API_URL, apiHarness, NOW } from './harness.ts';
 
 // WP-816 AC2 (REQ-MCP-001): the session is served only after the client negotiated the pinned
@@ -126,7 +131,7 @@ describe('WP-816 protocol pin', () => {
     expect(s.h.sent).toEqual([]);
     await s.notify('notifications/initialized');
     const tools = await s.request(...listTools);
-    expect((tools.result as { tools: unknown[] }).tools).toHaveLength(3);
+    expect((tools.result as { tools: unknown[] }).tools).toHaveLength(TOOL_NAMES.length);
     expect(await s.request(...callTool)).toMatchObject({ result: { isError: true } });
     expect(s.h.sent).toHaveLength(1);
     expect(await s.request('initialize', init(PINNED_PROTOCOL_VERSION))).toMatchObject({

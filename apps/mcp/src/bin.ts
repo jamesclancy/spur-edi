@@ -14,10 +14,14 @@ const fail = (message: string) => {
 };
 
 try {
-  const { endpoint, apiKey } = parseMcpEnv(process.env);
+  const { endpoint, apiKey, root } = parseMcpEnv(process.env);
   const server = createSpurMcpServer({
     client: createSpurApiClient({ endpoint, apiKey }),
     clock: new SystemClock(),
+    mode: 'stdio',
+    ...(root === undefined ? {} : { root }),
+    // SPEC-Q-1009: one line per local tool call (tool, call id, outcome), never its path or result.
+    log: (line) => process.stderr.write(`${JSON.stringify({ level: 'info', ...line })}\n`),
   });
   await server.connect(pinProtocolVersion(new StdioServerTransport()));
 } catch (error) {

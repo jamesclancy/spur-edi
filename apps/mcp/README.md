@@ -1,19 +1,20 @@
 # @spur/mcp: the Spur MCP server
 
 `spur-mcp` lets an AI assistant read Spur for one tenant over the Model Context Protocol
-(REQ-MCP-001 to REQ-MCP-010, ADR-013). This package has the local stdio server (WP-816). It is a
+(REQ-MCP-001 to REQ-MCP-010, ADR-013). This package has the local stdio server (WP-816, WP-817). It is a
 GraphQL client of the Spur API and has no business logic of its own: each tool makes requests
 with your API key, so the API applies the same tenant, role and scope checks as the console.
 
 ## Configuration
 
-The server reads two environment variables and nothing else. It never takes a credential or a
+The server reads three environment variables and nothing else. It never takes a credential or a
 tenant from tool input (REQ-MCP-002, REQ-MCP-003).
 
-| Variable       | Meaning                                                                  |
-| -------------- | ------------------------------------------------------------------------ |
-| `SPUR_API_URL` | The API base URL, or its `/graphql` endpoint. https only; plain http only for `localhost`, `127.0.0.1` or `[::1]`. No user name or password in the URL. |
-| `SPUR_API_KEY` | A tenant API key (`spur_...`), REQ-SEC-005.                               |
+| Variable        | Meaning                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| `SPUR_API_URL`  | The API base URL, or its `/graphql` endpoint. https only; plain http only for `localhost`, `127.0.0.1` or `[::1]`. No user name or password in the URL. |
+| `SPUR_API_KEY`  | A tenant API key (`spur_...`), REQ-SEC-005.                              |
+| `SPUR_MCP_ROOT` | Optional. An absolute path to the folder the local tools may read. Without it they are not offered. |
 
 An MCP client starts the server as a command. For example:
 
@@ -46,16 +47,56 @@ which the MFA policy applies.
 
 ## Tools
 
-All three tools only read. Lists return 50 items by default and at most 200 (REQ-MCP-005).
+Every tool only reads. Lists return 50 items by default and at most 200 (REQ-MCP-005); pass a
+result's `endCursor` as `after` for the next page.
 
-| Tool               | API operation                    | Returns                                                       |
-| ------------------ | -------------------------------- | ------------------------------------------------------------- |
-| `search_documents` | `artifacts(filter)`              | Files and documents in a time window (default: the last 24 hours), with filters and a cursor. |
-| `get_document`     | `artifact(id)`                   | One artifact: status, partners, references, error with help text, events. |
-| `get_trace`        | `trace(artifactId)`              | The lineage: root file, derived artifacts, parent to child edges. |
+| Tool                     | API operation              | Returns                                                       |
+| ------------------------ | -------------------------- | ------------------------------------------------------------- |
+| `search_documents`       | `artifacts(filter)`        | Files and documents in a time window (default: the last 24 hours), with filters and a cursor. |
+| `get_document`           | `artifact(id)`             | One artifact: status, partners, references, error with help text, events. |
+| `get_trace`              | `trace(artifactId)`        | The lineage: root file, derived artifacts, parent to child edges. |
+| `list_runs`, `get_run`   | `runs(filter)`, `run(id)`  | Runs with trigger, status, route and counts.                  |
+| `get_stats`              | `stats`                    | Totals, a series per hour or day, and errors by code (default: the last 24 hours). |
+| `list_partners`          | `partners(filter)`         | Partners with their identifiers.                              |
+| `list_partner_groups`    | `partnerGroups(filter)`    | Groups with their members' codes.                             |
+| `list_channels`          | `channels`                 | Channels with type, schedule and health; never settings or secrets. |
+| `list_routes`            | `routes`                   | Routes with their inbound and outbound legs.                  |
+| `list_translation_rules` | `translationRules(filter)` | Rules with their mapping, pinned version and priority.        |
+| `resolve_translation`    | `resolveTranslation`       | The rule a document would use, the other candidates, or the error code. |
+| `explain_error`          | `artifact(id)`             | An artifact's error beside its error catalogue entry: default severity, retryable flag, help. |
 
-No tool returns payload content (artifact trees, file contents, parse results or download URLs).
-Payload tools come in WP-840, only for tenants that turn on MCP payload access (Q-957, CR-094).
+`channels`, `routes` and `translationRules` are whole lists in the API; those tools page them with a
+cursor of their own.
+
+No tool returns payload content (artifact trees, file contents, parse results, test outputs and
+diffs, previews or download URLs). Payload tools come in WP-840, only for tenants that turn on MCP
+payload access (Q-957, CR-094).
+
+### Local tools (stdio only)
+
+With `SPUR_MCP_ROOT` set, the stdio server also offers two tools that read the developer's own
+folder. A hosted server (WP-819) never offers them. Paths are relative to the root, or absolute
+inside it; `..`, absolute paths and symbolic links that lead out of it are refused (`FORBIDDEN`).
+They make no network request.
+
+| Tool                    | Does                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `test_mapping_folder`   | Runs a mapping folder's cases as `spur mapping test --json` does: counts, each case's result and error, compile errors and usage warnings. Never case outputs or diffs (Q-1008). |
+| `validate_grammar_file` | Validates a YAML or JSON grammar file as the CLI loads it, and lists the issues. |
+
+They write no `audit_event` row, as they make no API request; each call writes one JSON line to
+stderr instead: tool, call id and outcome, never the path or the result (Q-1009).
+
+## Resources
+
+| URI                    | Content                                                                    |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `spur://errors`        | The error catalogue: each code's default severity, retryable flag and help text. |
+| `spur://grammars/{id}` | A grammar's documentation, resolved over up to four layers: each structure node and record field with its title, usage, description, example and codes. Never the body or sample payloads. |
+| `spur://mappings/{id}` | A mapping's message types and the source of its current version, as the API serves it to your role. |
+
+Grammar and mapping reads are audited like tool calls, under the names `resource.grammars` and
+`resource.mappings`.
 
 ## Data marking (REQ-MCP-006)
 
@@ -82,8 +123,8 @@ pnpm --filter @spur/mcp manifest:update
 ```
 
 `test/manifest.test.ts` fails when the committed manifest is out of date, and when any operation
-selects a payload field (`Artifact.tree`, `Artifact.downloadUrl`, `ParseResult.tree`, mapping test
-case download URLs) without being on the payload-tool allowlist in `src/payload-tools.ts`.
+selects one of the ten payload fields REQ-MCP-004 lists (`PAYLOAD_FIELDS` in
+`src/payload-tools.ts`) without being on the payload-tool allowlist there.
 
 ## Audit and rate limits
 

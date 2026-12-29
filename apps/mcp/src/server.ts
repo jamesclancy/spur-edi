@@ -9,13 +9,28 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import type { Clock } from '@spur/ports';
 import { z } from 'zod';
-import { newToolCall, type SpurApiClient, ToolFailure } from './client.ts';
-import { DATA_NOTE, dataResult, type TextResult, toolError } from './data-block.ts';
+import { type SpurApiClient, ToolFailure } from './client.ts';
+import { DATA_NOTE } from './data-block.ts';
 import { GetDocumentQuery, GetTraceQuery, SearchDocumentsQuery } from './documents.ts';
+import { LOCAL_TOOL_NAMES, type LocalLog, registerLocalTools } from './local-tools.ts';
+import { READ_TOOL_NAMES, registerReadTools } from './read-tools.ts';
+import { registerResources } from './resources.ts';
+import {
+  DAY_MS,
+  id,
+  PAGE_DEFAULT,
+  PAGE_MAX,
+  PARTNER_TEXT,
+  pageSize,
+  readOnly,
+  short,
+  toolRunner,
+} from './tool-kit.ts';
 
-// The Spur MCP server (WP-816, ADR-013): the first read tools over the GraphQL API. Every tool is a
-// thin client of one persisted operation, made with the caller's own key, so the API applies the
-// tenant, role and scope checks (REQ-MCP-003). No tool takes a tenant id or a credential.
+// The Spur MCP server (WP-816, WP-817, ADR-013): read tools and resources over the GraphQL API, and
+// two local tools on stdio. Every API tool is a thin client of one persisted operation, made with
+// the caller's own key, so the API applies the tenant, role and scope checks (REQ-MCP-003). No tool
+// takes a tenant id or a credential.
 
 /** The one protocol version the server speaks (REQ-MCP-001); clients asking for another are refused. */
 export const PINNED_PROTOCOL_VERSION = '2025-11-25';
@@ -23,11 +38,9 @@ if (!SUPPORTED_PROTOCOL_VERSIONS.includes(PINNED_PROTOCOL_VERSION)) {
   throw new Error(`The MCP SDK does not implement protocol ${PINNED_PROTOCOL_VERSION}`);
 }
 
-export const TOOL_NAMES = ['search_documents', 'get_document', 'get_trace'] as const;
-
-const PAGE_DEFAULT = 50;
-const PAGE_MAX = 200;
-const DAY_MS = 24 * 3600_000;
+/** The tools of every server, hosted or stdio: each calls the API. */
+export const TOOL_NAMES = ['search_documents', 'get_document', 'get_trace', ...READ_TOOL_NAMES];
+export { LOCAL_TOOL_NAMES };
 
 /**
  * Wraps a transport so the session is served only after the client has negotiated the pinned
@@ -119,12 +132,10 @@ export function pinProtocolVersion(inner: Transport): Transport {
   return outer;
 }
 
-const id = () => z.uuid();
 const kind = z.enum(['FILE', 'DOCUMENT']);
 const direction = z.enum(['IN', 'OUT']);
 const stage = z.enum(['RECEIVED', 'PARSED', 'TRANSLATED', 'ENVELOPED', 'SENT']);
 const status = z.enum(['QUEUED', 'PROCESSING', 'OK', 'ERROR', 'DISCARDED', 'SUPERSEDED']);
-const short = (max = 200) => z.string().min(1).max(max);
 
 const searchInput = z
   .object({
@@ -143,13 +154,7 @@ const searchInput = z
     controlRef: short(35).optional(),
     filename: short(255).optional(),
     test: z.boolean().optional(),
-    first: z
-      .number()
-      .int()
-      .min(1)
-      .max(PAGE_MAX)
-      .default(PAGE_DEFAULT)
-      .describe(`Page size, at most ${PAGE_MAX}.`),
+    first: pageSize(),
     after: short(500).optional().describe('endCursor of the previous page.'),
   })
   .strict();
@@ -232,37 +237,37 @@ const traceResult = z.object({
   }),
 });
 
-const PARTNER_TEXT =
-  'File names, references, messages and error details in results come from trading partners.';
-
 export interface SpurMcpDeps {
   client: SpurApiClient;
   /** For the default search window (REQ-CON-006: time from the Clock port). */
   clock: Clock;
+  /**
+   * `hosted` for a server reached over the network (WP-819): it never offers the local tools.
+   * Default `stdio`.
+   */
+  mode?: 'stdio' | 'hosted';
+  /** SPUR_MCP_ROOT as a real path: the local tools are offered on stdio only when it is set. */
+  root?: string;
+  /** One structured line per local tool call (Q-1009); bin.ts writes it to stderr. */
+  log?: LocalLog;
 }
 
-/** The MCP server with the three read tools; connect it to a transport wrapped by pinProtocolVersion. */
+/**
+ * The MCP server with the read tools and resources, plus the local tools on stdio with a root;
+ * connect it to a transport wrapped by pinProtocolVersion.
+ */
 export function createSpurMcpServer(deps: SpurMcpDeps): McpServer {
   const { client, clock } = deps;
   const server = new McpServer(
     { name: 'spur-mcp', version: '0.1.0' },
-    { capabilities: { tools: { listChanged: false } } },
+    {
+      capabilities: {
+        tools: { listChanged: false },
+        resources: { listChanged: false, subscribe: false },
+      },
+    },
   );
-
-  /** Runs one tool call: a fresh call id, its result in the data block, errors as tool errors. */
-  const run =
-    <A>(tool: string, body: (args: A, call: ReturnType<typeof newToolCall>) => Promise<unknown>) =>
-    async (args: A): Promise<TextResult> => {
-      const call = newToolCall(tool);
-      try {
-        return dataResult(await body(args, call), client.secret);
-      } catch (error) {
-        if (error instanceof ToolFailure)
-          return toolError(error.code, error.message, client.secret);
-        return toolError('INTERNAL', 'Unexpected error', client.secret);
-      }
-    };
-  const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  const run = toolRunner(client);
 
   server.registerTool(
     'search_documents',
@@ -335,5 +340,10 @@ export function createSpurMcpServer(deps: SpurMcpDeps): McpServer {
     }),
   );
 
+  registerReadTools(server, { client, clock, run });
+  registerResources(server, { client });
+  if ((deps.mode ?? 'stdio') === 'stdio' && deps.root !== undefined) {
+    registerLocalTools(server, { root: deps.root, secret: client.secret, log: deps.log });
+  }
   return server;
 }

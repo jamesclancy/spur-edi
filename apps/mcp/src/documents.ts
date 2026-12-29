@@ -126,3 +126,154 @@ export const GetTraceQuery = graphql(`
     }
   }
 `);
+
+// WP-817: the remaining read tools and the resources. Each tool or resource sends one of these.
+// Each stays under the API's query cost limit at a page of 200 (REQ-API-007): a plain list counts
+// 10, so McpListPartners leaves out the partner's groups, which list_partner_groups gives.
+
+export const ListRunsQuery = graphql(`
+  query McpListRuns($filter: RunFilter, $first: Int, $after: String) {
+    runs(filter: $filter, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      edges { node { ...McpRun } }
+    }
+  }
+  fragment McpRun on Run {
+    id trigger status startedAt endedAt
+    route { id code }
+    counts { pending ok error }
+  }
+`);
+
+export const GetRunQuery = graphql(`
+  query McpGetRun($id: ID!) {
+    run(id: $id) { ...McpRun }
+  }
+`);
+
+export const GetStatsQuery = graphql(`
+  query McpGetStats($from: DateTime!, $to: DateTime!, $bucket: StatsBucket!) {
+    stats(from: $from, to: $to, bucket: $bucket) {
+      from to bucket
+      totals { filesReceived documents filesSent errors ackOverdue }
+      series { at filesReceived documents filesSent errors }
+      errorsByCode { key count }
+    }
+  }
+`);
+
+export const ListPartnersQuery = graphql(`
+  query McpListPartners($filter: PartnerFilter, $first: Int, $after: String) {
+    partners(filter: $filter, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      edges {
+        node {
+          id code name isSelf active ackSlaMinutes
+          identifiers { standard qualifier value }
+        }
+      }
+    }
+  }
+`);
+
+export const ListPartnerGroupsQuery = graphql(`
+  query McpListPartnerGroups($filter: PartnerGroupFilter, $first: Int, $after: String) {
+    partnerGroups(filter: $filter, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      edges { node { id code name members { id code } } }
+    }
+  }
+`);
+
+export const ListChannelsQuery = graphql(`
+  query McpListChannels($direction: Direction) {
+    channels(direction: $direction) {
+      id code name direction type active hasSecret scheduleCron timezone
+      lastSuccessAt consecutiveFailures lastErrorCode
+    }
+  }
+`);
+
+export const ListRoutesQuery = graphql(`
+  query McpListRoutes {
+    routes {
+      id code name mode active
+      inbound {
+        seq editype messageType unknownPartnerPolicy
+        channel { code }
+        fixedFromPartner { code }
+        fixedToPartner { code }
+      }
+      outbound {
+        seq editype messageType testIndicator
+        channel { code }
+        toPartner { code }
+        toGroup { code }
+      }
+    }
+  }
+`);
+
+export const ListTranslationRulesQuery = graphql(`
+  query McpListTranslationRules($filter: RuleFilter) {
+    translationRules(filter: $filter) { ...McpRule }
+  }
+  fragment McpRule on TranslationRule {
+    id fromEditype fromMessageType alt priority active
+    fromPartner { code }
+    fromGroup { code }
+    toPartner { code }
+    toGroup { code }
+    mapping { id code }
+    pinnedVersion { version }
+  }
+`);
+
+export const ResolveTranslationQuery = graphql(`
+  query McpResolveTranslation($input: ResolveTranslationInput!) {
+    resolveTranslation(input: $input) {
+      rule { ...McpRule }
+      score
+      candidates { score rule { ...McpRule } }
+      errorCode
+    }
+  }
+`);
+
+export const ExplainErrorQuery = graphql(`
+  query McpExplainError($id: ID!) {
+    artifact(id: $id) {
+      id status
+      error { code message severity retryable tenantCode details }
+    }
+  }
+`);
+
+// Four layers, as deep as the console's grammar page reads; the last `extends { id }` tells a
+// deeper chain apart, which the resource refuses rather than documents in part.
+export const GrammarDocsQuery = graphql(`
+  query McpGrammarDocs($id: ID!) {
+    grammar(id: $id) {
+      ...McpGrammarLayer
+      extends {
+        ...McpGrammarLayer
+        extends {
+          ...McpGrammarLayer
+          extends { ...McpGrammarLayer extends { id } }
+        }
+      }
+    }
+  }
+  fragment McpGrammarLayer on Grammar {
+    id editype messageType version status shared title description body
+  }
+`);
+
+export const MappingSourceQuery = graphql(`
+  query McpMappingSource($id: ID!) {
+    mapping(id: $id) {
+      id code name fromEditype fromMessageType toEditype toMessageType
+      currentVersion { id version status sdkVersion sourceHash source createdAt }
+    }
+  }
+`);
