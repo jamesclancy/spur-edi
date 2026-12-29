@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STACK_SERVICES } from '../src/config.ts';
+import { type RunOptions, stackState } from './diagnostics.ts';
 
 /**
  * Boots an isolated copy of docker/compose.yaml under its own project name, on random
@@ -45,9 +46,26 @@ const isFree = (port: number): Promise<boolean> =>
     server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
   });
 
+/**
+ * The lowest port the kernel hands out for outgoing connections. Ports are picked below it: a port
+ * in that range can be free when checked and then taken by one of the connections `compose up`
+ * makes while it pulls images, so that Docker cannot publish it (seen in CI in the same check of
+ * tools/partner-simulator).
+ */
+function ephemeralLow(): number {
+  try {
+    const low = Number(
+      readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').split(/\s+/)[0],
+    );
+    return Number.isInteger(low) && low > 21_000 ? low : 32_768;
+  } catch {
+    return 32_768;
+  }
+}
+
 async function freePort(taken: Set<number>): Promise<number> {
   for (;;) {
-    const port = 20_000 + Math.floor(Math.random() * 40_000);
+    const port = 20_000 + Math.floor(Math.random() * (ephemeralLow() - 20_000));
     if (!taken.has(port) && (await isFree(port))) {
       taken.add(port);
       return port;
@@ -57,7 +75,7 @@ async function freePort(taken: Set<number>): Promise<number> {
 
 async function freeRange(size: number, taken: Set<number>): Promise<number> {
   for (;;) {
-    const base = 20_000 + Math.floor(Math.random() * 40_000);
+    const base = 20_000 + Math.floor(Math.random() * (ephemeralLow() - size - 20_000));
     const ports = Array.from({ length: size }, (_, i) => base + i);
     if (ports.some((p) => taken.has(p))) continue;
     if ((await Promise.all(ports.map(isFree))).every(Boolean)) {
@@ -75,11 +93,26 @@ let dir: string;
 let envFile: string;
 let env: Record<string, string>;
 
-const compose = (...args: string[]) =>
-  run('docker', ['compose', '-f', composeFile, '--env-file', envFile, ...args], {
-    env: childEnv(),
-    maxBuffer: 16 * 1024 * 1024,
-  });
+/**
+ * `--project-name` as well as the env file: a COMPOSE_PROJECT_NAME in the shell would otherwise win
+ * over the env file and point `down --volumes` at a developer's stack.
+ */
+const composeWith = (args: string[], options: Partial<RunOptions> = {}) =>
+  run(
+    'docker',
+    [
+      'compose',
+      '-f',
+      composeFile,
+      '--env-file',
+      envFile,
+      '--project-name',
+      env.COMPOSE_PROJECT_NAME ?? '',
+      ...args,
+    ],
+    { env: childEnv(), maxBuffer: 16 * 1024 * 1024, ...options },
+  );
+const compose = (...args: string[]) => composeWith(args);
 
 async function health(
   timeoutSeconds: number,
@@ -126,7 +159,7 @@ describe('local stack', () => {
     await compose('up', '--detach');
     const result = await health(120);
     const elapsed = performance.now() - start;
-    expect(result.stderr).toBe('');
+    expect(result.stderr, await stackState(result.stderr, composeWith)).toBe('');
     expect(result.code).toBe(0);
     for (const service of STACK_SERVICES) {
       expect(result.stdout).toMatch(new RegExp(`^ok +${service} +\\d+\\.\\ds$`, 'm'));
