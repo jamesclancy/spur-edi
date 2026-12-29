@@ -182,8 +182,17 @@ test('REQ-GRM-018 hover on paths and fields shows grammar documentation from the
   await openStudio(page);
   const hover = page.locator('.monaco-hover').filter({ hasText: 'Layer:' });
 
-  await codeLine(page, "inn.all('SG25/LIN')").getByText("'SG25/LIN'").hover();
-  await expect(hover).toContainText('SG25/LIN Order line');
+  // The grammars load after the editor is drawn. A hover that comes before the studio has taken
+  // them in shows nothing, and Monaco keeps that empty hover for the spot until the mouse moves
+  // within the editor; leaving the editor is not enough (seen in CI; reproduced by delaying
+  // MappingGrammars). So each attempt first rests the mouse on the line's indentation, then hovers
+  // the path again.
+  const path = codeLine(page, "inn.all('SG25/LIN')");
+  await expect(async () => {
+    await path.hover({ position: { x: 2, y: 2 } });
+    await path.getByText("'SG25/LIN'").hover();
+    await expect(hover).toContainText('SG25/LIN Order line', { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(hover).toContainText('Usage: required');
   await expect(hover).toContainText('Identifies one order line.');
   await expect(hover).toContainText("Example: LIN+1++4000862141404:EN'");
