@@ -22,10 +22,21 @@ interface Validator {
 
 const precompiled = validateGenerated as unknown as Validator;
 
+let sharedRuntime: Validator | undefined;
+
+/**
+ * The runtime Ajv validator, compiled once and shared. Compiling the grammar schema takes about
+ * 0.1 s locally and 0.3 to 0.5 s in CI's coverage-instrumented `verify (tests)` shard; compiling
+ * it once per corpus document made one test take 14 to 25 s there, against its 20 s timeout. A
+ * compiled Ajv function keeps no state between calls except `errors`, which each call resets, so
+ * sharing it changes nothing that the cases compare.
+ */
 function runtimeValidator(): Validator {
+  if (sharedRuntime) return sharedRuntime;
   const ajv = new Ajv2020({ ...AJV_OPTIONS });
   ajv.addFormat('uri', { type: 'string', validate: (v: string) => URI_PATTERN.test(v) });
-  return ajv.compile(grammarSchema);
+  sharedRuntime = ajv.compile(grammarSchema);
+  return sharedRuntime;
 }
 
 function parsed(name: string, text: string): unknown {
@@ -72,7 +83,8 @@ describe('WP-535 precompiled grammar validator', () => {
 
   it('REQ-GRM-001 the corpus has valid grammars, invalid fixtures and samples', () => {
     expect(corpus.length).toBeGreaterThan(40);
-    expect(corpus.filter(([, v]) => runtimeValidator()(v)).length).toBeGreaterThan(5);
+    const runtime = runtimeValidator();
+    expect(corpus.filter(([, v]) => runtime(v)).length).toBeGreaterThan(5);
   });
 
   it.each(corpus)('REQ-GRM-001 Q-481 gives the same errors as runtime Ajv for %s', (_, value) => {
