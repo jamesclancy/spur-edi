@@ -1,0 +1,40 @@
+{
+  "name": "@spur/mapping-graph",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Mapping script to ordered graph and back for the visual mapper (WP-830, REQ-WEB-015). No I/O. The parser (./parse) imports the TypeScript compiler, which apps/web loads lazily in a worker (Q-970).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./parse": {
+      "types": "./dist/parse.d.ts",
+      "default": "./dist/parse.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:property": "vitest run --coverage.enabled=false test/property.test.ts"
+  },
+  "dependencies": {
+    "typescript": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/grammar": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

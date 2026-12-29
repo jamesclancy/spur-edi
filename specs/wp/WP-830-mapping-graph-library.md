@@ -30,7 +30,8 @@ generate-and-compare property test shows that parsing and printing never changes
   print-parse-print is a fixed point (spike finding 1).
 - [ ] AC2 `(new Date).toISOString()` and `(a?.b!).c()` round-trip with unchanged behaviour (P7 backlog
   entry of 2026-12-28).
-- [ ] AC3 The generate-and-compare property runs 1,000 cases in CI and is wired for 100,000 nightly, with
+- [ ] AC3 The generate-and-compare property runs 1,000 cases in CI (in a dedicated CI job without
+  coverage; spec owner, review round 1 of #410) and is wired for 100,000 nightly, with
   no behaviour difference; a seeded failing case found during development stays as a regression test.
 - [ ] AC4 Any construct outside the graph becomes a code node holding its exact source text (test per
   "code-only" row of the coverage table).

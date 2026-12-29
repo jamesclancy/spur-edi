@@ -2,6 +2,7 @@
 # property suites with 100,000 cases per grammar. PRs run the same suites with 1,000 cases in
 # `pnpm verify`. Any failing case fails the job; its log prints the seed and path, and
 # `SPUR_PROPERTY_SEED=<seed> SPUR_PROPERTY_PATH=<path>` replays it locally.
+# The mapping-graph job runs the visual mapper property (WP-830) the same way.
 name: nightly
 
 on:
@@ -45,3 +46,31 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: pnpm --filter @spur/edi-core run test:property "$SUITE"
+
+  # Gate G7 (6), WP-830 AC3: the visual mapper's generate-and-compare property with 100,000 cases,
+  # as four parts of 25,000 with independent random seeds. Locally a case takes about 45 ms, so a
+  # part takes about 19 minutes, well inside the timeout. A failure prints the seed and path;
+  # `SPUR_PROPERTY_SEED=<seed> SPUR_PROPERTY_PATH=<path> SPUR_PROPERTY_RUNS=25000
+  # pnpm --filter @spur/mapping-graph run test:property` replays it locally.
+  mapping-graph-property:
+    name: property (mapping-graph ${{ matrix.part }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      SPUR_PROPERTY_RUNS: "25000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the packages mapping-graph depends on
+        run: pnpm turbo run build --filter=@spur/mapping-graph^...
+      - name: Generate-and-compare property, 25,000 of the 100,000 cases
+        run: pnpm --filter @spur/mapping-graph run test:property

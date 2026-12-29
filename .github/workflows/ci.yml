@@ -54,6 +54,36 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: pnpm run verify:shard "$SHARD"
 
+  # WP-830 AC3 (spec owner, review round 1 of #410): the visual mapper's generate-and-compare
+  # property with 1,000 cases, in its own job without coverage. The coverage run in
+  # verify (tests) keeps its 200-case default; the nightly workflow runs 100,000.
+  mapping-graph-property:
+    name: mapping-graph property
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Turborepo cache (restore only; verify (rest) saves it)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-rest-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-rest-
+            turbo-${{ runner.os }}-
+      - name: Build the packages mapping-graph depends on
+        run: pnpm turbo run build --filter=@spur/mapping-graph^...
+      - name: Generate-and-compare property with 1,000 cases
+        env:
+          SPUR_PROPERTY_RUNS: "1000"
+        run: pnpm --filter @spur/mapping-graph run test:property
+
   commits:
     name: commit checks
     if: github.event_name == 'pull_request'

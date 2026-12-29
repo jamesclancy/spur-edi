@@ -1434,6 +1434,37 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/mapping-graph:
+    dependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+    devDependencies:
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
+      '@spur/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../script-runtime
+      '@spur/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(vitest@5.1.2)
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/mapping-sdk:
     dependencies:
       '@spur/domain':

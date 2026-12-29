@@ -1,0 +1,16 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/test-fixtures/mappings/samples/**",
+        "$TURBO_ROOT$/packages/grammar-packs/samples/**",
+        "$TURBO_ROOT$/docs/spikes/visual-mapping.md",
+        "$TURBO_ROOT$/.github/workflows/nightly.yml",
+        "$TURBO_ROOT$/.github/workflows/ci.yml"
+      ]
+    }
+  }
+}
