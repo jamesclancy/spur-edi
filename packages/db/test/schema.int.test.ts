@@ -164,13 +164,14 @@ describe('WP-005 AC1 schema matches section 7', () => {
 });
 
 describe('WP-005 AC11 no secret columns', () => {
-  it('WP-005 AC11 REQ-DB-006 channel.secret_ref is the only secret-related column', async () => {
+  it('WP-005 AC11 REQ-DB-006 channel.secret_ref and invitation.token_hash are the only secret-related columns', async () => {
     const { rows } = await owner.query<{ c: string }>(
       `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
         WHERE table_schema = 'public'
-          AND column_name ~* '(secret|password|passwd|token|credential|private|raw)'`,
+          AND column_name ~* '(secret|password|passwd|token|credential|private|raw)' ORDER BY 1`,
     );
-    expect(rows.map((r) => r.c)).toEqual(['channel.secret_ref']);
+    // CR-089: an invitation keeps the hash of its token, never the token (REQ-SEC-014).
+    expect(rows.map((r) => r.c)).toEqual(['channel.secret_ref', 'invitation.token_hash']);
   });
 
   it('WP-005 AC11 REQ-SEC-005 api_key stores only key_hash, no raw key column', async () => {

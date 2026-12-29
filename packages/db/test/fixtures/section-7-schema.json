@@ -34,6 +34,26 @@
       "unique": [],
       "checks": { "role": ["admin", "developer", "operator", "viewer"] }
     },
+    "invitation": {
+      "$comment": "CR-089 (WP-804).",
+      "columns": {
+        "id": { "type": "uuid", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "email": { "type": "text", "nullable": false, "default": null },
+        "role": { "type": "text", "nullable": false, "default": null },
+        "scope": { "type": "jsonb", "nullable": true, "default": null },
+        "token_hash": { "type": "text", "nullable": false, "default": null },
+        "invited_by": { "type": "uuid", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null },
+        "expires_at": { "type": "timestamptz", "nullable": false, "default": null },
+        "accepted_at": { "type": "timestamptz", "nullable": true, "default": null },
+        "accepted_by": { "type": "uuid", "nullable": true, "default": null },
+        "revoked_at": { "type": "timestamptz", "nullable": true, "default": null }
+      },
+      "primaryKey": ["id"],
+      "unique": [["token_hash"]],
+      "checks": {}
+    },
     "api_key": {
       "columns": {
         "id": { "type": "uuid", "nullable": false, "default": null },

@@ -42,6 +42,8 @@ type Query {
   alertRules: [AlertRule!]!   # CR-042
   webhookSubscriptions: [WebhookSubscription!]!   # CR-092
   webhookDeliveries(subscriptionId: ID!, first: Int, after: String): WebhookDeliveryConnection!   # CR-092
+  invitations: [Invitation!]!   # CR-089
+  invitationPreview(token: String!): InvitationPreview   # CR-089
 }
 
 type Mutation {
@@ -75,9 +77,12 @@ type Mutation {
   exportConfig(scope: ConfigScopeInput!): ConfigBundlePayload!
   previewConfigImport(uploadKey: String!): ConfigDiff!
   applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
-  inviteUser(email: String!, role: Role!): MembershipPayload!
+  inviteUser(email: String!, role: Role!): InvitationPayload!   # CR-089
   setRole(userId: ID!, role: Role!): MembershipPayload!
   removeMember(userId: ID!): DeletePayload!   # CR-087
+  resendInvitation(id: ID!): InvitationPayload!   # CR-089
+  revokeInvitation(id: ID!): DeletePayload!   # CR-089
+  acceptInvitation(token: String!): InvitationPayload!   # CR-089
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
   setTenantMfaRequired(required: Boolean!): TenantPayload!   # CR-041
   revokeApiKey(id: ID!): DeletePayload!

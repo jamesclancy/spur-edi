@@ -1,6 +1,6 @@
 import { isSpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
-import { parseApiEnv } from '../src/config.ts';
+import { consoleUrlOf, parseApiEnv } from '../src/config.ts';
 import { buildApi } from '../src/wiring.ts';
 
 // WP-535 AC5 (REQ-SEC-004): under SPUR_RUNTIME=aws the OIDC issuer, JWKS and userinfo URLs must be
@@ -72,4 +72,21 @@ describe('WP-535 REQ-SEC-004 OIDC URLs over https outside local', () => {
       });
     },
   );
+});
+
+describe('WP-804 SPUR_CONSOLE_URL, the invitation link base', () => {
+  it('WP-804 deliverable 4 the link base is a setting: https under aws, localhost by default locally', () => {
+    const aws = { SPUR_DATABASE_URL: DB, SPUR_RUNTIME: 'aws', ...HTTPS };
+    expect(consoleUrlOf(parseApiEnv(aws))).toBeNull();
+    const set = { ...aws, SPUR_CONSOLE_URL: 'https://console.example' };
+    expect(consoleUrlOf(parseApiEnv(set))).toBe('https://console.example');
+    const http = configError(() =>
+      parseApiEnv({ ...aws, SPUR_CONSOLE_URL: 'http://console.example' }),
+    );
+    expect(http.code).toBe('CONFIG_INVALID');
+    expect(http.text).toContain('SPUR_CONSOLE_URL');
+    expect(consoleUrlOf(parseApiEnv({ SPUR_DATABASE_URL: DB, SPUR_RUNTIME: 'local' }))).toBe(
+      'http://localhost:3000',
+    );
+  });
 });

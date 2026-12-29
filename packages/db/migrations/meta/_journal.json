@@ -43,6 +43,13 @@
       "when": 1798154669519,
       "tag": "0005_user_profile_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798575764835,
+      "tag": "0006_invitations",
+      "breakpoints": true
     }
   ]
 }

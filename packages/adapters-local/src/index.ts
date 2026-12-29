@@ -5,6 +5,7 @@ export * from './config-memory.ts';
 export * from './create-adapters.ts';
 export * from './logger.ts';
 export * from './mail-memory.ts';
+export * from './mail-smtp.ts';
 export * from './queue-memory.ts';
 export * from './schedule.ts';
 export * from './search-memory.ts';

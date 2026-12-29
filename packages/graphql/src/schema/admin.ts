@@ -64,7 +64,7 @@ const Tenant = builder.objectRef<TenantRec>('Tenant').implement({
   }),
 });
 
-const Membership = builder.objectRef<MembershipRec>('Membership').implement({
+export const Membership = builder.objectRef<MembershipRec>('Membership').implement({
   fields: (t) => ({
     tenant: t.field({
       type: Tenant,
@@ -236,7 +236,6 @@ const exportScopeInput = z
     error: 'Choose all or at least one entity',
   });
 
-const emailSchema = z.email();
 const uploadKeyError = (key: string): UserErrorShape[] =>
   key.trim() === ''
     ? [{ field: ['uploadKey'], code: 'CONFIG_INVALID', message: 'Must not be empty' }]
@@ -262,7 +261,7 @@ function configUploadKey(ctx: Pick<SpurContext, 'principal'>, key: string): stri
  * Adds or changes a membership. A change that would leave the tenant without an admin is
  * refused by the source, which writes nothing (Q-833 follow-up); it comes back as a UserError.
  */
-async function changeMembership(
+export async function changeMembership(
   ctx: SpurContext,
   userId: string,
   role: Role,
@@ -434,45 +433,6 @@ builder.mutationFields((t) => ({
         };
       }
       return done('run', result.run);
-    },
-  }),
-  inviteUser: t.field({
-    authScopes: { admin: true },
-    type: MembershipPayload,
-    args: {
-      email: t.arg.string({ required: true }),
-      role: t.arg({ type: RoleEnum, required: true }),
-    },
-    resolve: async (_, { email, role }, ctx) => {
-      const v = validate(emailSchema, email.trim(), ['email']);
-      if (!v.ok) return failed('membership', v.errors);
-      // Q-072 (v1): only a person who has signed in once can be added; no email is sent.
-      // REQ-SEC-013 (CR-039): stored emails are verified ones; a user without one is stored with
-      // '' and is never matched, because the input schema refuses '' (USER_NOT_FOUND otherwise).
-      const ids = await ctx.sources.admin.userIdsByEmail(v.value);
-      // SPEC-Q-213: app_user.email is not unique; several matches are a CONFLICT, not a guess.
-      if (ids.length !== 1) {
-        return failed('membership', [
-          ids.length === 0
-            ? {
-                field: ['email'],
-                code: 'USER_NOT_FOUND',
-                message: 'No user with this email has signed in yet; ask them to sign in first',
-              }
-            : {
-                field: ['email'],
-                code: 'CONFLICT',
-                message: 'Several users have this email; ask an operator to resolve it',
-              },
-        ]);
-      }
-      const membership = await changeMembership(ctx, ids[0] as string, role, {
-        requireMember: false,
-        action: 'inviteUser',
-      });
-      if ('errors' in membership) return membership;
-      if (membership.value === null) throw notFound('User', ids[0] as string);
-      return done('membership', membership.value);
     },
   }),
   setRole: t.field({

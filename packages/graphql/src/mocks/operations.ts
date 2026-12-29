@@ -8,7 +8,7 @@ import {
   isObjectType,
 } from 'graphql';
 import { mockImportPreview } from '../bundles.ts';
-import { FIXTURE_IDS as I } from './fixtures.ts';
+import { FIXTURE_IDS as I, MOCK_INVITATION_TOKEN } from './fixtures.ts';
 
 export interface MockOperation {
   kind: 'query' | 'mutation';
@@ -46,6 +46,7 @@ const QUERY_ARGS: Record<string, Record<string, unknown>> = {
   run: { id: I.run[0] },
   stats: { from, to, bucket: 'HOUR' },
   webhookDeliveries: { subscriptionId: I.webhook[0] },
+  invitationPreview: { token: MOCK_INVITATION_TOKEN },
 };
 
 /** Valid arguments for every mutation, in an order that also works against one shared world. */
@@ -135,6 +136,10 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   revokeApiKey: { id: I.apiKey[0] },
   // CR-087 (WP-803): Otto is not the last admin, so the stub admin's call succeeds.
   removeMember: { userId: I.user[1] },
+  // CR-089 (WP-804): resend before revoke, so both find the pending fixture invitation.
+  resendInvitation: { id: I.invitation[0] },
+  revokeInvitation: { id: I.invitation[0] },
+  acceptInvitation: { token: MOCK_INVITATION_TOKEN },
   // CR-041: turning it off needs no MFA session, so the stub principal's call succeeds.
   setTenantMfaRequired: { required: false },
   // CR-042: the fixture tenant's webhook rule is kept, so the webhook mutation finds it.

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   MemoryBlobStore,
+  MemoryMailer,
   MemorySecretStore,
   OidcTokenVerifier,
   type Userinfo,
@@ -202,6 +203,9 @@ export const offlineChannelClients: ApiChannelClients = {
 /** What the channels area needs beside the database (WP-502). */
 export const channelDeps = () => ({
   secrets: new MemorySecretStore(),
+  // WP-804: invitation emails are captured, with links to a test console.
+  mailer: new MemoryMailer(),
+  consoleUrl: 'https://console.spur.test',
   channelRegistry: apiChannelRegistry({
     ...offlineChannelClients,
     clock,

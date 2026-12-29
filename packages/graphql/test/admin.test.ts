@@ -96,15 +96,15 @@ describe('AC2 Q-072 inviteUser and setRole', () => {
     }
   }`;
 
-  it('Q-072 inviteUser for an unknown email returns USER_NOT_FOUND and writes nothing', async () => {
+  it('CR-089 inviteUser for an unknown email no longer answers USER_NOT_FOUND: it invites by email', async () => {
     const world = createMockWorld();
-    const before = JSON.stringify({ m: world.memberships, a: world.data[acme]?.auditEvents });
+    const before = JSON.stringify(world.memberships);
     const r = await run(INVITE, { email: 'nobody@acme.example' }, as('admin', world));
-    expect(r.data?.inviteUser).toEqual({
-      membership: null,
-      errors: [{ code: 'USER_NOT_FOUND', field: ['email'] }],
-    });
-    expect(JSON.stringify({ m: world.memberships, a: world.data[acme]?.auditEvents })).toBe(before);
+    expect(r.data?.inviteUser).toEqual({ membership: null, errors: [] });
+    expect(JSON.stringify(world.memberships)).toBe(before);
+    expect(world.invitations).toContainEqual(
+      expect.objectContaining({ email: 'nobody@acme.example', tenantId: acme }),
+    );
   });
 
   it('Q-072 inviteUser for a user who signed in adds the membership and audits it', async () => {

@@ -41,7 +41,11 @@ export interface AuditWriter {
 
 /** `ctx.audit`: every mutation records its change through it (REQ-API-008, REQ-SEC-008). */
 export interface AuditLog {
-  record(entry: AuditEntry, options?: { tx?: unknown }): Promise<void>;
+  /**
+   * `tenantId` names the tenant of a change the request's tenant does not own; only
+   * `acceptInvitation` sets it, to the tenant its token belongs to (CR-089).
+   */
+  record(entry: AuditEntry, options?: { tx?: unknown; tenantId?: string }): Promise<void>;
 }
 
 /** Actions whose every value is a secret: only the fact of the change is kept (REQ-SEC-003). */
@@ -82,7 +86,8 @@ export function createAuditLog(deps: {
 }): AuditLog {
   return {
     async record(entry, options = {}) {
-      const { tenantId, userId } = deps.principal;
+      const { userId } = deps.principal;
+      const tenantId = options.tenantId ?? deps.principal.tenantId;
       if (tenantId === null) throw forbidden('Choose a tenant first');
       const row: AuditRow = {
         id: newId(deps.clock),

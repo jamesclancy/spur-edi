@@ -34,7 +34,7 @@ import {
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
-import { type ApiEnv, parseApiEnv } from './config.ts';
+import { type ApiEnv, consoleUrlOf, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { dbToolCallWriter } from './mcp-audit.ts';
 import { loadPersistedDocumentSet } from './persisted-documents.ts';
@@ -207,6 +207,9 @@ function buildCore(
     clock: adapters.clock,
     sourceEnv: env.SPUR_ENV,
     secrets: adapters.secrets,
+    // WP-804: invitation emails through the runtime's Mailer, with links to this console.
+    mailer: adapters.mailer,
+    consoleUrl: consoleUrlOf(env),
     // CR-042: under `aws` an alert webhook URL must be https.
     httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
     channelRegistry,

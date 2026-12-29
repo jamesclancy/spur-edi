@@ -265,6 +265,12 @@ export async function insertFixtureGraph(owner: pg.Client): Promise<void> {
        VALUES ($1, 1, 'b', 'c', now())`,
       [t],
     );
+    // CR-089 (WP-804): a pending invitation.
+    await run(
+      `INSERT INTO invitation (id, tenant_id, email, role, token_hash, invited_by, created_at, expires_at)
+       VALUES ($1, $2, 'new@test', 'viewer', $3, $4, now(), now() + interval '7 days')`,
+      [id(18), t, `hash-${k}`, SHARED_USER_ID],
+    );
     await owner.query('COMMIT');
   }
 }

@@ -38,6 +38,28 @@ export interface MembershipRec {
   userId: Id;
   role: Role;
 }
+/** A pending invitation (CR-089); never its token or the token's hash. */
+export interface InvitationRec {
+  id: Id;
+  tenantId: Id;
+  /** Lower-cased. */
+  email: string;
+  role: Role;
+  invitedById: Id;
+  createdAt: string;
+  expiresAt: string;
+}
+export interface InvitationPreviewRec {
+  tenantName: string;
+  role: Role;
+  expiresAt: string;
+}
+/** The mock world's invitation row, with its token hash and state. */
+export interface MockInvitationRec extends InvitationRec {
+  tokenHash: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+}
 export interface ApiKeyRec {
   id: Id;
   name: string;
@@ -361,5 +383,7 @@ export interface World {
   users: UserRec[];
   tenants: TenantRec[];
   memberships: MembershipRec[];
+  /** Invitations of every tenant (CR-089): accepting one crosses tenants. Absent means none. */
+  invitations?: MockInvitationRec[];
   data: Record<Id, TenantData>;
 }

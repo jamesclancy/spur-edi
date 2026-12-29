@@ -1,5 +1,10 @@
 import { createLocalStackAdapters } from '@spur/adapters-aws';
-import { createAdapters, type LocalAdapterSet, type Logger } from '@spur/adapters-local';
+import {
+  createAdapters,
+  type LocalAdapterSet,
+  type Logger,
+  smtpMailerFromEnv,
+} from '@spur/adapters-local';
 import type { Clock } from '@spur/ports';
 import { createInProcessIndexer, type InProcessIndexer } from '@spur/search';
 
@@ -23,7 +28,8 @@ export interface LocalApiAdapterOptions {
 /**
  * The adapter set of `SPUR_RUNTIME` for the local API process (REQ-ARC-002), with the WP-312
  * in-process indexer on its tracking store, so that API actions are indexed too (section 4 local
- * topology). `local` is the WP-313 set on the compose stack; `memory` is `pnpm dev:lite`.
+ * topology). `local` is the WP-313 set on the compose stack, with the SMTP mailer when
+ * `SPUR_SMTP_HOST` is set; `memory` is `pnpm dev:lite`, whose mailer is always the memory one.
  */
 export async function createLocalApiAdapters(
   runtime: 'local' | 'memory',
@@ -62,8 +68,11 @@ export async function createLocalApiAdapters(
   const localIndexer = indexerOf(set);
   indexer = localIndexer;
   const { close, ...adapters } = set;
+  // WP-804: with SPUR_SMTP_* set (pnpm dev sets them for Mailpit) invitation emails go out over
+  // SMTP; otherwise the set's memory mailer keeps them.
+  const mailer = smtpMailerFromEnv(source, logger) ?? adapters.mailer;
   return {
-    adapters,
+    adapters: { ...adapters, mailer },
     indexer: localIndexer,
     async close() {
       await localIndexer.idle();

@@ -19,9 +19,15 @@ export * from './bundles.ts';
 export * from './config-audit.ts';
 export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
 export * from './errors.ts';
+export * from './invitations.ts';
 export * from './limits.ts';
 export * from './log.ts';
-export { createMockWorld, FIXTURE_IDS, FIXTURE_NOW } from './mocks/fixtures.ts';
+export {
+  createMockWorld,
+  FIXTURE_IDS,
+  FIXTURE_NOW,
+  MOCK_INVITATION_TOKEN,
+} from './mocks/fixtures.ts';
 export {
   MOCK_EXPECTED_ORDER,
   MOCK_TEST_FILE_KEYS,

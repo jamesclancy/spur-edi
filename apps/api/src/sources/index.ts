@@ -6,6 +6,7 @@ import {
   createChannelsRepository,
   createCodeListsRepository,
   createGrammarsRepository,
+  createInvitationsRepository,
   createMappingsRepository,
   createMembersRepository,
   createPartnersRepository,
@@ -20,6 +21,7 @@ import type {
   Clock,
   CompiledChannel,
   ConfigSnapshots,
+  Mailer,
   ScriptRuntime,
   SearchIndex,
   SecretStore,
@@ -41,6 +43,7 @@ import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { routeDryRun } from './dry-run.ts';
 import { databaseGrammarsSource } from './grammars.ts';
+import { databaseInvitationsSource } from './invitations.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
 import {
   type ActionDeps,
@@ -73,6 +76,13 @@ export interface RealSourcesDeps {
   sourceEnv?: string;
   /** The mapping test bench's sandbox; a QuickJS runtime when absent (WP-202). */
   runtime?: ScriptRuntime;
+  /** Invitation emails (WP-804, CR-089). */
+  mailer: Mailer;
+  /**
+   * The console's base URL for invitation links (WP-804); absent or null refuses invitations to
+   * new emails, as no link can be built.
+   */
+  consoleUrl?: string | null;
   /** Channel secrets (REQ-CH-004), alert webhook URLs (CR-042) and event webhooks (CR-092). */
   secrets: SecretStore;
   /** Set under runtime `aws`: alert and event webhook URLs must be `https` (CR-042, CR-092). */
@@ -223,6 +233,14 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     tracking: deps.tracking,
     ...(deps.engine === undefined ? {} : { queue: deps.engine.adapters.queue }),
   };
+  const invitations = {
+    db: deps.db,
+    invitations: createInvitationsRepository(deps.db),
+    tracking: deps.tracking,
+    mailer: deps.mailer,
+    clock: deps.clock,
+    consoleUrl: deps.consoleUrl ?? null,
+  };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
     ...deps.engine,
@@ -237,6 +255,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     },
     rules: databaseRulesSource(rules, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
+    invitations: databaseInvitationsSource(invitations, principal.tenantId),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     runs: trackingRunsSource(monitoring, principal.tenantId),
     ...(engine ? { actions: engineActionsSource(engine, principal) } : {}),

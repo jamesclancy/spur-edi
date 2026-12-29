@@ -61,6 +61,8 @@ describe('WP-005 catalogue', () => {
       'config_snapshot',
       'envelope_profile',
       'grammar',
+      // CR-089 (WP-804).
+      'invitation',
       'mapping',
       'mapping_test_case',
       'mapping_version',

@@ -1,4 +1,10 @@
 {
-  "description": "Breaking GraphQL schema changes allowed by approved change requests (REQ-API-001). Each entry: cr (specs/cr/CR-xxx.md with Status: approved), type (graphql-inspector change type) and path.",
-  "changes": []
+  "description": "Breaking GraphQL schema changes allowed by approved change requests (REQ-API-001). Each entry: cr (specs/cr/CR-xxx.md or a titled specs/cr/CR-xxx-title.md, with Status: approved), type (graphql-inspector change type) and path.",
+  "changes": [
+    {
+      "cr": "CR-089",
+      "type": "FIELD_TYPE_CHANGED",
+      "path": "Mutation.inviteUser"
+    }
+  ]
 }

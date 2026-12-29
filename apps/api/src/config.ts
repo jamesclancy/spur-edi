@@ -63,6 +63,12 @@ export const apiEnvSchema = z
       .min(1)
       .default('docker/as2-stub')
       .transform((dir) => resolve(dir)),
+    /**
+     * The console's base URL, for invitation links `<console>/invite/<token>` (WP-804, CR-089).
+     * Default `http://localhost:3000` under `local` and `memory`; under `aws` it must be https,
+     * and without it invitations to new emails are refused.
+     */
+    SPUR_CONSOLE_URL: z.url().optional(),
     /** Requests per minute per API key, and per user and tenant (REQ-API-014, Q-960). */
     ...rateLimitEnvShape,
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
@@ -103,7 +109,7 @@ export const apiEnvSchema = z
     // network in clear text. `local` and `memory` keep http for the mock-oauth2-server. The issue
     // names the variable only, never its value.
     if (e.SPUR_RUNTIME !== 'aws') return;
-    for (const name of OIDC_URLS) {
+    for (const name of [...OIDC_URLS, 'SPUR_CONSOLE_URL'] as const) {
       const value = e[name];
       if (value !== undefined && new URL(value).protocol !== 'https:') {
         ctx.addIssue({
@@ -115,6 +121,13 @@ export const apiEnvSchema = z
     }
   });
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
+
+/** The local console, where `pnpm dev` serves it. */
+export const LOCAL_CONSOLE_URL = 'http://localhost:3000';
+
+/** The invitation link base of this deployment (WP-804); null under `aws` when it is not set. */
+export const consoleUrlOf = (env: Pick<ApiEnv, 'SPUR_RUNTIME' | 'SPUR_CONSOLE_URL'>) =>
+  env.SPUR_CONSOLE_URL ?? (env.SPUR_RUNTIME === 'aws' ? null : LOCAL_CONSOLE_URL);
 
 export function parseApiEnv(env: Record<string, string | undefined>): ApiEnv {
   const parsed = apiEnvSchema.safeParse(env);

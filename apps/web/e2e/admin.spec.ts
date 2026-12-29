@@ -48,11 +48,17 @@ test('Q-072 AC1 an admin invites a signed-in user, sees the membership, and chan
   await expect(table.getByRole('row').filter({ hasText: 'Ada Admin' })).toContainText('Admin');
 
   const invite = page.getByRole('form', { name: 'Invite a user' });
+  // CR-089 (WP-804): an email nobody signed in with gets an invitation, not an error. The
+  // console's invitation screens come with WP-805.
   await invite.getByLabel('Email').fill(`nobody-${RUN}@acme.example`);
-  await invite.getByRole('button', { name: 'Invite' }).click();
-  await expect(invite.getByRole('alert')).toHaveText(
-    'No user with this email has signed in yet; ask them to sign in first',
+  const invited = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/graphql') &&
+      (r.request().postDataJSON() as { operationName?: string }).operationName === 'InviteUser',
   );
+  await invite.getByRole('button', { name: 'Invite' }).click();
+  expect((await invited).ok()).toBe(true);
+  await expect(invite.getByRole('alert')).toHaveCount(0);
 
   await invite.getByLabel('Email').fill(OTTO);
   await invite.getByLabel('Role').selectOption('DEVELOPER');

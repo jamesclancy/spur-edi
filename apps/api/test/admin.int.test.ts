@@ -221,7 +221,7 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
     expect((await gql(yoga, SAMPLE_UPLOAD, dev)).body.errors).toBeUndefined();
   });
 
-  it('Q-072 inviteUser for an unknown email returns USER_NOT_FOUND and writes nothing', async () => {
+  it('CR-089 inviteUser for an unknown email adds no membership: it invites by email', async () => {
     const count = async () =>
       (await owner.db.execute(sql`SELECT count(*)::int AS n FROM membership`)).rows[0]?.n;
     const before = await count();
@@ -231,12 +231,11 @@ describe('AC2 Q-072 setRole and inviteUser', () => {
       'mutation { inviteUser(email: "nobody@spur.local", role: VIEWER) { membership { role } errors { code } } }',
       await asUser('admin'),
     );
-    expect(body.data.inviteUser).toEqual({
-      membership: null,
-      errors: [{ code: 'USER_NOT_FOUND' }],
-    });
+    expect(body.data.inviteUser).toEqual({ membership: null, errors: [] });
     expect(await count()).toBe(before);
-    expect(await auditRows(T.acme, 'inviteUser')).toHaveLength(auditBefore);
+    expect((await auditRows(T.acme, 'inviteUser')).slice(auditBefore)).toEqual([
+      expect.objectContaining({ entity_type: 'invitation' }),
+    ]);
   });
 
   it('CR-039 WP-532 AC10 REQ-SEC-013 the seeded admin gets the verified email through mock-oauth2-server userinfo', async () => {

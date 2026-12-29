@@ -51,6 +51,15 @@ export function devEnvironment(
     SPUR_DYNAMODB_ENDPOINT: host('SPUR_DYNAMODB_PORT', 8000),
     SPUR_OPENSEARCH_URL: host('SPUR_OPENSEARCH_PORT', 9200),
     SPUR_OIDC_ISSUER: `http://localhost:${port('SPUR_OIDC_PORT', 8080)}/spur-local`,
+    // WP-804: the API sends invitation emails to the stack's Mailpit, over STARTTLS with the
+    // dev-only CA. pnpm dev:lite has no Mailpit and keeps the memory mailer.
+    ...(mode === 'full'
+      ? {
+          SPUR_SMTP_HOST: 'localhost',
+          SPUR_SMTP_PORT: port('SPUR_MAILPIT_SMTP_PORT', 1025),
+          SPUR_SMTP_CA_FILE: join(docker, 'mail-tls', 'dev-only-ca.pem'),
+        }
+      : {}),
   };
   const merged: Record<string, string> = {};
   for (const [key, value] of Object.entries({ ...derived, ...stack })) {

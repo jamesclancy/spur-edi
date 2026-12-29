@@ -23,7 +23,7 @@ const MATRIX = {
 } as const satisfies Record<string, Role>;
 
 /** Minimum role of every Mutation field (section 15, WP-501 tool mutations). */
-const MUTATION_ROLES: Record<string, Role | 'by-purpose'> = {
+const MUTATION_ROLES: Record<string, Role | 'by-purpose' | 'authenticated'> = {
   upsertPartner: MATRIX.editConfig,
   deletePartner: MATRIX.editConfig,
   upsertPartnerGroup: MATRIX.editConfig,
@@ -71,6 +71,10 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose'> = {
   revokeApiKey: MATRIX.access,
   // CR-087, section 15 "Invitations, member removal": admins remove members (WP-803).
   removeMember: MATRIX.access,
+  // CR-089 (WP-804): admins invite, resend and revoke; any signed-in user accepts.
+  resendInvitation: MATRIX.access,
+  revokeInvitation: MATRIX.access,
+  acceptInvitation: 'authenticated',
 };
 
 const PURPOSE_ROLES: Record<string, Role> = {

@@ -833,6 +833,27 @@ type TenantPayload {
   errors: [UserError!]!
 }
 
+type Invitation {
+  id: ID!
+  email: String!
+  role: Role!
+  invitedBy: User
+  createdAt: DateTime!
+  expiresAt: DateTime!
+}
+
+type InvitationPayload {
+  invitation: Invitation
+  membership: Membership
+  errors: [UserError!]!
+}
+
+type InvitationPreview {
+  tenantName: String!
+  role: Role!
+  expiresAt: DateTime!
+}
+
 type TranslationRule {
   id: ID!
   fromEditype: Editype!
@@ -1128,6 +1149,14 @@ type Query {
   members(first: Int, after: String): MembershipConnection!
   apiKeys: [ApiKey!]!
   configBundles: [ConfigBundle!]!
+
+  """Admin. Pending invitations of the tenant."""
+  invitations: [Invitation!]!
+
+  """
+  Any signed-in user. Same NOT_FOUND for a wrong, used, revoked or expired token.
+  """
+  invitationPreview(token: String!): InvitationPreview
   translationRules(filter: RuleFilter): [TranslationRule!]!
   resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
   grammars(editype: Editype, search: String): [Grammar!]!
@@ -1169,7 +1198,6 @@ type Mutation {
   exportConfig(scope: ConfigScopeInput!): ConfigBundlePayload!
   previewConfigImport(uploadKey: String!): ConfigDiff!
   applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
-  inviteUser(email: String!, role: Role!): MembershipPayload!
   setRole(userId: ID!, role: Role!): MembershipPayload!
 
   """
@@ -1183,6 +1211,22 @@ type Mutation {
   """
   setTenantMfaRequired(required: Boolean!): TenantPayload!
   revokeApiKey(id: ID!): DeletePayload!
+
+  """
+  Admin. Changed: for an email no verified user has, creates an invitation and emails a link.
+  """
+  inviteUser(email: String!, role: Role!): InvitationPayload!
+
+  """Admin. Sends a new link and voids the old one."""
+  resendInvitation(id: ID!): InvitationPayload!
+
+  """Admin."""
+  revokeInvitation(id: ID!): DeletePayload!
+
+  """
+  Signed-in user whose verified email equals the invited one (REQ-SEC-014).
+  """
+  acceptInvitation(token: String!): InvitationPayload!
   upsertTranslationRule(input: TranslationRuleInput!): TranslationRulePayload!
   saveGrammarDraft(input: GrammarInput!): GrammarPayload!
   publishGrammar(id: ID!): GrammarPayload!

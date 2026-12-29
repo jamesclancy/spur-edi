@@ -28,6 +28,9 @@ describe('devEnvironment (WP-310, REQ-CON-010)', () => {
       SPUR_SQS_ENDPOINT: 'http://127.0.0.1:9324',
       SPUR_DEMO_DIR: join(root, '.data', 'demo'),
       SPUR_BLOB_DIR: join(root, '.data', 'blobs'),
+      SPUR_SMTP_HOST: 'localhost',
+      SPUR_SMTP_PORT: '1025',
+      SPUR_SMTP_CA_FILE: join(root, 'docker', 'mail-tls', 'dev-only-ca.pem'),
     });
   });
 
@@ -36,6 +39,7 @@ describe('devEnvironment (WP-310, REQ-CON-010)', () => {
     const env = devEnvironment('lite', root, { SPUR_DATABASE_URL: 'postgres://x@y/z' });
     expect(env.SPUR_RUNTIME).toBe('memory');
     expect(env.SPUR_DATABASE_URL).toBe('postgres://x@y/z');
+    expect(env.SPUR_SMTP_HOST).toBeUndefined();
   });
 
   it('WP-310b the AS2 stub root is the checkout docker/as2-stub, read against docker/ as Compose does', async () => {

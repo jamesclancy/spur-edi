@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  crFileName,
   isApprovedCr,
   schemaChangesSchema,
   unapprovedBreakingChanges,
@@ -57,6 +58,13 @@ describe('graphql-inspector breaking change gate (REQ-API-001)', () => {
       true,
     );
     expect(isApprovedCr('# CR-001: x\nStatus: proposed\nThis will be approved later.')).toBe(false);
+  });
+
+  it('REQ-API-001 WP-804 a CR is found by its id, with or without a title in the file name', () => {
+    const names = ['CR-088-secret-store-delete.md', 'CR-089-email-invitations.md', 'CR-003.md'];
+    expect(crFileName('CR-089', names)).toBe('CR-089-email-invitations.md');
+    expect(crFileName('CR-003', names)).toBe('CR-003.md');
+    expect(crFileName('CR-08', names)).toBeNull();
   });
 
   it('REQ-API-001 the committed schema-changes.json is valid', () => {

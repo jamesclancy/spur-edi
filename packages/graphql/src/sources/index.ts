@@ -27,6 +27,8 @@ import type {
   CounterRec,
   EnvelopeProfileRec,
   GrammarRec,
+  InvitationPreviewRec,
+  InvitationRec,
   MappingRec,
   MappingTestCaseRec,
   MappingVersionRec,
@@ -679,6 +681,62 @@ export interface AdminSource {
   ): Promise<KeysetPage<AuditEventRec>>;
 }
 
+/** What an invitation email names besides the link (CR-089 section 3). */
+export interface InvitationMail {
+  tenantName: string;
+  inviterName: string;
+}
+
+/** An accepted invitation: the user's membership as it is now and its tenant. */
+export interface AcceptedInvitation {
+  invitation: InvitationRec;
+  membership: MembershipRec;
+  tenant: TenantRec;
+}
+
+/**
+ * `record` for a change in a tenant the request did not choose: accepting an invitation audits
+ * in the invitation's tenant, found by its token (REQ-SEC-008).
+ */
+export type RecordAuditIn = (entry: AuditEntry, tenantId: string, tx?: unknown) => Promise<void>;
+
+/**
+ * Email invitations (WP-804, CR-089, REQ-SEC-014). `list`, `create`, `resend` and `revoke` see
+ * only the request's tenant (REQ-SEC-001); `preview` and `accept` find the invitation by token.
+ */
+export interface InvitationsSource {
+  /** Not accepted and not revoked, expired ones included, newest first. */
+  list(): Promise<InvitationRec[]>;
+  /**
+   * Stores an invitation for a lower-cased `email` with a new token, counts one email against
+   * the tenant's daily limit, audits and sends the email, in one transaction. A UserError when
+   * the email has a pending invitation or the daily limit is reached; nothing is stored or sent.
+   */
+  create(
+    input: { email: string; role: Role; invitedById: string; mail: InvitationMail },
+    record: RecordAudit,
+  ): Promise<SourceResult<InvitationRec>>;
+  /** A new token and expiry, the old token void, and a new email; null when not pending. */
+  resend(
+    id: string,
+    mail: InvitationMail,
+    record: RecordAudit,
+  ): Promise<SourceResult<InvitationRec> | null>;
+  /** Voids a pending invitation; null when there is none with this id. */
+  revoke(id: string, record: RecordAudit): Promise<InvitationRec | null>;
+  /** For a usable token and the invited verified `email` (case ignored); null otherwise. */
+  preview(token: string, email: string): Promise<InvitationPreviewRec | null>;
+  /**
+   * Adds the membership (an existing one is left unchanged), marks the invitation accepted and
+   * audits it, in one transaction; null, changing nothing, unless the token is usable by `user`.
+   */
+  accept(
+    token: string,
+    user: { id: string; email: string },
+    record: RecordAuditIn,
+  ): Promise<AcceptedInvitation | null>;
+}
+
 /** `ConfigScopeInput` with absent lists as empty ones; ids are UUIDs (the resolver checks). */
 export interface ExportScope {
   all: boolean;
@@ -822,6 +880,7 @@ export interface Sources {
   actions: ActionsSource;
   stats: StatsSource;
   admin: AdminSource;
+  invitations: InvitationsSource;
   bundles: BundlesSource;
   uploads: UploadsSource;
   alerts: AlertRulesSource;

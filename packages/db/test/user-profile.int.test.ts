@@ -26,7 +26,8 @@ afterAll(async () => {
 describe('CR-039 REQ-SEC-013 migration 0005 spur_app_user_refresh_profile', () => {
   it('CR-039 WP-532 AC9 REQ-DB-007 the migration runs up from empty and again as a no-op', async () => {
     const all = loadMigrations();
-    expect(all.at(-1)?.id).toBe(MIGRATION);
+    // Later migrations (0006, CR-089) run after it in the same up.
+    expect(all.map((m) => m.id)).toContain(MIGRATION);
     await withClient(db.owner, async (owner) => {
       expect(await migrateUp(owner)).toEqual(all.map((m) => m.id));
       expect(await migrateUp(owner)).toEqual([]);

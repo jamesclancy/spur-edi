@@ -4,9 +4,14 @@
 //   2. graphql-inspector finds no breaking change against the base branch
 //      (SPUR_SCHEMA_BASE, default origin/main) that an approved CR does not allow.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isApprovedCr, schemaChangesSchema, unapprovedBreakingChanges } from '../schema-check.ts';
+import {
+  crFileName,
+  isApprovedCr,
+  schemaChangesSchema,
+  unapprovedBreakingChanges,
+} from '../schema-check.ts';
 import { emitSdl } from '../sdl.ts';
 import { CR_DIR, REPO_ROOT, SCHEMA_CHANGES_PATH, SCHEMA_GIT_PATH, SCHEMA_PATH } from './paths.ts';
 
@@ -45,9 +50,10 @@ try {
 
 if (baseSdl !== undefined) {
   const allowed = schemaChangesSchema.parse(JSON.parse(readFileSync(SCHEMA_CHANGES_PATH, 'utf8')));
+  const crFiles = readdirSync(CR_DIR);
   const isApproved = (cr: string) => {
-    const path = join(CR_DIR, `${cr}.md`);
-    return existsSync(path) && isApprovedCr(readFileSync(path, 'utf8'));
+    const name = crFileName(cr, crFiles);
+    return name !== null && isApprovedCr(readFileSync(join(CR_DIR, name), 'utf8'));
   };
   const breaking = await unapprovedBreakingChanges(baseSdl, committed, allowed, isApproved);
   if (breaking.length > 0) {

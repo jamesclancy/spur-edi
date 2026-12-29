@@ -29,6 +29,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -104,6 +105,36 @@ export const apiKey = pgTable('api_key', {
   lastUsedAt: timestamptz('last_used_at'),
   revokedAt: timestamptz('revoked_at'),
 });
+
+/**
+ * CR-089 (REQ-SEC-014, Q-965): an invitation by email for someone who may never have signed in.
+ * At most one pending invitation per tenant and email.
+ */
+export const invitation = pgTable(
+  'invitation',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantRef(),
+    /** Lower-cased email the invitation was sent to. */
+    email: text('email').notNull(),
+    role: text('role').notNull(), // membership_role_check values
+    /** CR-090 scope, copied to the membership on accept; null = whole tenant. */
+    scope: jsonb('scope'),
+    /** Salted SHA-256 of the 32-byte token; the token itself is never stored. */
+    tokenHash: text('token_hash').notNull().unique('invitation_token_hash_key'),
+    invitedBy: uuid('invited_by').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    acceptedAt: timestamptz('accepted_at'),
+    acceptedBy: uuid('accepted_by'),
+    revokedAt: timestamptz('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('invitation_pending_key')
+      .on(t.tenantId, t.email)
+      .where(sql`accepted_at is null and revoked_at is null`),
+  ],
+);
 
 // -- partners
 

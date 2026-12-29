@@ -3,6 +3,7 @@ import { builder } from '../builder.ts';
 // Import order sets the order of types in the emitted SDL.
 import './common.ts';
 import './admin.ts';
+import './invitations.ts';
 import './partners.ts';
 import './channels.ts';
 import './routes.ts';

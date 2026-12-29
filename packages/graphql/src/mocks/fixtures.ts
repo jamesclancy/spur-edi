@@ -1,3 +1,4 @@
+import { hashInvitationToken } from '../invitations.ts';
 import type { MockArtifactRec, TenantData, World } from '../records.ts';
 import { MOCK_TEST_FILE_KEYS, MOCK_TEST_IDS } from './mapping-tests.ts';
 
@@ -39,7 +40,14 @@ export const FIXTURE_IDS = {
   auditEvent: [id('f9', 1)],
   configBundle: [id('fa', 1)],
   webhook: [id('fb', 1)],
+  invitation: [id('fc', 1), id('fc', 2)],
 } as const;
+
+/**
+ * The token of the fixture globex invitation for Ada (CR-089), so the stub principal can preview
+ * and accept it. Mock only: real tokens are random (REQ-SEC-014).
+ */
+export const MOCK_INVITATION_TOKEN = 'mockInvitationToken'.padEnd(43, 'A');
 
 const I = FIXTURE_IDS;
 const at = (hour: number, minute = 0) =>
@@ -661,6 +669,33 @@ export function createMockWorld(): World {
       { tenantId: acme, userId: ada, role: 'admin' },
       { tenantId: acme, userId: otto, role: 'operator' },
       { tenantId: globex, userId: ada, role: 'viewer' },
+    ],
+    // CR-089: a pending acme invitation, and a globex one for Ada with a known token.
+    invitations: [
+      {
+        id: I.invitation[0],
+        tenantId: acme,
+        email: 'new@acme.example',
+        role: 'viewer',
+        invitedById: ada,
+        createdAt: at(7),
+        expiresAt: '2026-12-28T07:00:00.000Z',
+        tokenHash: hashInvitationToken('fixtureAcmeInvitation'.padEnd(43, 'A')),
+        acceptedAt: null,
+        revokedAt: null,
+      },
+      {
+        id: I.invitation[1],
+        tenantId: globex,
+        email: 'ada@acme.example',
+        role: 'developer',
+        invitedById: ada,
+        createdAt: at(8),
+        expiresAt: '2026-12-28T08:00:00.000Z',
+        tokenHash: hashInvitationToken(MOCK_INVITATION_TOKEN),
+        acceptedAt: null,
+        revokedAt: null,
+      },
     ],
     data: {
       [acme]: acmeData(),

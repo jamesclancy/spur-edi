@@ -108,7 +108,7 @@ async function signIn(sub: string, claims: Record<string, unknown> = {}) {
 
 const INVITE = `mutation ($email: String!) {
   inviteUser(email: $email, role: VIEWER) {
-    membership { role user { id } } errors { code message field }
+    invitation { email } membership { role user { id } } errors { code message field }
   }
 }`;
 async function invite(email: string) {
@@ -134,9 +134,13 @@ const storedEmail = async (id: string) => {
 
 describe('CR-039 REQ-SEC-013 verified email and inviteUser', () => {
   it('CR-039 WP-532 AC2 REQ-SEC-013 an unverified email is never matched by inviteUser', async () => {
+    // CR-089: an address nobody signed in with gets an invitation by email.
     const nobody = await invite('nobody-at-all@x.test');
-    expect(nobody.errors).toHaveLength(1);
-    expect(nobody.errors[0].code).toBe('USER_NOT_FOUND');
+    expect(nobody).toEqual({
+      invitation: { email: 'nobody-at-all@x.test' },
+      membership: null,
+      errors: [],
+    });
 
     answers.set('sub-unverified', { email: 'victim@x.test', emailVerified: false, name: 'U' });
     answers.set('sub-silent', { email: 'silent@x.test', name: 'S' });
@@ -146,9 +150,8 @@ describe('CR-039 REQ-SEC-013 verified email and inviteUser', () => {
     expect(await storedEmail(s.id)).toBe('');
     for (const address of ['victim@x.test', 'silent@x.test']) {
       const result = await invite(address);
-      expect(result.membership).toBeNull();
-      // The same answer as for an address nobody signed in with (CR-039 section 4).
-      expect(result.errors).toEqual(nobody.errors);
+      // The same answer as for an address nobody signed in with (CR-039 section 4, CR-089).
+      expect(result).toEqual({ invitation: { email: address }, membership: null, errors: [] });
     }
   });
 
@@ -157,7 +160,11 @@ describe('CR-039 REQ-SEC-013 verified email and inviteUser', () => {
     const user = await signIn('sub-cognito', { email: undefined, name: undefined });
     expect(user).toMatchObject({ email: 'Cognito.User@X.test', name: 'Cog' });
     const result = await invite('cognito.user@x.TEST');
-    expect(result).toEqual({ membership: { role: 'VIEWER', user: { id: user.id } }, errors: [] });
+    expect(result).toEqual({
+      invitation: null,
+      membership: { role: 'VIEWER', user: { id: user.id } },
+      errors: [],
+    });
   });
 
   it('CR-039 WP-532 AC5 after 24 hours a changed verified address replaces the old one', async () => {
@@ -174,7 +181,7 @@ describe('CR-039 REQ-SEC-013 verified email and inviteUser', () => {
     now += PROFILE_REFRESH_MS;
     await signIn('sub-mover');
     expect(await storedEmail(user.id)).toBe('new-home@x.test');
-    expect((await invite('old-home@x.test')).errors[0].code).toBe('USER_NOT_FOUND');
+    expect((await invite('old-home@x.test')).membership).toBeNull();
     expect((await invite('new-home@x.test')).membership.user.id).toBe(user.id);
   });
 

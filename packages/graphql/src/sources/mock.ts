@@ -66,6 +66,7 @@ import type {
   UploadsSource,
 } from './index.ts';
 import { mockAlertRulesSource } from './mock-alerts.ts';
+import { mockInvitationsSource } from './mock-invitations.ts';
 import { mockActionsSource, mockRunsSource, mockStatsSource } from './mock-monitoring.ts';
 import { mockWebhooksSource } from './mock-webhooks.ts';
 
@@ -930,6 +931,7 @@ export function createMockSources(
     actions: mockActionsSource(data, clock),
     stats: mockStatsSource(data),
     admin: mockAdminSource(world, tenantId, data, clock),
+    invitations: mockInvitationsSource(world, tenantId, clock),
     bundles: mockBundlesSource(world, tenantId, data, clock),
     uploads: mockUploadsSource(clock),
     alerts: mockAlertRulesSource(data, tenantId, clock),

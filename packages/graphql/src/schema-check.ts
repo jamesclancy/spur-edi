@@ -31,6 +31,16 @@ export function isApprovedCr(markdown: string): boolean {
 }
 
 /**
+ * The file of change request `cr` among the names in specs/cr: `CR-089.md` or a titled
+ * `CR-089-email-invitations.md`; null when there is none.
+ */
+export function crFileName(cr: string, names: readonly string[]): string | null {
+  return (
+    names.find((n) => n === `${cr}.md` || (n.startsWith(`${cr}-`) && n.endsWith('.md'))) ?? null
+  );
+}
+
+/**
  * Breaking changes from `oldSdl` to `newSdl` that no entry under an approved change
  * request allows. An empty result means the change may merge.
  */
