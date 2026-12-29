@@ -65,6 +65,8 @@ export const awsAdapterEnvSchema = z.object({
   SPUR_SQS_DELIVER_URL: httpsUrl,
   /** The `large` queue (CR-044); optional until WP-709b deploys it. Q-800 */
   SPUR_SQS_LARGE_URL: httpsUrl.optional(),
+  /** The `webhook` queue (CR-092); optional until WP-813 deploys it. */
+  SPUR_SQS_WEBHOOK_URL: httpsUrl.optional(),
   /** The `ingest` queue each poll schedule sends its tick to. */
   SPUR_SQS_INGEST_ARN: arn,
   SPUR_SQS_WAIT_SECONDS: z.coerce.number().int().min(1).max(20).default(20),
@@ -349,6 +351,7 @@ export function createAwsAdapters(
     flush: env.SPUR_SQS_FLUSH_URL,
     deliver: env.SPUR_SQS_DELIVER_URL,
     ...(env.SPUR_SQS_LARGE_URL === undefined ? {} : { large: env.SPUR_SQS_LARGE_URL }),
+    ...(env.SPUR_SQS_WEBHOOK_URL === undefined ? {} : { webhook: env.SPUR_SQS_WEBHOOK_URL }),
   };
   const blobs = new S3BlobStore({
     client: clients.s3,

@@ -9,3 +9,4 @@ export * from './rate-limits.ts';
 export * from './state-machine.ts';
 export * from './upload-headers.ts';
 export * from './vocab.ts';
+export * from './webhook-event.ts';

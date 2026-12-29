@@ -14,14 +14,13 @@ import { createChannelRegistry } from '@spur/channels';
 import {
   childId,
   createChannelSettingsRegistry,
-  type JobMessage,
+  type DocumentJob,
   SpurError,
   type Stage,
 } from '@spur/domain';
 import type {
   ArtifactEvent,
   CompiledConfig,
-  Job,
   JobHandler,
   QueueName,
   ReceivedJob,
@@ -115,7 +114,7 @@ export async function newFile(world: World, id: string = randomUUID()): Promise<
   return id;
 }
 
-export function jobFor(artifactId: string, over: Partial<JobMessage> = {}): JobMessage {
+export function jobFor(artifactId: string, over: Partial<DocumentJob> = {}): DocumentJob {
   return {
     tenantId: TENANT,
     artifactId,
@@ -128,7 +127,7 @@ export function jobFor(artifactId: string, over: Partial<JobMessage> = {}): JobM
 }
 
 export function received(job: unknown, receiveCount = 1, messageId = 'm1'): ReceivedJob {
-  return { messageId, receiveCount, job: job as Job };
+  return { messageId, receiveCount, job: job as DocumentJob };
 }
 
 export function stage(
@@ -148,6 +147,7 @@ export function onProcess(handler: JobHandler): Record<QueueName, JobHandler> {
     flush: unexpected,
     deliver: unexpected,
     large: unexpected,
+    webhook: unexpected,
   };
 }
 

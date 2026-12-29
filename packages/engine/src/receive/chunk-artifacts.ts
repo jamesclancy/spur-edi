@@ -1,5 +1,5 @@
-import { childId, type JobChunk } from '@spur/domain';
-import type { Artifact, Job, NewArtifact } from '@spur/ports';
+import { childId, type DocumentJob, type JobChunk } from '@spur/domain';
+import type { Artifact, NewArtifact } from '@spur/ports';
 import { newTraceparent } from '../trace.ts';
 import type { StageOutcome } from '../types.ts';
 
@@ -54,7 +54,7 @@ export function chunkOf({ id, kind, stage, parentIds, blob }: Artifact): JobChun
 export function chunkJobFor(
   artifact: Artifact,
   traceparent: string = newTraceparent(),
-): Job | undefined {
+): DocumentJob | undefined {
   const chunk = chunkOf(artifact);
   if (chunk === undefined) return undefined;
   const { tenantId, id, runId } = artifact;

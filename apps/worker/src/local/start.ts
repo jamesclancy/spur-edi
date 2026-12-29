@@ -260,6 +260,8 @@ export async function startLocalWorker(
         flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
         deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
         large: env.SPUR_WORKER_LARGE_CONCURRENCY,
+        // CR-092: one lane while the handler is a stub; WP-813 sizes delivery.
+        webhook: 1,
       },
     );
     const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });

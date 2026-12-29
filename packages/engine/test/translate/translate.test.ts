@@ -1,4 +1,4 @@
-import { childId, type JobChunk } from '@spur/domain';
+import { asDocumentJob, childId, type JobChunk } from '@spur/domain';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ACK_NOT_TRANSLATED_EVENT_CODE,
@@ -552,7 +552,7 @@ describe('side effects', () => {
     expect(settled.map((r) => r.status)).toEqual(['ok']);
     expect((await events(world, loser)).filter((e) => e.level === 'error')).toEqual([]);
     const resends = send.mock.calls.filter(([, jobs]) =>
-      jobs.some((j) => j.artifactId === loser && j.attempt > 0),
+      jobs.map(asDocumentJob).some((j) => j.artifactId === loser && j.attempt > 0),
     );
     expect(resends).toEqual(
       [1, 2, 3, 4, 5, 6].map((attempt) => [

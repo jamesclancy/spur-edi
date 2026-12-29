@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { SpurError } from './errors.ts';
 import { idSchema } from './ids.ts';
 import { stageSchema } from './vocab.ts';
+import { webhookJobSchema } from './webhook-event.ts';
 
 const TRACEPARENT = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(-.*)?$/;
 
@@ -29,8 +31,8 @@ export const jobChunkSchema = z.strictObject({
 });
 export type JobChunk = z.infer<typeof jobChunkSchema>;
 
-/** The job message every queue carries (REQ-ENG-002). Unknown keys are rejected. */
-export const jobMessageSchema = z.strictObject({
+/** The job message of the document queues (REQ-ENG-002). Unknown keys are rejected. */
+export const documentJobSchema = z.strictObject({
   tenantId: idSchema,
   artifactId: idSchema,
   stage: stageSchema,
@@ -39,4 +41,25 @@ export const jobMessageSchema = z.strictObject({
   traceparent: traceparentSchema,
   chunk: jobChunkSchema.optional(),
 });
+export type DocumentJob = z.infer<typeof documentJobSchema>;
+
+/**
+ * Every job message: a document job (REQ-ENG-002) or, on the `webhook` queue, a webhook job
+ * (CR-092 section 2). A document job has no `type`, so the two never overlap.
+ */
+export const jobMessageSchema = z.union([documentJobSchema, webhookJobSchema]);
 export type JobMessage = z.infer<typeof jobMessageSchema>;
+
+/** True for the job message of the `webhook` queue. */
+export function isWebhookJob(job: JobMessage): job is z.infer<typeof webhookJobSchema> {
+  return 'type' in job && job.type === 'webhook';
+}
+
+/**
+ * The job as a document job. Document queues never carry a webhook job, so one here is a bug:
+ * throws `INTERNAL`.
+ */
+export function asDocumentJob(job: JobMessage): DocumentJob {
+  if (isWebhookJob(job)) throw new SpurError('INTERNAL', 'A webhook job on a document queue');
+  return job;
+}

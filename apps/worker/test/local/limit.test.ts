@@ -15,7 +15,14 @@ const job = (n: number): ReceivedJob => ({
   },
 });
 
-const limits: Record<QueueName, number> = { ingest: 1, process: 2, flush: 1, deliver: 3, large: 1 };
+const limits: Record<QueueName, number> = {
+  ingest: 1,
+  process: 2,
+  flush: 1,
+  deliver: 3,
+  large: 1,
+  webhook: 1,
+};
 
 function recording() {
   let inFlight = 0;
@@ -42,6 +49,7 @@ describe('gateHandlers (WP-310, Q-247)', () => {
         flush: r.handler,
         deliver: r.handler,
         large: r.handler,
+        webhook: r.handler,
       },
       limits,
     );
@@ -60,6 +68,7 @@ describe('gateHandlers (WP-310, Q-247)', () => {
         flush: r.handler,
         deliver: r.handler,
         large: r.handler,
+        webhook: r.handler,
       },
       limits,
     );
@@ -81,6 +90,7 @@ describe('gateHandlers (WP-310, Q-247)', () => {
         flush: throwing,
         deliver: throwing,
         large: throwing,
+        webhook: throwing,
       },
       limits,
     );

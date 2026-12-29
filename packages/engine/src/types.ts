@@ -1,5 +1,5 @@
 import type { ChannelRegistry } from '@spur/channels';
-import type { Editype, JobChunk, JobMessage, MergePolicy, Stage } from '@spur/domain';
+import type { DocumentJob, Editype, JobChunk, MergePolicy, Stage } from '@spur/domain';
 import type {
   AdapterSet,
   Artifact,
@@ -55,7 +55,7 @@ export interface EngineDeps {
 
 /** What a stage body gets. The artifact is leased: its status is `processing`. */
 export interface StageContext {
-  readonly job: JobMessage;
+  readonly job: DocumentJob;
   readonly artifact: Artifact;
   /** The last automatic attempt: a retryable error now ends in `error` instead of a redelivery. */
   readonly lastAttempt: boolean;

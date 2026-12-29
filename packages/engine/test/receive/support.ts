@@ -2,8 +2,8 @@
 // receive, and a look at what a receive left behind.
 import { Readable } from 'node:stream';
 import type { IncomingFile } from '@spur/channels';
-import { childId } from '@spur/domain';
-import type { Artifact, CompiledChannel, Job } from '@spur/ports';
+import { asDocumentJob, childId, type DocumentJob } from '@spur/domain';
+import type { Artifact, CompiledChannel } from '@spur/ports';
 import { vi } from 'vitest';
 import {
   createProcessStage,
@@ -56,13 +56,13 @@ export interface ReceiveWorld extends World {
   /** Every object put, in order. */
   puts: string[];
   /** Every batch sent to the process queue, in order. */
-  batches: Job[][];
+  batches: DocumentJob[][];
 }
 
 export async function receiveWorld(): Promise<ReceiveWorld> {
   const world = await parseWorld();
   const puts: string[] = [];
-  const batches: Job[][] = [];
+  const batches: DocumentJob[][] = [];
   const { blobs, queue } = world.adapters;
   const put = blobs.put.bind(blobs);
   vi.spyOn(blobs, 'put').mockImplementation(async (key, body, meta) => {
@@ -73,7 +73,7 @@ export async function receiveWorld(): Promise<ReceiveWorld> {
   const send = queue.send.bind(queue);
   vi.spyOn(queue, 'send').mockImplementation(async (name, jobs, opts) => {
     await send(name, jobs, opts);
-    batches.push(jobs);
+    batches.push(jobs.map(asDocumentJob));
   });
   return { ...world, puts, batches };
 }

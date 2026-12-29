@@ -1,7 +1,10 @@
 import type { JobMessage } from '@spur/domain';
 
-/** The four job queues of section 8, plus `large` for files above the Lambda cap (CR-044). */
-export type QueueName = 'ingest' | 'process' | 'flush' | 'deliver' | 'large';
+/**
+ * The four job queues of section 8, plus `large` for files above the Lambda cap (CR-044) and
+ * `webhook` for event webhook deliveries (CR-092).
+ */
+export type QueueName = 'ingest' | 'process' | 'flush' | 'deliver' | 'large' | 'webhook';
 
 /** A job message; its type is inferred from the domain Zod schema (REQ-ENG-002). */
 export type Job = JobMessage;
@@ -41,6 +44,7 @@ const QUEUE_NAME_SET: ReadonlySet<string> = new Set([
   'flush',
   'deliver',
   'large',
+  'webhook',
 ]);
 
 export function isQueueName(value: unknown): value is QueueName {

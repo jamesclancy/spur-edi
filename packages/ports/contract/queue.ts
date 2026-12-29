@@ -1,12 +1,6 @@
+import type { DocumentJob, WebhookJob } from '@spur/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  Job,
-  JobConsumer,
-  JobHandler,
-  JobQueue,
-  QueueName,
-  ReceivedJob,
-} from '../src/index.ts';
+import type { JobConsumer, JobHandler, JobQueue, QueueName, ReceivedJob } from '../src/index.ts';
 import {
   type AdapterCleanup,
   type AdapterFactory,
@@ -32,7 +26,7 @@ const TENANT = '0190a000-0000-7000-8000-000000000001';
 const RUN = '0190a000-0000-7000-8000-0000000000f1';
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 
-export function makeJob(n: number): Job {
+export function makeJob(n: number): DocumentJob {
   return {
     tenantId: TENANT,
     artifactId: `0190a000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`,
@@ -40,6 +34,34 @@ export function makeJob(n: number): Job {
     attempt: 0,
     runId: RUN,
     traceparent: TRACEPARENT,
+  };
+}
+
+/** A `webhook` job of one event (CR-092 section 2). */
+export function makeWebhookJob(n: number): WebhookJob {
+  const artifactId = `0190a000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+  return {
+    type: 'webhook',
+    tenantId: TENANT,
+    subscriptionId: '0190a000-0000-7000-8000-0000000000e1',
+    attempt: 0,
+    firstAttemptAt: '2026-12-29T10:00:00.000Z',
+    events: [
+      {
+        id: '5b3f0b5e-8a2c-5d1e-9f40-1a2b3c4d5e6f',
+        type: 'sent',
+        at: '2026-12-29T10:00:00.000Z',
+        artifactId,
+        kind: 'file',
+        direction: 'out',
+        toPartner: 'ACME',
+        messageType: '810',
+        stage: 'sent',
+        status: 'ok',
+        ackState: 'expected',
+        test: false,
+      },
+    ],
   };
 }
 
@@ -64,6 +86,7 @@ function recorder(queue: QueueName, fail: (job: ReceivedJob) => boolean = () => 
       flush: idle,
       deliver: idle,
       large: idle,
+      webhook: idle,
       [queue]: handler,
     },
     received: () => batches.flat(),
@@ -100,7 +123,7 @@ export function describeJobQueue(
       expect(
         r
           .received()
-          .map((j) => j.job)
+          .map((j) => j.job as DocumentJob)
           .sort((a, b) => a.artifactId.localeCompare(b.artifactId)),
       ).toEqual(jobs);
       expect(r.batches.every((b) => b.length <= 10)).toBe(true);
@@ -148,14 +171,17 @@ export function describeJobQueue(
 
     it('REQ-ENG-009 redelivers only the jobs a handler reports as failed', async () => {
       const failing = makeJob(2).artifactId;
-      const r = recorder('process', (j) => j.job.artifactId === failing && j.receiveCount === 1);
+      const r = recorder(
+        'process',
+        (j) => (j.job as DocumentJob).artifactId === failing && j.receiveCount === 1,
+      );
       await start(r);
       await h.queue.send('process', [makeJob(1), makeJob(2), makeJob(3)]);
       await eventually(() => expect(r.received()).toHaveLength(3));
       await h.advanceSeconds(h.visibilityTimeoutSeconds + 1);
       await eventually(() => expect(r.received()).toHaveLength(4));
       const last = r.received()[3];
-      expect(last?.job.artifactId).toBe(failing);
+      expect(last?.job).toMatchObject({ artifactId: failing });
       expect(last?.receiveCount).toBe(2);
       await h.advanceSeconds(h.visibilityTimeoutSeconds + 1);
       await sleep(50);
@@ -204,6 +230,26 @@ export function describeJobQueue(
       expect(JSON.parse(body ?? '{}')).toEqual(makeJob(8));
     });
 
+    it('REQ-ARC-003 CR-092 WP-812 AC7 accepts a webhook job and delivers it only to the webhook handler', async () => {
+      const r = recorder('webhook');
+      const others = recorder('deliver');
+      r.handlers.deliver = others.handlers.deliver;
+      await start(r);
+      await h.queue.send('webhook', [makeWebhookJob(1), makeWebhookJob(2)]);
+      await eventually(() => expect(r.received()).toHaveLength(2));
+      expect(r.received().map((j) => j.job)).toEqual(
+        expect.arrayContaining([makeWebhookJob(1), makeWebhookJob(2)]),
+      );
+      await sleep(50);
+      expect(others.received()).toHaveLength(0);
+    });
+
+    it('REQ-ARC-003 CR-092 WP-812 AC7 rejects a webhook job that breaks its schema', async () => {
+      const job = makeWebhookJob(1);
+      const tooMany = { ...job, events: Array.from({ length: 201 }, () => job.events[0]) };
+      await expectSpurError(h.queue.send('webhook', [tooMany as WebhookJob]), 'CONFIG_INVALID');
+    });
+
     it('REQ-ENG-002 a handler that throws fails its whole batch', async () => {
       let calls = 0;
       const r = recorder('process');
@@ -223,8 +269,8 @@ export function describeJobQueue(
     it('REQ-ENG-002 rejects a malformed job on send with SpurError', async () => {
       const r = recorder('ingest');
       await start(r);
-      const bad = { ...makeJob(1), stage: 'nowhere' } as unknown as Job;
-      const extra = { ...makeJob(2), payload: 'x' } as unknown as Job;
+      const bad = { ...makeJob(1), stage: 'nowhere' } as unknown as DocumentJob;
+      const extra = { ...makeJob(2), payload: 'x' } as unknown as DocumentJob;
       await expectSpurError(h.queue.send('ingest', [makeJob(3), bad]), 'CONFIG_INVALID');
       await expectSpurError(h.queue.send('ingest', [extra]), 'CONFIG_INVALID');
       await expectSpurError(h.queue.send('nowhere' as QueueName, [makeJob(4)]), 'CONFIG_INVALID');

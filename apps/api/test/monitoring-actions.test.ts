@@ -7,7 +7,7 @@ import {
   MemorySecretStore,
   TestClock,
 } from '@spur/adapters-local';
-import type { Role } from '@spur/domain';
+import { asDocumentJob, type Role } from '@spur/domain';
 import { createRunFunctions, type EngineAdapters, type RunFunctions } from '@spur/engine';
 import {
   type AuditRow,
@@ -110,7 +110,11 @@ beforeEach(async () => {
   const send = queue.send.bind(queue);
   vi.spyOn(queue, 'send').mockImplementation(async (name, batch, opts) => {
     await send(name, batch, opts);
-    sent.push(...batch.map((j) => ({ queue: name, artifactId: j.artifactId, stage: j.stage })));
+    sent.push(
+      ...batch
+        .map(asDocumentJob)
+        .map((j) => ({ queue: name, artifactId: j.artifactId, stage: j.stage })),
+    );
   });
   audits = [];
   tenantsSeen = [];

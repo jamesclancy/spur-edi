@@ -1,13 +1,19 @@
 import { Readable } from 'node:stream';
 import { type ChannelRegistry, checkFilename } from '@spur/channels';
-import { childId, type Editype, isSpurError, SpurError } from '@spur/domain';
+import {
+  asDocumentJob,
+  childId,
+  type DocumentJob,
+  type Editype,
+  isSpurError,
+  SpurError,
+} from '@spur/domain';
 import type {
   Artifact,
   ArtifactBlobRef,
   ArtifactError,
   CompiledConfig,
   ConfigSnapshots,
-  Job,
   JobQueue,
 } from '@spur/ports';
 import { readCdxRecord } from '../cdx/index.ts';
@@ -135,11 +141,12 @@ export async function dryRunRoute(deps: DryRunDeps, input: DryRunInput): Promise
     ],
     channels: config.channels.map((c) => (c.id === channel.id ? { ...c, archive: false } : c)),
   };
-  const queued: { job: Job; receiveCount: number }[] = [];
+  const queued: { job: DocumentJob; receiveCount: number }[] = [];
   const queue: JobQueue = {
     async send(name, jobs) {
       // Flush and deliver jobs are dropped: nothing is merged or sent.
-      if (name === 'process') queued.push(...jobs.map((job) => ({ job, receiveCount: 1 })));
+      if (name === 'process')
+        queued.push(...jobs.map((job) => ({ job: asDocumentJob(job), receiveCount: 1 })));
     },
   };
   const adapters: EngineAdapters = {

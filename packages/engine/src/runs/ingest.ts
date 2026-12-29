@@ -6,7 +6,7 @@ import {
   type ReceiveSink,
 } from '@spur/channels';
 import { createSnapshotLoader, type SnapshotLoader } from '@spur/config-compiler';
-import { type JobMessage, jobMessageSchema, SpurError } from '@spur/domain';
+import { type DocumentJob, documentJobSchema, SpurError } from '@spur/domain';
 import type { CompiledChannel, JobHandler, ReceivedJob, Run } from '@spur/ports';
 import { correlationOf, errorFields, type LogSink, withCorrelation } from '../logging.ts';
 import { createMetrics, METRIC_UNITS, type MetricName } from '../metrics.ts';
@@ -63,7 +63,7 @@ export function createIngestHandler(deps: EngineDeps): JobHandler {
 async function handleTick(ingest: Ingest, received: ReceivedJob): Promise<Verdict> {
   const { deps } = ingest;
   const { messageId } = received;
-  const parsed = jobMessageSchema.safeParse(received.job);
+  const parsed = documentJobSchema.safeParse(received.job);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => ({ code: i.code, path: i.path.join('.') }));
     withCorrelation(deps.log, correlationOf(received.job)).error('job.invalid', {
@@ -183,7 +183,7 @@ async function pollRoute(
 
 async function poll(
   { deps, sink }: Ingest,
-  job: JobMessage,
+  job: DocumentJob,
   channel: CompiledChannel,
   runId: string,
   routeId: string | undefined,

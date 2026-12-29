@@ -1,4 +1,5 @@
 import { GetQueueUrlCommand, ReceiveMessageCommand, SendMessageCommand } from '@aws-sdk/client-sqs';
+import type { DocumentJob } from '@spur/domain';
 import type { QueueName } from '@spur/ports';
 import { describeJobQueue, eventually, makeJob, sleep } from '@spur/ports/contract';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -27,7 +28,7 @@ afterAll(() => client.destroy());
 async function newQueues() {
   const queueUrls = localQueueUrls(parseLocalStackEnv(stackEnv()));
   const options = { visibilityTimeoutSeconds: STEP_SECONDS };
-  expect(await bootstrapQueues(client, queueUrls, options)).toHaveLength(5);
+  expect(await bootstrapQueues(client, queueUrls, options)).toHaveLength(6);
   expect(await bootstrapQueues(client, queueUrls, options)).toEqual([]);
   return {
     queueUrls,
@@ -72,9 +73,10 @@ describe('SQS adapters against ElasticMQ (WP-313)', () => {
       flush: idle,
       deliver: idle,
       large: idle,
+      webhook: idle,
       process: async (batch) => {
         sizes.push(batch.length);
-        for (const { job } of batch) ids.add(job.artifactId);
+        for (const { job } of batch) ids.add((job as DocumentJob).artifactId);
         return [];
       },
     });
@@ -99,6 +101,7 @@ describe('SQS adapters against ElasticMQ (WP-313)', () => {
       flush: idle,
       deliver: idle,
       large: idle,
+      webhook: idle,
       ingest: async () => {
         started = true;
         await new Promise<void>((resolve) => {

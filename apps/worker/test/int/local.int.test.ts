@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEMO_SAMPLE_ORDERS } from '@spur/db';
+import { asDocumentJob } from '@spur/domain';
 import type { Artifact, CompiledConfig, JobQueue } from '@spur/ports';
 import { describe, expect, inject, it, onTestFinished } from 'vitest';
 // The containers' endpoints, provided by its global setup (vitest.int.config.ts).
@@ -42,6 +43,7 @@ function stackEnv(): Record<string, string> {
     SPUR_SQS_FLUSH_URL: queue('flush'),
     SPUR_SQS_DELIVER_URL: queue('deliver'),
     SPUR_SQS_LARGE_URL: queue('large'),
+    SPUR_SQS_WEBHOOK_URL: queue('webhook'),
     SPUR_SQS_WAIT_SECONDS: '1',
     SPUR_DYNAMODB_ENDPOINT: inject('dynamoEndpoint'),
     SPUR_DYNAMODB_TABLE: `t-${id}`,
@@ -195,7 +197,11 @@ describe('the large-file path on the compose stack (CR-044)', () => {
     const send = queue.send.bind(queue);
     queue.send = (async (name, jobs, opts) => {
       await send(name, jobs, opts);
-      sent.push(...jobs.map((j) => ({ name, chunk: j.chunk?.index, artifactId: j.artifactId })));
+      sent.push(
+        ...jobs
+          .map(asDocumentJob)
+          .map((j) => ({ name, chunk: j.chunk?.index, artifactId: j.artifactId })),
+      );
     }) as JobQueue['send'];
 
     await dropSample(setup, 'many.edi', demoInterchange(count));

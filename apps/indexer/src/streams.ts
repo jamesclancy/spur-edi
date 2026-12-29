@@ -10,6 +10,7 @@ import {
 import type { AttributeValue } from '@spur/tracking';
 import { z } from 'zod';
 import type { AlertEvaluator } from './alerts.ts';
+import type { WebhookEmitter } from './webhooks.ts';
 
 // A DynamoDB Streams event as Lambda delivers it, turned into tracking change records.
 
@@ -63,10 +64,12 @@ export function parseImage(image: unknown): TrackingChangeRecord['newImage'] {
  * the first of them (`ReportBatchItemFailures`); repeating the ones that worked is harmless
  * because of the external versions. An event without readable keys or sequence numbers throws,
  * which fails the whole batch. With `alerts`, the tenant alert rules are evaluated on the same
- * changes once they are indexed (CR-042).
+ * changes once they are indexed (CR-042). With `webhooks`, their events are sent as `webhook` jobs
+ * after indexing as well (CR-092); the changes whose jobs could not be sent are reported as
+ * failed, so the retry repeats the send while the index write it repeats changes nothing.
  */
 export function createStreamsHandler(
-  deps: IndexerDeps & { alerts?: AlertEvaluator },
+  deps: IndexerDeps & { alerts?: AlertEvaluator; webhooks?: WebhookEmitter },
 ): (event: unknown) => Promise<StreamsBatchResponse> {
   return async (event) => {
     const parsed = eventSchema.safeParse(event);
@@ -102,9 +105,11 @@ export function createStreamsHandler(
     }
     const { failures } = await indexChanges(changes, deps);
     // CR-042: alerts after the index write; the evaluator never rejects, so a failed
-    // notification never fails the batch.
-    await deps.alerts?.(changes);
+    // notification never fails the batch. CR-092: webhooks beside them; neither rejects.
+    const [, unsent = []] = await Promise.all([deps.alerts?.(changes), deps.webhooks?.(changes)]);
     failed.push(...failures.map((f) => f.record.sequenceNumber));
-    return { batchItemFailures: failed.map((itemIdentifier) => ({ itemIdentifier })) };
+    failed.push(...unsent.map((r) => r.sequenceNumber));
+    const unique = [...new Set(failed)];
+    return { batchItemFailures: unique.map((itemIdentifier) => ({ itemIdentifier })) };
   };
 }

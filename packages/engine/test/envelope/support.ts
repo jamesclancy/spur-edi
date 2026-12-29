@@ -1,6 +1,11 @@
 // Shared by the envelope tests: a world with outbound legs and envelope profiles, a mapping whose
 // output each test chooses, and helpers to run the process job and read the outbound files.
-import type { CompleteEnvelopeSettings } from '@spur/domain';
+import {
+  asDocumentJob,
+  type CompleteEnvelopeSettings,
+  type DocumentJob,
+  type JobMessage,
+} from '@spur/domain';
 import type { Node } from '@spur/edi-core';
 import type {
   Artifact,
@@ -8,7 +13,6 @@ import type {
   CompiledEnvelopeProfile,
   CompiledMappingBundle,
   CompiledOutboundLeg,
-  Job,
   ScriptOutputDocument,
   ScriptRuntime,
   ScriptSession,
@@ -211,11 +215,11 @@ export async function send(world: World, input = ordersFile()): Promise<Outbound
 }
 
 /** Takes every deliver job that is waiting. */
-export async function deliverJobs(world: World): Promise<Job[]> {
-  const jobs: Job[] = [];
+export async function deliverJobs(world: World): Promise<DocumentJob[]> {
+  const jobs: DocumentJob[] = [];
   const handlers = onProcess(async () => []);
-  const deliver = async (batch: { job: Job }[]) => {
-    jobs.push(...batch.map((m) => m.job));
+  const deliver = async (batch: { job: JobMessage }[]) => {
+    jobs.push(...batch.map((m) => asDocumentJob(m.job)));
     return [];
   };
   while ((await world.adapters.queue.pump({ ...handlers, deliver })) > 0);

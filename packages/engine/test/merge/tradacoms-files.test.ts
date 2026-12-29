@@ -1,6 +1,6 @@
 // WP-703b: TRADACOMS file groups in merge batches (Q-895 option A point 5, CR-040, REQ-ENV-003,
 // REQ-ENG-005). Message types are invented (Q-740).
-import type { MergePolicy } from '@spur/domain';
+import { asDocumentJob, type MergePolicy } from '@spur/domain';
 import { tokenizeTradacoms } from '@spur/edi-core';
 import { grammarSource, loadGrammar } from '@spur/grammar';
 import type { MergeMember, ScriptOutputDocument } from '@spur/ports';
@@ -110,7 +110,7 @@ describe('TRADACOMS files in merge batches (WP-703b)', () => {
     await pumpAll(w, {
       ...handlers,
       flush: async (batch) => {
-        jobs.push(...batch.map((m) => m.job));
+        jobs.push(...batch.map((m) => asDocumentJob(m.job)));
         return [];
       },
     });

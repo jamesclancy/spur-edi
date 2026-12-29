@@ -78,6 +78,9 @@ const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[
   ['QueuedResent', ['SUM']],
   // CR-042: tenant alert notifications that failed after their retry.
   ['AlertDeliveryFailures', ['SUM']],
+  // CR-092: webhook jobs the indexer could not send (WP-812); WP-813 adds its alarm if any.
+  ['WebhookEnqueueFailed', ['SUM']],
+  ['WebhookEventsDropped', ['SUM']],
   ['StageDurationMs', ['AVG', 'MAX']],
   ['MappingDurationMs', ['AVG', 'MAX']],
   // NFR-05: index freshness.

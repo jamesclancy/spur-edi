@@ -1,10 +1,8 @@
 // Shared by the merge tests (WP-306b): a world whose outbound leg merges, runs of inbound files, a
 // queue that duplicates and reorders flush messages, and helpers to run every job and read the files.
-import type { MergePolicy } from '@spur/domain';
-import { newId } from '@spur/domain';
+import { asDocumentJob, type DocumentJob, type MergePolicy, newId } from '@spur/domain';
 import type {
   Artifact,
-  Job,
   JobHandler,
   JobQueue,
   MergeBatch,
@@ -111,15 +109,15 @@ export async function processAll(
  * counts the flush messages handled.
  */
 export function engine(deps: EngineDeps) {
-  const delivered: Job[] = [];
-  const flushes: Job[] = [];
+  const delivered: DocumentJob[] = [];
+  const flushes: DocumentJob[] = [];
   const handlers = createEngineHandlers(deps);
   const flush: JobHandler = async (batch) => {
-    flushes.push(...batch.map((m) => m.job));
+    flushes.push(...batch.map((m) => asDocumentJob(m.job)));
     return handlers.flush(batch);
   };
   const deliver: JobHandler = async (batch) => {
-    delivered.push(...batch.map((m) => m.job));
+    delivered.push(...batch.map((m) => asDocumentJob(m.job)));
     return [];
   };
   return { handlers: { ...handlers, flush, deliver }, delivered, flushes };
@@ -171,17 +169,17 @@ export function duplicatingFlushes(world: World): { deps: EngineDeps; sent: () =
  */
 export function losingFlushes(
   world: World,
-  lose: (n: number, job: Job) => boolean = () => true,
-): { deps: EngineDeps; lost: Job[]; sent: { job: Job; delaySeconds?: number }[] } {
+  lose: (n: number, job: DocumentJob) => boolean = () => true,
+): { deps: EngineDeps; lost: DocumentJob[]; sent: { job: DocumentJob; delaySeconds?: number }[] } {
   const { queue } = world.adapters;
-  const lost: Job[] = [];
-  const sent: { job: Job; delaySeconds?: number }[] = [];
+  const lost: DocumentJob[] = [];
+  const sent: { job: DocumentJob; delaySeconds?: number }[] = [];
   let n = 0;
   const losing: JobQueue = {
     send: async (name, jobs, opts) => {
       if (name !== 'flush') return queue.send(name, jobs, opts);
-      const kept: Job[] = [];
-      for (const job of jobs) {
+      const kept: DocumentJob[] = [];
+      for (const job of jobs.map(asDocumentJob)) {
         sent.push({ job, ...(opts?.delaySeconds === undefined ? {} : opts) });
         if (lose(++n, job)) lost.push(job);
         else kept.push(job);
@@ -224,7 +222,7 @@ export async function outboundDocuments(world: World, id: string): Promise<Artif
 }
 
 /** The outbound files the deliver jobs name, with their content. */
-export async function deliveredFiles(world: World, jobs: readonly Job[]) {
+export async function deliveredFiles(world: World, jobs: readonly DocumentJob[]) {
   const files: { artifact: Artifact; text: string }[] = [];
   for (const job of jobs) {
     const artifact = await world.adapters.tracking.getArtifact(TENANT, job.artifactId);

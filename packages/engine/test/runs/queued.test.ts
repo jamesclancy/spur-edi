@@ -1,7 +1,8 @@
+import { asDocumentJob, type DocumentJob, type JobMessage } from '@spur/domain';
 // WP-311c: seal before sending (Q-295) and the queued safety net over the run flow (CR-035).
 // AC2, AC3, AC3a, AC3b: bulk retry and reprocess killed or failing around their sends. AC4: an ingest
 // whose process job is lost. AC10 (Q-294): a merged interchange file whose deliver job is lost.
-import type { CompiledConfig, Job, QueueName, TrackingStore } from '@spur/ports';
+import type { CompiledConfig, QueueName, TrackingStore } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createRunFunctions,
@@ -94,16 +95,16 @@ function completions(tracking: TrackingStore, runId: () => string | undefined): 
 function onSend(
   world: FlowWorld,
   hook: (
-    send: (name: QueueName, jobs: Job[], opts?: { delaySeconds?: number }) => Promise<void>,
+    send: (name: QueueName, jobs: JobMessage[], opts?: { delaySeconds?: number }) => Promise<void>,
     name: QueueName,
-    jobs: Job[],
+    jobs: DocumentJob[],
     opts?: { delaySeconds?: number },
   ) => Promise<void>,
 ): void {
   const mocked = vi.mocked(world.adapters.queue.send);
   const impl = mocked.getMockImplementation();
   if (impl === undefined) throw new Error('the flow world records its sends');
-  mocked.mockImplementation((name, jobs, opts) => hook(impl, name, jobs, opts));
+  mocked.mockImplementation((name, jobs, opts) => hook(impl, name, jobs.map(asDocumentJob), opts));
 }
 
 /** The run a bulk call created: the one run with this trigger. */

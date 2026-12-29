@@ -1,4 +1,5 @@
-import type { Job, Run } from '@spur/ports';
+import type { DocumentJob } from '@spur/domain';
+import type { Run } from '@spur/ports';
 import { runIndexOf } from '../envelope/merge.ts';
 import { sendJobs } from '../jobs.ts';
 import { newTraceparent } from '../trace.ts';
@@ -23,7 +24,7 @@ export async function flushRunBatches(
   const { mergeKey, batchId } = runIndexOf(run.id);
   if ((await tracking.getMergeBatch(tenantId, mergeKey, batchId)) === null) return;
   const traceparent = newTraceparent();
-  const jobs: Job[] = [];
+  const jobs: DocumentJob[] = [];
   let cursor: string | undefined;
   do {
     const page = await tracking.listMergeMembers(

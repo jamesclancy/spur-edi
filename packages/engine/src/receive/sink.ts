@@ -7,8 +7,8 @@ import {
   type ReceiveSink,
 } from '@spur/channels';
 import { createSnapshotLoader } from '@spur/config-compiler';
-import { SpurError } from '@spur/domain';
-import type { Artifact, CompiledChannel, Job, QueueName } from '@spur/ports';
+import { type DocumentJob, SpurError } from '@spur/domain';
+import type { Artifact, CompiledChannel, QueueName } from '@spur/ports';
 import { archiveCopy, archiveKey } from '../archive.ts';
 import { planChunks } from '../chunks.ts';
 import { type CommitInput, commitStage } from '../commit.ts';
@@ -162,7 +162,7 @@ function openReceipt(
   };
 }
 
-const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): Job => ({
+const rootJob = ({ tenantId, id, runId }: Artifact, traceparent: string): DocumentJob => ({
   tenantId,
   artifactId: id,
   stage: 'received',

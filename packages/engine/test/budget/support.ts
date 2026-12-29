@@ -137,6 +137,7 @@ export function twice(
     flush: double(handlers.flush),
     deliver: double(handlers.deliver),
     large: double(handlers.large),
+    webhook: double(handlers.webhook),
   };
 }
 

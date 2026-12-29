@@ -18,6 +18,7 @@ vi.mock('@spur/engine', async (original) => {
       flush: vi.fn(h.flush),
       deliver: vi.fn(h.deliver),
       large: vi.fn(h.large),
+      webhook: vi.fn(h.webhook),
     };
   };
   return { ...actual, createEngineHandlers: vi.fn(createEngineHandlers) };

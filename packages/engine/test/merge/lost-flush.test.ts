@@ -1,7 +1,7 @@
 // WP-306c deliverable 1: the flush stage holds back an early flush of an open `per-run` batch while
 // its run may still add documents (section 8 stage 4, CR-031), and the normal paths are unchanged.
-import { newId } from '@spur/domain';
-import type { Artifact, Job } from '@spur/ports';
+import { type DocumentJob, newId } from '@spur/domain';
+import type { Artifact } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { MAX_JOB_DELAY_SECONDS } from '../../src/envelope/merge.ts';
 import {
@@ -75,8 +75,8 @@ async function waitingFile(world: World, inboundId: string): Promise<Artifact> {
   return file;
 }
 
-const flushJob = (file: Artifact): Job =>
-  jobFor(file.id, { stage: 'translated', runId: file.runId }) as Job;
+const flushJob = (file: Artifact): DocumentJob =>
+  jobFor(file.id, { stage: 'translated', runId: file.runId }) as DocumentJob;
 
 /** Runs one flush message now, outside the queue. */
 async function flushNow(deps: EngineDeps, file: Artifact): Promise<string[]> {

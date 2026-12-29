@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryScheduleStore } from '@spur/adapters-local';
 import { registerLocaldirChannel } from '@spur/channels';
+import { asDocumentJob, type DocumentJob } from '@spur/domain';
 import type {
   Artifact,
   CompiledChannel,
   CompiledConfig,
-  Job,
   JobHandler,
   QueueName,
   Run,
@@ -39,7 +39,7 @@ export interface FlowWorld extends World {
   /** Folders of the inbound channel and of the two outbound ones. */
   folders: { in: string; out: string; other: string };
   /** Every job sent, in order. */
-  jobs: { queue: QueueName; job: Job }[];
+  jobs: { queue: QueueName; job: DocumentJob }[];
 }
 
 export interface FlowSetup extends Setup {
@@ -94,7 +94,7 @@ export async function flowWorld({ mapping, config, ...setup }: FlowSetup = {}): 
   const send = queue.send.bind(queue);
   vi.spyOn(queue, 'send').mockImplementation(async (name, batch, opts) => {
     await send(name, batch, opts);
-    jobs.push(...batch.map((job) => ({ queue: name, job })));
+    jobs.push(...batch.map((job) => ({ queue: name, job: asDocumentJob(job) })));
   });
   return { ...world, folders, jobs, runs: createRunFunctions(world.deps) };
 }
@@ -224,6 +224,7 @@ export async function tick(world: ScheduledWorld): Promise<void> {
 
 /** The runs that the jobs sent so far name, without the schedule's own placeholder run. */
 export function runIdsOf(world: ScheduledWorld): string[] {
-  const placeholder = world.schedules.list()[0]?.target.runId;
+  const target = world.schedules.list()[0]?.target;
+  const placeholder = target === undefined ? undefined : asDocumentJob(target).runId;
   return [...new Set(world.jobs.map(({ job }) => job.runId))].filter((id) => id !== placeholder);
 }

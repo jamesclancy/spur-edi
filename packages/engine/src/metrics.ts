@@ -20,6 +20,10 @@ export const METRIC_UNITS = {
   QueuedResent: 'Count',
   /** Tenant alert notifications that failed after their retry (CR-042). */
   AlertDeliveryFailures: 'Count',
+  /** Webhook jobs the indexer could not send; the stream retries them (CR-092). */
+  WebhookEnqueueFailed: 'Count',
+  /** Webhook events the indexer dropped: out of bounds, or an image not matching its key. */
+  WebhookEventsDropped: 'Count',
 } as const;
 export type MetricName = keyof typeof METRIC_UNITS;
 

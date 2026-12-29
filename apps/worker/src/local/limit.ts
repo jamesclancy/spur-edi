@@ -46,6 +46,7 @@ export function gateHandlers(
       flush: gate(handlers.flush, limits.flush),
       deliver: gate(handlers.deliver, limits.deliver),
       large: gate(handlers.large, limits.large),
+      webhook: gate(handlers.webhook, limits.webhook),
     },
     close() {
       closed = true;

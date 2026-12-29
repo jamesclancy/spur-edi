@@ -1,5 +1,6 @@
+import type { DocumentJob } from '@spur/domain';
 // Files over the chunk limits: one child artifact and one process job per chunk (Q-259).
-import type { Artifact, Job } from '@spur/ports';
+import type { Artifact } from '@spur/ports';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunkJobFor, LEASE_SECONDS } from '../../src/index.ts';
 import { crashAfter, RUN, sweepExpiredLeases, TENANT } from '../framework/support.ts';
@@ -31,7 +32,7 @@ beforeEach(async () => {
 const links = async (id: string): Promise<string[]> =>
   (await world.adapters.tracking.listChildren(TENANT, id)).items.map((c) => c.childId).sort();
 
-const withoutTrace = ({ traceparent: _, ...job }: Job) => job;
+const withoutTrace = ({ traceparent: _, ...job }: DocumentJob) => job;
 
 /** Every message is a document of exactly one chunk, and no chunk ran twice. */
 async function expectProcessedOnce(fileId: string): Promise<void> {
@@ -152,7 +153,7 @@ describe('chunkJobFor', () => {
     }
     const [id] = chunkIds(file.id);
     const own = chunkJobFor(await artifact(world, id as string));
-    await world.adapters.queue.send('process', [own as Job]);
+    await world.adapters.queue.send('process', [own as DocumentJob]);
   });
 
   it('REQ-ENG-008 Q-259 gives nothing for a root file, a document or a foreign child', async () => {

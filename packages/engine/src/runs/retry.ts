@@ -1,5 +1,5 @@
-import { type ErrorCode, SpurError, type Stage } from '@spur/domain';
-import type { Artifact, Job, QueueName } from '@spur/ports';
+import { type DocumentJob, type ErrorCode, SpurError, type Stage } from '@spur/domain';
+import type { Artifact, QueueName } from '@spur/ports';
 import { RETRIED_EVENT_CODE } from '../commit.ts';
 import { chunkJobFor } from '../receive/index.ts';
 import { newTraceparent } from '../trace.ts';
@@ -35,7 +35,7 @@ export async function retryArtifacts(
       runId: run.id,
     });
     const traceparent = newTraceparent();
-    const job: Job = chunkJobFor(queued, traceparent) ?? {
+    const job: DocumentJob = chunkJobFor(queued, traceparent) ?? {
       tenantId: tenant,
       artifactId: id,
       stage,

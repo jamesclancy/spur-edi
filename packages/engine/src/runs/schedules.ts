@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
-import type { CompiledConfig, Job, ScheduleStore, TrackingStore } from '@spur/ports';
+import { type DocumentJob, isSpurError, SPUR_ID_NAMESPACE, SpurError } from '@spur/domain';
+import type { CompiledConfig, ScheduleStore, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
 import type { LogSink } from '../logging.ts';
 
@@ -37,7 +37,7 @@ const SCHEDULE_TRACEPARENT = '00-00000000000000000000000000000001-00000000000000
  * (SPEC-Q-256, decided). Its `runId` only names the schedule: every tick gets a run of its own
  * (SPEC-Q-283).
  */
-export function scheduleTarget(tenantId: string, channelId: string): Job {
+export function scheduleTarget(tenantId: string, channelId: string): DocumentJob {
   return {
     tenantId,
     artifactId: channelId,

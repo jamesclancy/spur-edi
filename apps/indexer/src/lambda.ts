@@ -3,6 +3,7 @@
 import { SystemClock } from '@spur/adapters-local';
 import { createMetrics } from '@spur/engine';
 import { awsAlertEvaluator } from './aws-alerts.ts';
+import { awsWebhookEmitter } from './aws-webhooks.ts';
 import { indexerSearch } from './search.ts';
 import { createStreamsHandler } from './streams.ts';
 
@@ -18,6 +19,11 @@ const clock = new SystemClock();
 const metrics = createMetrics(writeLine, clock);
 const logger = { warn: log('warn'), error: log('error') };
 
+const webhooks =
+  process.env.SPUR_RUNTIME === 'aws'
+    ? awsWebhookEmitter(process.env, { clock, metrics, logger })
+    : undefined;
+
 export const handler = createStreamsHandler({
   search: indexerSearch(process.env),
   clock,
@@ -27,4 +33,6 @@ export const handler = createStreamsHandler({
   ...(process.env.SPUR_RUNTIME === 'aws'
     ? { alerts: awsAlertEvaluator(process.env, { clock, metrics, logger }) }
     : {}),
+  // CR-092: event webhooks, once the `webhook` queue is deployed (WP-813).
+  ...(webhooks === undefined ? {} : { webhooks }),
 });

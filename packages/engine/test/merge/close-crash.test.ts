@@ -1,9 +1,9 @@
 // WP-325: a join that dies between `closeMergeBatch` and the flush `queue.send` of a batch it closed
 // by the cap (deliverable 1), and the generation a `window` join starts at when it is handed an open
 // batch of an earlier slot (deliverable 2). Section 8 stage 4, CR-036, CR-040.
-import type { MergePolicy } from '@spur/domain';
+import type { DocumentJob, MergePolicy } from '@spur/domain';
 import { childId, newId } from '@spur/domain';
-import type { Artifact, Job, ScriptOutputDocument } from '@spur/ports';
+import type { Artifact, ScriptOutputDocument } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { commitMerges } from '../../src/envelope/merge.ts';
 import {
@@ -124,7 +124,7 @@ async function flushedOnce(world: World, file: Artifact): Promise<void> {
   });
 }
 
-const flushesOf = (sent: readonly { job: Job }[], file: Artifact) =>
+const flushesOf = (sent: readonly { job: DocumentJob }[], file: Artifact) =>
   sent.filter((s) => s.job.artifactId === file.id);
 
 describe('a join that dies between the close and the flush send (WP-325 deliverable 1)', () => {

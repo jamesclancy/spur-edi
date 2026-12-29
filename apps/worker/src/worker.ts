@@ -16,6 +16,7 @@ import {
 import type { AdapterSet, JobHandler, QueueName, Runtime } from '@spur/ports';
 import { createHousekeeping, type Housekeeping, type HousekeepingOptions } from './housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from './stdout.ts';
+import { createWebhookStub } from './webhook.ts';
 
 /** One handler per job queue. */
 export type Worker = Record<QueueName, JobHandler>;
@@ -54,17 +55,18 @@ export function createWorker(adapters: EngineAdapters, options: WorkerOptions): 
     ...limits,
     ...(largeAttemptLimit === undefined ? {} : { largeAttemptLimit }),
   };
-  // The stage list has nothing on `ingest`, so the engine warns that the queue has no handler;
-  // the tick handler below serves it, so that one line would only mislead.
+  // The stage list has nothing on `ingest` or `webhook`, so the engine warns that the queue has no
+  // handler; the tick handler and the webhook handler below serve them, so that line would mislead.
+  const own = new Set<unknown>(['ingest', 'webhook']);
   const quiet: LogSink = {
     ...log,
     warn: (message, data) => {
-      if (message === 'engine.queue_without_handler' && data?.queue === 'ingest') return;
+      if (message === 'engine.queue_without_handler' && own.has(data?.queue)) return;
       log.warn(message, data);
     },
   };
   const handlers = createEngineHandlers({ ...deps, log: quiet }, stages);
-  return { ...handlers, ingest: createIngestHandler(deps) };
+  return { ...handlers, ingest: createIngestHandler(deps), webhook: createWebhookStub(log) };
 }
 
 /**

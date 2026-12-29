@@ -20,7 +20,7 @@ import {
 
 /** The queues with a Lambda entry; `large` runs as a Fargate task (CR-044). */
 const LAMBDA_QUEUES = ['ingest', 'process', 'flush', 'deliver'] as const;
-const QUEUES: QueueName[] = [...LAMBDA_QUEUES, 'large'];
+const QUEUES: QueueName[] = [...LAMBDA_QUEUES, 'large', 'webhook'];
 const allFailed = { batchItemFailures: messageIds.map((itemIdentifier) => ({ itemIdentifier })) };
 
 describe('SPUR_RUNTIME', () => {
@@ -60,8 +60,9 @@ describe('SPUR_RUNTIME', () => {
 });
 
 describe('a queue without a stage', () => {
-  // `ingest` is served by the tick handler whatever the stage list (WP-309c, ingest.test.ts).
-  it.each(QUEUES.filter((q) => q !== 'ingest'))(
+  // `ingest` is served by the tick handler whatever the stage list (WP-309c, ingest.test.ts), and
+  // `webhook` by its own handler (webhook.test.ts).
+  it.each(QUEUES.filter((q) => q !== 'ingest' && q !== 'webhook'))(
     'AC5 %s fails its messages with INTERNAL and logs the queue',
     async (queue) => {
       const { log, lines } = recordingLog();

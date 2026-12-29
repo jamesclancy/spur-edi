@@ -1,6 +1,7 @@
+import { asDocumentJob, type DocumentJob } from '@spur/domain';
 // Shared by the housekeeping tests: the real sweep's dependencies over a framework world, with a
 // record of every job it sends.
-import type { Job, JobQueue, QueueName } from '@spur/ports';
+import type { JobQueue, QueueName } from '@spur/ports';
 import {
   createMetrics,
   type FlushSweepDeps,
@@ -12,7 +13,7 @@ import type { World } from '../framework/support.ts';
 
 export interface Sent {
   queue: QueueName;
-  job: Job;
+  job: DocumentJob;
   delaySeconds?: number;
 }
 
@@ -21,7 +22,11 @@ export function recordingQueue(world: World, sent: Sent[]): JobQueue {
   return {
     async send(queue, jobs, opts) {
       for (const job of jobs) {
-        sent.push({ queue, job, ...(opts?.delaySeconds === undefined ? {} : opts) });
+        sent.push({
+          queue,
+          job: asDocumentJob(job),
+          ...(opts?.delaySeconds === undefined ? {} : opts),
+        });
       }
       await world.adapters.queue.send(queue, jobs, opts);
     },

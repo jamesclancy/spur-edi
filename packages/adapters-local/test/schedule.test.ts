@@ -1,3 +1,4 @@
+import type { DocumentJob } from '@spur/domain';
 import type { Job, JobQueue, QueueName } from '@spur/ports';
 import { makeJob } from '@spur/ports/contract';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -103,7 +104,7 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
         .poll(() => queue.sent.length, { timeout: 2000, interval: 10 })
         .toBeGreaterThanOrEqual(2);
       await new Promise((r) => setTimeout(r, 40));
-      const fired = queue.sent.map((s) => s.jobs[0]);
+      const fired = queue.sent.map((s) => s.jobs[0] as DocumentJob | undefined);
       expect(fired.filter((j) => j?.artifactId === makeJob(1).artifactId)).toHaveLength(1);
       expect(fired.filter((j) => j?.artifactId === makeJob(2).artifactId)).toHaveLength(1);
     });
@@ -136,7 +137,7 @@ describe('REQ-ARC-002 node-cron ScheduleStore', () => {
         .poll(() => queue.sent.length, { timeout: 2000, interval: 10 })
         .toBeGreaterThanOrEqual(2);
       await new Promise((r) => setTimeout(r, 60));
-      const fired = queue.sent.map((s) => s.jobs[0]?.artifactId);
+      const fired = queue.sent.map((s) => (s.jobs[0] as DocumentJob | undefined)?.artifactId);
       expect(fired.filter((id) => id === makeJob(1).artifactId)).toHaveLength(1);
       expect(fired.filter((id) => id === makeJob(2).artifactId)).toHaveLength(1);
       expect(store.nextRun('quarter-hour')?.toISOString()).toBe('2036-03-06T08:15:00.000Z');

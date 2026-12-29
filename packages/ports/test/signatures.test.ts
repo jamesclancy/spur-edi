@@ -78,8 +78,10 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
     expectTypeOf<JobConsumer['start']>().toEqualTypeOf<
       (handlers: Record<QueueName, JobHandler>) => Promise<() => Promise<void>>
     >();
-    // CR-044 adds `large`.
-    expectTypeOf<QueueName>().toEqualTypeOf<'ingest' | 'process' | 'flush' | 'deliver' | 'large'>();
+    // CR-044 adds `large`, CR-092 `webhook`.
+    expectTypeOf<QueueName>().toEqualTypeOf<
+      'ingest' | 'process' | 'flush' | 'deliver' | 'large' | 'webhook'
+    >();
     expectTypeOf<Job>().toEqualTypeOf<JobMessage>();
     expectTypeOf<ReturnType<JobHandler>>().toEqualTypeOf<Promise<string[]>>();
   });

@@ -89,15 +89,23 @@ describe('the large queue (CR-044)', () => {
     expect(sent).toEqual([]);
   });
 
-  it('CR-044 Q-800 the consumer polls large only when its URL is set', async () => {
+  it('CR-044 CR-092 Q-800 the consumer polls large and webhook only when their URLs are set', async () => {
     const polled = new Set<unknown>();
     const { client } = fakeClient((command) => {
       if (command instanceof ReceiveMessageCommand) polled.add(command.input.QueueUrl);
       return undefined;
     });
     const idle: JobHandler = async () => [];
-    const handlers = { ingest: idle, process: idle, flush: idle, deliver: idle, large: idle };
-    for (const urls of [queueUrls, { ...queueUrls, large: 'http://q/large' }]) {
+    const handlers = {
+      ingest: idle,
+      process: idle,
+      flush: idle,
+      deliver: idle,
+      large: idle,
+      webhook: idle,
+    };
+    const both = { ...queueUrls, large: 'http://q/large', webhook: 'http://q/webhook' };
+    for (const urls of [queueUrls, { ...queueUrls, large: 'http://q/large' }, both]) {
       polled.clear();
       const stop = await new SqsJobConsumer({ client, queueUrls: urls }).start(handlers);
       await eventually(() => expect(polled.size).toBe(Object.keys(urls).length));
@@ -130,6 +138,7 @@ async function consume(
     flush: idle,
     deliver: idle,
     large: idle,
+    webhook: idle,
   };
   const consumer = new SqsJobConsumer({ client, queueUrls, errorBackoffMs: 1, logger });
   const stop = await consumer.start(handlers);

@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import type { DocumentJob } from '@spur/domain';
 import { SpurError } from '@spur/domain';
 import { describeConfigSnapshots, eventually, makeJob, readAll } from '@spur/ports/contract';
 import type { TrackingChangeRecord } from '@spur/search';
@@ -100,8 +101,9 @@ describe('createLocalStackAdapters (WP-313)', () => {
       flush: idle,
       deliver: idle,
       large: idle,
+      webhook: idle,
       ingest: async (batch) => {
-        received.push(...batch.map((j) => j.job.artifactId));
+        received.push(...batch.map((j) => (j.job as DocumentJob).artifactId));
         return [];
       },
     });

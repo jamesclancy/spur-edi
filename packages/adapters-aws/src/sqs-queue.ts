@@ -22,17 +22,26 @@ import {
 import { z } from 'zod';
 import { awsErrorInfo, awsFailure } from './aws-errors.ts';
 
-export const QUEUE_NAMES: readonly QueueName[] = ['ingest', 'process', 'flush', 'deliver', 'large'];
+export const QUEUE_NAMES: readonly QueueName[] = [
+  'ingest',
+  'process',
+  'flush',
+  'deliver',
+  'large',
+  'webhook',
+];
 
 const MAX_BATCH: MaxJobBatch = 10;
 const delaySchema = z.int().min(0).max(900);
 
 /**
  * The URL of each job queue. `large` (CR-044) may be absent until its infrastructure is deployed
- * (WP-709b): a send to it then fails with CONFIG_INVALID and the consumer leaves it alone.
- * Q-800
+ * (WP-709b), and `webhook` (CR-092) until WP-813 deploys it: a send to an absent queue fails with
+ * CONFIG_INVALID and the consumer leaves it alone. Q-800
  */
-export type QueueUrls = Readonly<Record<Exclude<QueueName, 'large'>, string> & { large?: string }>;
+export type QueueUrls = Readonly<
+  Record<Exclude<QueueName, 'large' | 'webhook'>, string> & { large?: string; webhook?: string }
+>;
 
 /** The queues that have a URL. */
 export const configuredQueues = (urls: QueueUrls): QueueName[] =>

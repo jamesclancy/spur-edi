@@ -12,13 +12,12 @@ import {
   registerLocaldirChannel,
   registerS3Channel,
 } from '@spur/channels';
-import { createChannelSettingsRegistry } from '@spur/domain';
+import { createChannelSettingsRegistry, type DocumentJob } from '@spur/domain';
 import type {
   CompiledChannel,
   CompiledConfig,
   CompiledInboundLeg,
   CompiledRoute,
-  Job,
   ReceivedJob,
 } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
@@ -89,7 +88,7 @@ async function dropIn(world: ScheduledWorld, folder: string, name: string, body:
   await utimes(path, old, old);
 }
 
-const ingestJobs = (world: ScheduledWorld): Job[] =>
+const ingestJobs = (world: ScheduledWorld): DocumentJob[] =>
   world.jobs.filter(({ queue }) => queue === 'ingest').map(({ job }) => job);
 
 /** How often the run was completed. */
@@ -312,7 +311,7 @@ describe('WP-309d empty manual runs', () => {
 });
 
 describe('WP-309d redelivered manual jobs', () => {
-  async function queued(world: ScheduledWorld): Promise<{ runId: string; job: Job }> {
+  async function queued(world: ScheduledWorld): Promise<{ runId: string; job: DocumentJob }> {
     const run = await world.runs.runRoute(TENANT, ROUTE, ACTOR);
     const [job] = ingestJobs(world);
     if (job === undefined) throw new Error('no ingest job');
@@ -320,7 +319,7 @@ describe('WP-309d redelivered manual jobs', () => {
     return { runId: run.id, job };
   }
 
-  const delivery = (job: Job, receiveCount: number): ReceivedJob => ({
+  const delivery = (job: DocumentJob, receiveCount: number): ReceivedJob => ({
     messageId: 'm-1',
     receiveCount,
     job,
@@ -379,7 +378,7 @@ describe('WP-309d redelivered manual jobs', () => {
       trigger: 'event',
       startedAt: world.adapters.clock.now().toISOString(),
     });
-    const job: Job = {
+    const job: DocumentJob = {
       tenantId: TENANT,
       artifactId: CHANNEL,
       stage: 'received',

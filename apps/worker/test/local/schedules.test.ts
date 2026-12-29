@@ -1,6 +1,7 @@
 // WP-309c: the local worker registers the snapshots' poll schedules with node-cron at start.
 import { type CronScheduleStore, TestClock } from '@spur/adapters-local';
 import { DEMO_IDS } from '@spur/db';
+import { asDocumentJob } from '@spur/domain';
 import { scheduleIdOf } from '@spur/engine';
 import type { AdapterSet, CompiledConfig, Run } from '@spur/ports';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -153,7 +154,7 @@ describe('startLocalWorker stop on a shared runtime (WP-310d)', () => {
     const ticks: string[] = [];
     const send = adapters.queue.send.bind(adapters.queue);
     vi.spyOn(adapters.queue, 'send').mockImplementation(async (queue, jobs) => {
-      for (const job of jobs) {
+      for (const job of jobs.map(asDocumentJob)) {
         if (queue === 'ingest' && job.artifactId === CHANNEL) ticks.push(job.tenantId);
       }
       return send(queue, jobs);

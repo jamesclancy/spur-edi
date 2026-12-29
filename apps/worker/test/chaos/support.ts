@@ -15,7 +15,7 @@ import {
   SqsJobConsumer,
 } from '@spur/adapters-aws';
 import { DEMO_SAMPLE_ORDERS } from '@spur/db';
-import type { MergePolicy } from '@spur/domain';
+import type { DocumentJob, MergePolicy } from '@spur/domain';
 import { ATTEMPT_LIMIT } from '@spur/engine';
 import type { Artifact, JobHandler, QueueName, RunCounts, TrackingStore } from '@spur/ports';
 import { inject, onTestFinished } from 'vitest';
@@ -174,6 +174,7 @@ export async function chaosStack(options: StackOptions = {}): Promise<ChaosStack
     SPUR_SQS_FLUSH_URL: queue('flush'),
     SPUR_SQS_DELIVER_URL: queue('deliver'),
     SPUR_SQS_LARGE_URL: queue('large'),
+    SPUR_SQS_WEBHOOK_URL: queue('webhook'),
     SPUR_SQS_WAIT_SECONDS: '1',
     SPUR_QUEUE_VISIBILITY_SECONDS: String(options.visibilitySeconds ?? 5),
     SPUR_DYNAMODB_ENDPOINT: inject('dynamoEndpoint'),
@@ -526,7 +527,7 @@ export async function deadLettered(stack: Pick<ChaosStack, 'env'>): Promise<Dead
       queue,
       (async (batch) => {
         for (const { messageId, receiveCount, job } of batch) {
-          const { stage, artifactId } = job;
+          const { stage, artifactId } = job as DocumentJob;
           found.set(messageId, { queue, messageId, stage, artifactId, receiveCount });
         }
         return batch.map((j) => j.messageId);

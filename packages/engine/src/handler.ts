@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { createSnapshotLoader, type SnapshotLoader } from '@spur/config-compiler';
 import {
   childId,
+  type DocumentJob,
+  documentJobSchema,
   isSpurError,
-  type JobMessage,
-  jobMessageSchema,
   SpurError,
   type Stage,
 } from '@spur/domain';
@@ -102,7 +102,7 @@ async function handleMessage(
 ): Promise<Verdict> {
   const { messageId, receiveCount } = received;
   const log = withCorrelation(deps.log, correlationOf(received.job));
-  const parsed = jobMessageSchema.safeParse(received.job);
+  const parsed = documentJobSchema.safeParse(received.job);
   if (!parsed.success) {
     // Issue codes and schema paths only: values and unknown key names come from the message.
     const issues = parsed.error.issues.map((i) => ({ code: i.code, path: i.path.join('.') }));
@@ -157,7 +157,7 @@ async function handleMessage(
  * the artifact changes. Undefined when the job stays here.
  */
 async function passToLarge(
-  job: JobMessage,
+  job: DocumentJob,
   deps: EngineDeps,
   log: LogSink,
   fields: { queue: QueueName; messageId: string },
@@ -182,7 +182,7 @@ async function passToLarge(
  */
 async function checkRunOf(
   deps: EngineDeps,
-  { tenantId, artifactId }: JobMessage,
+  { tenantId, artifactId }: DocumentJob,
   log: LogSink,
   leasedRunId?: string,
 ): Promise<Verdict> {
@@ -244,7 +244,7 @@ async function failSpent(run: StageRun): Promise<Verdict> {
 
 interface StageRun {
   definition: StageDefinition;
-  job: JobMessage;
+  job: DocumentJob;
   artifact: Artifact;
   receiveCount: number;
   /** Set for a job on the `large` queue. */

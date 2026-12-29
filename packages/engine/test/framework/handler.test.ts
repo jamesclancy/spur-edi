@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { SpurError } from '@spur/domain';
+import { asDocumentJob, SpurError } from '@spur/domain';
 import type { JobQueue, TrackingStore } from '@spur/ports';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -295,7 +295,9 @@ describe('tracing, logs and metrics', () => {
     const id = await newFile(world);
     const send = vi.spyOn(world.adapters.queue as JobQueue, 'send');
     await defineStageHandler(fanOut(2), world.deps)([received(jobFor(id))]);
-    const parents = send.mock.calls.flatMap(([, jobs]) => jobs.map((j) => j.traceparent));
+    const parents = send.mock.calls.flatMap(([, jobs]) =>
+      jobs.map((j) => asDocumentJob(j).traceparent),
+    );
     expect(parents).toHaveLength(2);
     for (const traceparent of parents) {
       expect(traceparent).toMatch(new RegExp(`^00-${TRACE_ID}-[0-9a-f]{16}-01$`));

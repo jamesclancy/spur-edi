@@ -1,6 +1,6 @@
 // WP-311 AC1, AC2, AC4 and AC4a: the stuck-lease sweep over GSI3 (REQ-ENG-005, Q-257, Q-259).
 // WP-311b AC1 to AC7: claim, send, move, so that a dying sweep leaves no item without a job (Q-286).
-import { childId, type JobChunk } from '@spur/domain';
+import { asDocumentJob, childId, type JobChunk } from '@spur/domain';
 import type { Artifact, NewArtifact, RunCounterShard, TrackingStore } from '@spur/ports';
 import { LEASE_SHARDS, leaseShard } from '@spur/tracking';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -337,7 +337,7 @@ describe('sweep failures', () => {
             failed.push(args[0]);
             throw new Error('queue down');
           }
-          for (const job of args[1]) sent.push({ queue: args[0], job });
+          for (const job of args[1]) sent.push({ queue: args[0], job: asDocumentJob(job) });
           await deps.queue.send(...args);
         },
       },

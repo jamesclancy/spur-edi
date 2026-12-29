@@ -1,9 +1,8 @@
 // WP-306e: the merge batch cap in documents and bytes (CR-040 section 1, option B). A document that
 // would take a batch over `maxDocuments` or `maxBytes` closes it, the closed batch is flushed at
 // once, and the document joins the next generation of the same slot.
-import type { MergePolicy } from '@spur/domain';
-import { childId } from '@spur/domain';
-import type { Job, MergeBatch, ScriptOutputDocument } from '@spur/ports';
+import { asDocumentJob, childId, type DocumentJob, type MergePolicy } from '@spur/domain';
+import type { MergeBatch, ScriptOutputDocument } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import { commitMerges } from '../../src/envelope/merge.ts';
 import {
@@ -46,7 +45,8 @@ const inTurn = (...lists: ScriptOutputDocument[][]) => {
 /** Deps whose queue records each flush job with its delay, and the run's state when it was sent. */
 function recordingFlushes(world: World, runId?: string) {
   const { queue, tracking } = world.adapters;
-  const sent: { job: Job; delaySeconds: number; runStatus?: string; pending?: number }[] = [];
+  const sent: { job: DocumentJob; delaySeconds: number; runStatus?: string; pending?: number }[] =
+    [];
   const send = queue.send.bind(queue);
   queue.send = async (name, jobs, opts) => {
     if (name === 'flush') {
@@ -57,7 +57,7 @@ function recordingFlushes(world: World, runId?: string) {
             ? undefined
             : await tracking.getRunCounts(TENANT, runId, { snapshot: true });
         sent.push({
-          job,
+          job: asDocumentJob(job),
           delaySeconds: opts?.delaySeconds ?? 0,
           ...(run === null ? {} : { runStatus: run.status }),
           ...(counts === undefined ? {} : { pending: counts.pending }),

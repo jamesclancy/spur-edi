@@ -1,7 +1,7 @@
 // WP-306c: the lost-flush sweep. A merge batch whose flush job was lost is flushed anyway, never
 // early, and exactly once (CR-035 Decision 3, CR-036, section 8 stage 4, REQ-ENG-003).
-import { newId } from '@spur/domain';
-import type { Artifact, Job, RunCounterShard } from '@spur/ports';
+import { type DocumentJob, newId } from '@spur/domain';
+import type { Artifact, RunCounterShard } from '@spur/ports';
 import { describe, expect, it } from 'vitest';
 import {
   CLAIM_SECONDS,
@@ -108,14 +108,22 @@ async function lostWindow(windowSeconds = 60) {
   const file = await batchFileFor(world, ids[0] ?? '');
   const { batch } = await batchOf(world, file);
   const flushAt = Date.parse(batch?.flushAt ?? '');
-  return { world, file, flushAt, lost: losing.lost[0] as Job, handlers, delivered, flushes };
+  return {
+    world,
+    file,
+    flushAt,
+    lost: losing.lost[0] as DocumentJob,
+    handlers,
+    delivered,
+    flushes,
+  };
 }
 
 /** The one merged file, its three orders once each, and the batch flushed. */
 async function flushedOnce(
   world: World,
   file: Artifact,
-  delivered: readonly Job[],
+  delivered: readonly DocumentJob[],
   expected = ['PO-001', 'PO-002', 'PO-003'],
 ): Promise<string> {
   const files = await deliveredFiles(world, delivered);
@@ -353,7 +361,7 @@ describe('a flush that started (REQ-ENG-005, REQ-ENV-003)', () => {
     const { runId, ids } = await receiveRun(world, three);
     expect(await processAll(world, ids, losing.deps)).toEqual([]);
     expect(await tracking.getRun(TENANT, runId)).toMatchObject({ status: 'ok' });
-    const [job] = losing.lost as [Job];
+    const [job] = losing.lost as [DocumentJob];
 
     // The flush dies after its second number; the stuck-lease sweep queues the file again, and
     // that job is lost too.

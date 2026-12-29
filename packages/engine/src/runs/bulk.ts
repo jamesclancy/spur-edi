@@ -1,5 +1,12 @@
-import { type ErrorCode, isSpurError, newId, type RunTrigger, SpurError } from '@spur/domain';
-import type { Artifact, Job, QueueName, Run } from '@spur/ports';
+import {
+  type DocumentJob,
+  type ErrorCode,
+  isSpurError,
+  newId,
+  type RunTrigger,
+  SpurError,
+} from '@spur/domain';
+import type { Artifact, QueueName, Run } from '@spur/ports';
 import { MAX_JOB_BATCH, sendJobs } from '../jobs.ts';
 import { errorFields } from '../logging.ts';
 import { checkRun } from './complete.ts';
@@ -23,7 +30,7 @@ export interface BulkRun {
 /** A root artifact of the run, `queued` and counted, whose job is not sent yet. */
 export interface StartedRoot {
   queue: QueueName;
-  job: Job;
+  job: DocumentJob;
   /** The writes that must be done before the job goes out. */
   prepare(): Promise<void>;
   /** Takes the root out of the run when `prepare` or the send failed. */

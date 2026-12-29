@@ -64,6 +64,8 @@ export function createEngineHandlers(
     flush: handler('flush'),
     deliver: handler('deliver'),
     large: handler('large'),
+    // CR-092: no engine stage serves `webhook`; apps/worker gives it its own handler.
+    webhook: handler('webhook'),
   };
 }
 

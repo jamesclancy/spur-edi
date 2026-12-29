@@ -1,5 +1,5 @@
-import { assertTransition, isSpurError, type JobMessage, SpurError } from '@spur/domain';
-import type { Artifact, Job, NewArtifactEvent, QueueName, StageResult } from '@spur/ports';
+import { assertTransition, type DocumentJob, isSpurError, SpurError } from '@spur/domain';
+import type { Artifact, NewArtifactEvent, QueueName, StageResult } from '@spur/ports';
 import { commitAckResult } from './acks/match.ts';
 import { commitMerges } from './envelope/merge.ts';
 import { sendJobs } from './jobs.ts';
@@ -19,7 +19,7 @@ export interface CommitInput {
   adapters: EngineAdapters;
   /** The artifact as `takeLease` returned it; its version guards the flip. */
   artifact: Artifact;
-  job: JobMessage;
+  job: DocumentJob;
   trace: TraceContext;
   log: LogSink;
   /** The queue the job came from. */
@@ -252,7 +252,7 @@ async function sendNextJobs(
   { adapters, artifact, trace }: CommitInput,
   outcome: StageOutcome,
 ): Promise<void> {
-  const groups = new Map<string, { queue: QueueName; delaySeconds: number; jobs: Job[] }>();
+  const groups = new Map<string, { queue: QueueName; delaySeconds: number; jobs: DocumentJob[] }>();
   for (const next of outcome.jobs ?? []) {
     const { queue, delaySeconds = 0 } = next;
     const key = `${queue}|${delaySeconds}`;

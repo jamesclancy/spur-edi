@@ -490,6 +490,7 @@ it('REQ-ENG-002 an empty file is stored, and its process job settles it', async 
     flush: async () => [],
     deliver: async () => [],
     large: async () => [],
+    webhook: async () => [],
   });
   expect((await artifact(world, file.id)).error?.code).toBe('CONFIG_INVALID');
 });

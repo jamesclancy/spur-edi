@@ -1,7 +1,6 @@
-import { isSpurError, type Stage } from '@spur/domain';
+import { type DocumentJob, isSpurError, type Stage } from '@spur/domain';
 import type {
   Artifact,
-  Job,
   JobQueue,
   KeyPage,
   KeyPageRequest,
@@ -166,7 +165,7 @@ export async function resendItems(
 interface Claimed {
   /** The item as the claim left it: `processing`, leased for `CLAIM_SECONDS`. */
   artifact: Artifact;
-  job: Job;
+  job: DocumentJob;
 }
 
 /**
@@ -182,7 +181,7 @@ async function claim(deps: ResendDeps, item: Artifact): Promise<Claimed | null> 
   const claimed = await deps.tracking.takeLease(tenantId, id, { stage }, CLAIM_SECONDS);
   if (claimed === null || claimed.version !== version + 1) return null;
   const traceparent = newTraceparent();
-  const job: Job = chunkJobFor(claimed, traceparent) ?? {
+  const job: DocumentJob = chunkJobFor(claimed, traceparent) ?? {
     tenantId,
     artifactId: id,
     stage: claimed.stage,

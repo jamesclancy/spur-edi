@@ -251,6 +251,7 @@ describe('the large path after a restart (#346 review)', () => {
       flush: none,
       deliver: none,
       large: none,
+      webhook: none,
     });
     world.jobs.length = 0;
     await world.adapters.queue.send('process', [first.job]);
