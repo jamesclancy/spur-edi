@@ -1192,6 +1192,152 @@ export function describeTrackingStore(
       );
     });
 
+    // ----- Atomic state increments (CR-095)
+
+    it('CR-095 case 1 the first increment creates the entry with version 1 and the TTL', async () => {
+      expect(await store.incrementState(tenant, 'rl', 'k', { by: 3, ttlSeconds: 120 })).toEqual({
+        incremented: true,
+        value: 3,
+      });
+      expect(await store.getState(tenant, 'rl', 'k')).toEqual({
+        namespace: 'rl',
+        key: 'k',
+        value: 3,
+        version: 1,
+        expiresAt: iso(120),
+      });
+    });
+
+    it('CR-095 case 2 increments add up and the TTL slides to the last one', async () => {
+      await store.incrementState(tenant, 'rl', 'k', { by: 1, ttlSeconds: 60 });
+      await h.advanceSeconds(10);
+      await store.incrementState(tenant, 'rl', 'k', { by: 2, ttlSeconds: 60 });
+      await h.advanceSeconds(10);
+      expect(await store.incrementState(tenant, 'rl', 'k', { by: 5, ttlSeconds: 60 })).toEqual({
+        incremented: true,
+        value: 8,
+      });
+      expect(await store.getState(tenant, 'rl', 'k')).toMatchObject({
+        value: 8,
+        version: 3,
+        expiresAt: iso(60),
+      });
+      // Past the expiry the entry is gone, and the next increment starts afresh.
+      await h.advanceSeconds(61);
+      expect(await store.getState(tenant, 'rl', 'k')).toBeNull();
+      expect(await store.incrementState(tenant, 'rl', 'k', { by: 1, ttlSeconds: 60 })).toEqual({
+        incremented: true,
+        value: 1,
+      });
+    });
+
+    it('CR-095 case 3 an increment that would pass max is refused and writes nothing', async () => {
+      await store.incrementState(tenant, 'rl', 'k', { by: 4, max: 5, ttlSeconds: 60 });
+      const before = await store.getState(tenant, 'rl', 'k');
+      await h.advanceSeconds(5);
+      expect(
+        await store.incrementState(tenant, 'rl', 'k', { by: 2, max: 5, ttlSeconds: 60 }),
+      ).toEqual({ incremented: false });
+      expect(await store.getState(tenant, 'rl', 'k')).toEqual(before);
+      expect(
+        await store.incrementState(tenant, 'rl', 'new', { by: 2, max: 1, ttlSeconds: 60 }),
+      ).toEqual({ incremented: false });
+      expect(await store.getState(tenant, 'rl', 'new')).toBeNull();
+    });
+
+    it('CR-095 case 4 an increment that lands exactly on max is accepted', async () => {
+      await store.incrementState(tenant, 'rl', 'k', { by: 3, max: 5, ttlSeconds: 60 });
+      expect(
+        await store.incrementState(tenant, 'rl', 'k', { by: 2, max: 5, ttlSeconds: 60 }),
+      ).toEqual({ incremented: true, value: 5 });
+    });
+
+    it.each([
+      [50, 20],
+      [50, 100],
+    ])(
+      'CR-095 case 5 %i parallel increments with max %i give exactly min(N, M) successes',
+      async (n, m) => {
+        const answers = await Promise.all(
+          Array.from({ length: n }, () =>
+            store.incrementState(tenant, 'rl', 'burst', { by: 1, max: m, ttlSeconds: 60 }),
+          ),
+        );
+        const accepted = answers.filter((a) => a.incremented);
+        expect(accepted).toHaveLength(Math.min(n, m));
+        expect(await store.getState(tenant, 'rl', 'burst')).toMatchObject({
+          value: Math.min(n, m),
+        });
+      },
+    );
+
+    it('CR-095 case 5b a parallel burst on an expired but present entry starts it afresh exactly', async () => {
+      await store.incrementState(tenant, 'rl', 'stale', { by: 7, ttlSeconds: 60 });
+      // Past the TTL; DynamoDB may not have removed the item yet.
+      await h.advanceSeconds(61);
+      const answers = await Promise.all(
+        Array.from({ length: 30 }, () =>
+          store.incrementState(tenant, 'rl', 'stale', { by: 1, max: 20, ttlSeconds: 60 }),
+        ),
+      );
+      const values = answers.flatMap((a) => (a.incremented ? [a.value] : [])).sort((a, b) => a - b);
+      expect(values).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+      expect(await store.getState(tenant, 'rl', 'stale')).toMatchObject({ value: 20 });
+    });
+
+    it('CR-095 case 6 the accepted values of a parallel burst are exactly 1 to min(N, M)', async () => {
+      const answers = await Promise.all(
+        Array.from({ length: 30 }, () =>
+          store.incrementState(tenant, 'rl', 'seq', { by: 1, max: 25, ttlSeconds: 60 }),
+        ),
+      );
+      const values = answers.flatMap((a) => (a.incremented ? [a.value] : [])).sort((a, b) => a - b);
+      expect(values).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+    });
+
+    it('CR-095 case 7 a JSON entry is CONFLICT for incrementState; putState replaces a counter', async () => {
+      await store.putState(tenant, { namespace: 'rl', key: 'json', value: { a: 1 } }, null);
+      await expectSpurError(
+        store.incrementState(tenant, 'rl', 'json', { by: 1, ttlSeconds: 60 }),
+        'CONFLICT',
+      );
+      expect(await store.getState(tenant, 'rl', 'json')).toMatchObject({
+        value: { a: 1 },
+        version: 1,
+      });
+      await store.incrementState(tenant, 'rl', 'c', { by: 1, ttlSeconds: 60 });
+      await store.incrementState(tenant, 'rl', 'c', { by: 1, ttlSeconds: 60 });
+      const replaced = await store.putState(tenant, { namespace: 'rl', key: 'c', value: 'x' }, 2);
+      expect(replaced).toMatchObject({ value: 'x', version: 3 });
+      expect(await store.getState(tenant, 'rl', 'c')).toMatchObject({ value: 'x', version: 3 });
+    });
+
+    it('CR-095 case 8 increments never reach another tenant', async () => {
+      const other = randomUUID();
+      await store.incrementState(tenant, 'rl', 'k', { by: 2, ttlSeconds: 60 });
+      expect(await store.getState(other, 'rl', 'k')).toBeNull();
+      expect(await store.incrementState(other, 'rl', 'k', { by: 1, ttlSeconds: 60 })).toEqual({
+        incremented: true,
+        value: 1,
+      });
+      expect(await store.getState(tenant, 'rl', 'k')).toMatchObject({ value: 2 });
+    });
+
+    it.each([
+      ['by 0', 'rl', { by: 0, ttlSeconds: 60 }],
+      ['by negative', 'rl', { by: -1, ttlSeconds: 60 }],
+      ['by fractional', 'rl', { by: 1.5, ttlSeconds: 60 }],
+      ['max negative', 'rl', { by: 1, max: -1, ttlSeconds: 60 }],
+      ['ttlSeconds 0', 'rl', { by: 1, ttlSeconds: 0 }],
+      ['an empty namespace', '', { by: 1, ttlSeconds: 60 }],
+      ['a namespace with #', 'r#l', { by: 1, ttlSeconds: 60 }],
+    ])('CR-095 case 9 %s is CONFIG_INVALID', async (_, namespace, options) => {
+      await expectSpurError(
+        store.incrementState(tenant, namespace, 'k', options),
+        'CONFIG_INVALID',
+      );
+    });
+
     // ----- Duplicates (REQ-CH-003, REQ-ENV-004)
 
     it('REQ-CH-003 recording the same inbound-seen key twice returns the first artifact id', async () => {

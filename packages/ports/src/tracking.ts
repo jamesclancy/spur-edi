@@ -280,6 +280,12 @@ export interface StateEntry {
   expiresAt?: string;
 }
 
+/** The answer of `incrementState` (CR-095). */
+export type StateIncrement =
+  | { incremented: true; value: number }
+  /** `value + by` would have passed `max`; nothing was written. */
+  | { incremented: false };
+
 /** One buffered `ctx.counters.next` call (REQ-SCR-006, REQ-SCR-007). */
 export interface CounterCall {
   key: string;
@@ -505,6 +511,20 @@ export interface TrackingStore {
     key: string,
     expectVersion?: number,
   ): Promise<void>;
+  /**
+   * Adds `by` to the numeric state entry `<namespace>` / `<key>` of the tenant atomically, in one
+   * round trip, with no read first. A missing entry counts as 0. With `max`, nothing is written
+   * when the new value would be greater than `max`, and the answer is `{ incremented: false }`.
+   * Every increment sets the entry's expiry to now + `ttlSeconds` (Clock port). The entry's
+   * `version` goes up by 1 on each increment. `getState` returns such an entry with `value` the
+   * number. CONFLICT when the entry holds a JSON value written by `putState` (CR-095).
+   */
+  incrementState(
+    tenantId: string,
+    namespace: string,
+    key: string,
+    options: { by: number; max?: number; ttlSeconds: number },
+  ): Promise<StateIncrement>;
 
   // Side-effect commit (REQ-ENG-005, REQ-SCR-006)
   /** Applies counter allocations and state writes in one transaction; all or nothing. */

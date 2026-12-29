@@ -1,5 +1,5 @@
 # WP-801: Rate limits per API key and per user
-Phase: P8 · Packages: apps/api (wiring, REST answers), packages/graphql (limiter plugin, `RATE_LIMITED` extension), packages/domain (limit settings schema) · Depends on: WP-501, WP-513, WP-517, WP-604b, WP-010
+Phase: P8 · Packages: apps/api (wiring, REST answers), packages/graphql (limiter plugin, `RATE_LIMITED` extension), packages/domain (limit settings schema), packages/ports (`incrementState`, CR-095), packages/tracking (its implementation, CR-095) · Depends on: WP-501, WP-513, WP-517, WP-604b, WP-010
 Requirements: REQ-API-014, REQ-API-004, REQ-SEC-006, REQ-MCP-009; Q-960; P8 backlog entries 5 and 8 ("Rate limits")
 
 ## Goal

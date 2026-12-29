@@ -1,7 +1,13 @@
 import { SpurError } from '@spur/domain';
 import { GraphQLError, parse, validate } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { apiCodeOf, GENERIC_MESSAGE, maskError, unauthenticated } from '../src/errors.ts';
+import {
+  apiCodeOf,
+  GENERIC_MESSAGE,
+  maskError,
+  rateLimited,
+  unauthenticated,
+} from '../src/errors.ts';
 import { schema } from '../src/schema/index.ts';
 import { run } from './helpers.ts';
 
@@ -59,5 +65,21 @@ describe('REQ-API-004 error mapping (Q-075)', () => {
     expect(result.data.upsertPartner.errors).toEqual([
       { field: ['input', 'code'], code: 'CONFIG_INVALID', message: 'Must not be empty' },
     ]);
+  });
+});
+
+describe('WP-801 REQ-API-014 RATE_LIMITED', () => {
+  it('REQ-API-014 carries an integer retryAfterSeconds and survives masking', () => {
+    const masked = maskError(rateLimited(42));
+    expect(masked.extensions.code).toBe('RATE_LIMITED');
+    expect(masked.extensions.retryAfterSeconds).toBe(42);
+  });
+
+  it.each([
+    [0, 1],
+    [61, 60],
+    [12.2, 13],
+  ])('REQ-API-014 keeps retryAfterSeconds %s within 1 to 60 as %s', (given, sent) => {
+    expect(rateLimited(given).extensions.retryAfterSeconds).toBe(sent);
   });
 });

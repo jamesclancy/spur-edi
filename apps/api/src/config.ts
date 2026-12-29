@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { destinationPolicySchema } from '@spur/channels';
-import { SpurError } from '@spur/domain';
+import { rateLimitEnvShape, SpurError } from '@spur/domain';
 import { z } from 'zod';
 
 /** A comma-separated list, trimmed, empty entries dropped. */
@@ -63,6 +63,8 @@ export const apiEnvSchema = z
       .min(1)
       .default('docker/as2-stub')
       .transform((dir) => resolve(dir)),
+    /** Requests per minute per API key, and per user and tenant (REQ-API-014, Q-960). */
+    ...rateLimitEnvShape,
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */
     SPUR_API_MAX_COST: z.coerce.number().int().positive().default(10_000),
     /**

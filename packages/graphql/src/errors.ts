@@ -34,6 +34,25 @@ export const unauthenticated = (message = 'Sign in again or use a valid API key'
 export const forbidden = (message = 'Your role does not allow this action') =>
   apiError('FORBIDDEN', message);
 
+/** The message of a request over its rate limit (REQ-API-014). */
+export const RATE_LIMITED_MESSAGE = 'Too many requests; try again later';
+
+/**
+ * REQ-API-014 (WP-801): a request over its principal's limit. `extensions.retryAfterSeconds` is
+ * a whole number of seconds from 1 to 60, the time to the next one-minute window. Yoga answers
+ * HTTP 429 with the same value in `Retry-After`; `http` itself is never sent.
+ */
+export function rateLimited(retryAfterSeconds: number): GraphQLError {
+  const seconds = Math.min(60, Math.max(1, Math.ceil(retryAfterSeconds)));
+  return new GraphQLError(RATE_LIMITED_MESSAGE, {
+    extensions: {
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: seconds,
+      http: { status: 429, headers: { 'Retry-After': String(seconds) } },
+    },
+  });
+}
+
 /** CR-041 section 5: the message of the MFA refusal. */
 export const MFA_REQUIRED_MESSAGE =
   'This tenant requires multi-factor sign-in. Turn on MFA and sign in again.';

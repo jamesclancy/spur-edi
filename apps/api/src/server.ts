@@ -13,6 +13,7 @@ import {
   memoryToolCallWriter,
   type OperationLimits,
   type Principal,
+  rateLimited,
   type Sources,
   type SpurContext,
   schema,
@@ -26,6 +27,7 @@ import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from '
 import type { Authenticator } from './auth.ts';
 import { createMcpCallAudit } from './mcp-audit.ts';
 import { type PersistedDocuments, persistedDocumentKey } from './persisted-documents.ts';
+import type { RateLimiter } from './rate-limit.ts';
 
 export interface ApiServerDeps {
   authenticator: Authenticator;
@@ -60,6 +62,11 @@ export interface ApiServerDeps {
    * principal (WP-505: admin and counters). Areas it leaves out stay on the mock world.
    */
   sources?: (principal: Principal) => Partial<Sources>;
+  /**
+   * REQ-API-014 (WP-801): counts every authenticated request, after authentication and before
+   * anything else runs. `buildApi` always passes one; unit tests of other areas leave it out.
+   */
+  rateLimiter?: RateLimiter;
 }
 
 /** First `extensions.code` of a result, for the operation log line. */
@@ -169,7 +176,7 @@ export function blobUploadsSource(
 
 /**
  * The GraphQL Yoga instance every entry point serves (REQ-ARC-005): authentication and tenant
- * scope per request, trusted documents, depth and cost limits, scope-auth, error masking
+ * scope per request, rate limits (REQ-API-014), trusted documents, depth and cost limits, scope-auth, error masking
  * (REQ-API-004), `/healthz` and `/readyz`.
  */
 export function createApiServer(deps: ApiServerDeps) {
@@ -191,6 +198,12 @@ export function createApiServer(deps: ApiServerDeps) {
       const session = await deps.authenticator.authenticate(request.headers);
       // WP-815: from here on a refused MCP tool call is still audited.
       mcpAudit.authenticated(request, session.principal);
+      // After the MCP audit has the caller, so a refused tool call is audited as RATE_LIMITED.
+      // Unauthenticated requests stay under the WAF limits (Q-694); the limiter fails open.
+      if (deps.rateLimiter) {
+        const decision = await deps.rateLimiter.check(session.principal, 'graphql');
+        if (!decision.allowed) throw rateLimited(decision.retryAfterSeconds);
+      }
       return createContext({
         principal: session.principal,
         clock: deps.clock,

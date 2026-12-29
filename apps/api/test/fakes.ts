@@ -37,6 +37,7 @@ import {
 import { type Authenticator, createAuthenticator } from '../src/auth.ts';
 import { type ApiChannelClients, apiChannelRegistry } from '../src/channel-registry.ts';
 import { loadPersistedDocuments } from '../src/persisted-documents.ts';
+import type { RateLimiter } from '../src/rate-limit.ts';
 import { createApiServer } from '../src/server.ts';
 
 export const NOW = new Date('2026-12-21T09:00:00Z');
@@ -255,6 +256,8 @@ export function testServer(
     documents?: readonly string[];
     /** Manifest files loaded beside the fixture manifest, as `SPUR_PERSISTED_DOCUMENTS` lists them. */
     manifests?: readonly string[];
+    /** WP-801: counts each authenticated request; none when absent. */
+    rateLimiter?: RateLimiter;
   } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
@@ -288,6 +291,7 @@ export function testServer(
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),
     ...(options.toolCallWriter ? { toolCallWriter: options.toolCallWriter } : {}),
     ...(options.sources ? { sources: options.sources } : {}),
+    ...(options.rateLimiter ? { rateLimiter: options.rateLimiter } : {}),
     logger,
     world,
     ready: async () => {

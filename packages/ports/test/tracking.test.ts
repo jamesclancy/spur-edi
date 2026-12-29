@@ -22,6 +22,7 @@ import type {
   ScriptResult,
   SideEffects,
   StateEntry,
+  StateIncrement,
   StatusChange,
   TrackingStore,
 } from '../src/index.ts';
@@ -103,6 +104,14 @@ describe('REQ-ARC-001 TrackingStore covers every section 7 item and index (Q-002
     expectTypeOf<Returns<'getState'>>().toEqualTypeOf<StateEntry | null>();
     expectTypeOf<Returns<'putState'>>().toEqualTypeOf<StateEntry>();
     expectTypeOf<Parameters<TrackingStore['putState']>[2]>().toEqualTypeOf<number | null>();
+  });
+  it('CR-095 State entry: incrementState answers the new value or a refusal', () => {
+    expectTypeOf<Returns<'incrementState'>>().toEqualTypeOf<StateIncrement>();
+    expectTypeOf<Parameters<TrackingStore['incrementState']>[3]>().toEqualTypeOf<{
+      by: number;
+      max?: number;
+      ttlSeconds: number;
+    }>();
   });
   it('REQ-ARC-006 Config pointer: getConfigPointer, setConfigPointer with expected version', () => {
     expectTypeOf<Returns<'getConfigPointer'>>().toEqualTypeOf<ConfigPointer | null>();

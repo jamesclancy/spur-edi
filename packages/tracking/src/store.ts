@@ -35,6 +35,7 @@ import type {
   SideEffects,
   StageResult,
   StateEntry,
+  StateIncrement,
   StatusChange,
   TrackingStore,
 } from '@spur/ports';
@@ -90,9 +91,11 @@ import {
   runCounterIdentity,
   runCountsDeltaSchema,
   stageResultSchema,
+  stateIncrementSchema,
   stateInputSchema,
   statusChangeSchema,
   textSchema,
+  ttlAfterSeconds,
 } from './codecs/index.ts';
 import { retryConflicts } from './conflicts.ts';
 import {
@@ -1295,6 +1298,87 @@ export class ItemTableTrackingStore implements TrackingStore {
         throw conflict('State entry version changed', { namespace });
       },
     );
+  }
+
+  /**
+   * CR-095: one atomic update in the common case. The update creates a missing entry, or adds to
+   * a live counter entry that has room. Only when its condition fails does a read tell an expired
+   * entry (started afresh), a JSON entry (CONFLICT) and a full counter (refusal) apart.
+   */
+  async incrementState(
+    tenantId: string,
+    namespace: string,
+    key: string,
+    options: { by: number; max?: number; ttlSeconds: number },
+  ): Promise<StateIncrement> {
+    const input = parseInput(
+      stateIncrementSchema,
+      { namespace, key, ...options },
+      'state increment',
+    );
+    const itemKey = keys.stateEntry(tenantId, input.namespace, input.key);
+    const ceiling = Math.min(input.max ?? Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+    const room = ceiling - input.by;
+    const tooLarge = () =>
+      new SpurError('CONFIG_INVALID', 'State counter would pass the largest safe integer', {
+        details: { namespace: input.namespace },
+      });
+    if (room < 0) {
+      if (input.max === undefined) throw tooLarge();
+      return { incremented: false };
+    }
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const now = this.#now();
+      const nowEpoch = this.#nowEpoch();
+      const ttl = ttlAfterSeconds(now, input.ttlSeconds);
+      const fields = {
+        type: 'stateEntry',
+        tenantId,
+        namespace: input.namespace,
+        key: input.key,
+        expiresAt: new Date(Date.parse(now) + input.ttlSeconds * 1000).toISOString(),
+        ttl,
+      };
+      const liveCounterWithRoom: Condition = {
+        and: [
+          { or: [{ notExists: 'ttl' }, { attr: 'ttl', op: '>', value: nowEpoch }] },
+          { notExists: 'value' },
+          { or: [{ notExists: 'n' }, { attr: 'n', op: '<=', value: room }] },
+        ],
+      };
+      try {
+        const item = await this.#update(
+          itemKey,
+          { add: { n: input.by, version: 1 }, set: fields },
+          { or: [{ notExists: 'PK' }, liveCounterWithRoom] },
+        );
+        return { incremented: true, value: Number(item.n) };
+      } catch (error) {
+        if (!isConditionFailed(error)) throw error;
+      }
+      const current = await this.#get(itemKey);
+      if (current === null) {
+        // Expired but not yet removed by DynamoDB TTL: start the entry afresh.
+        const fresh = { ...itemKey, ...fields, n: input.by, version: 1 };
+        const created = await onCondition(
+          async () => {
+            await this.#put(fresh, this.#absent());
+            return true;
+          },
+          async () => false,
+        );
+        if (created) return { incremented: true, value: input.by };
+        continue;
+      }
+      if (current.value !== undefined) {
+        throw conflict('State entry holds a JSON value', { namespace: input.namespace });
+      }
+      // Recreated by another caller since the update: try again.
+      if (Number(current.n ?? 0) <= room) continue;
+      if (input.max === undefined) throw tooLarge();
+      return { incremented: false };
+    }
+    throw conflict('State entry kept changing', { namespace: input.namespace });
   }
 
   #stateCondition(expectVersion: number | null): Condition {

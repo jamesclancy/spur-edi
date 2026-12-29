@@ -365,6 +365,21 @@ export function decodeControlNumber(item: Item): ControlNumber {
 /** State values stay at or under 64 KB serialized (REQ-ST-001). */
 export const STATE_VALUE_LIMIT_BYTES = 64 * 1024;
 
+/** `incrementState` input (CR-095). */
+export const stateIncrementSchema = z
+  .object({
+    namespace: textSchema,
+    key: textSchema,
+    by: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    max: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    ttlSeconds: z
+      .number()
+      .int()
+      .positive()
+      .max(366 * 24 * 60 * 60),
+  })
+  .strict();
+
 export const stateInputSchema = z.object({
   namespace: textSchema,
   key: textSchema,
@@ -375,7 +390,10 @@ export const stateInputSchema = z.object({
 const stateItemSchema = z.object({
   namespace: textSchema,
   key: textSchema,
-  value: z.string(),
+  /** JSON text of a `putState` value; absent on a counter entry. */
+  value: z.string().optional(),
+  /** The number of an `incrementState` counter entry (CR-095). */
+  n: z.union([z.number(), z.bigint()]).optional(),
   version: intSchema,
   expiresAt: isoSchema.optional(),
 });
@@ -413,8 +431,12 @@ export function encodeStateEntry(
 }
 
 export function decodeStateEntry(item: Item): StateEntry {
-  const { value, ...rest } = decodeWith(stateItemSchema, item, 'stateEntry');
-  return { ...rest, value: JSON.parse(value) as unknown };
+  const { value, n, ...rest } = decodeWith(stateItemSchema, item, 'stateEntry');
+  if (value !== undefined) return { ...rest, value: JSON.parse(value) as unknown };
+  if (n !== undefined) return { ...rest, value: Number(n) };
+  throw new SpurError('INTERNAL', 'Corrupt tracking item of type stateEntry', {
+    details: { type: 'stateEntry', PK: item.PK, SK: item.SK, problems: ['value'] },
+  });
 }
 
 // ----- Config pointer `T#<t>#CFG` / `META` (never expires)

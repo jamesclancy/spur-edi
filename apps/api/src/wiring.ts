@@ -24,6 +24,7 @@ import {
   createMembersRepository,
   type DbClient,
 } from '@spur/db';
+import { rateLimitSettingsOf } from '@spur/domain';
 import {
   createRunFunctions,
   maxFileBytesFrom,
@@ -37,6 +38,7 @@ import { type ApiEnv, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { dbToolCallWriter } from './mcp-audit.ts';
 import { loadPersistedDocuments } from './persisted-documents.ts';
+import { createRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import {
   type ImportExecutor,
@@ -57,6 +59,11 @@ export interface Api {
   adapters: LocalAdapterSet;
   /** The database pool, so the Lambda entry can check it and see refused logins (Q-692). */
   pool: DbClient['pool'];
+  /**
+   * REQ-API-014 over this runtime's tracking store; the REST entry points of WP-821 pass it to
+   * `enforceRateLimit`.
+   */
+  rateLimiter: RateLimiter;
   close(): Promise<void>;
 }
 
@@ -255,7 +262,16 @@ export function buildApi(
     issuer: env.SPUR_OIDC_ISSUER,
     ...(env.SPUR_OIDC_USERINFO_URI ? { userinfoUri: env.SPUR_OIDC_USERINFO_URI } : {}),
   });
+  // REQ-API-014, Q-960: the memory store under `memory`, DynamoDB under `local` and `aws`.
+  const rateLimiter = createRateLimiter({
+    tracking: adapters.tracking,
+    clock: adapters.clock,
+    limits: rateLimitSettingsOf(env),
+    logger,
+    metrics: stdoutMetrics,
+  });
   const yoga = createApiServer({
+    rateLimiter,
     authenticator: createAuthenticator({
       verifier,
       repo,
@@ -284,7 +300,7 @@ export function buildApi(
     },
   });
   const inbound = createInboundHandler({ ...engine, runs });
-  return { env, yoga, inbound, adapters, pool: db.pool, close: () => db.close() };
+  return { env, yoga, inbound, adapters, pool: db.pool, rateLimiter, close: () => db.close() };
 }
 
 /** The `import` function's work (WP-720): one import job over the API's stores. */
