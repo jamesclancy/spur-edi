@@ -217,6 +217,12 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
     ...(deps.logger ? { logger: deps.logger } : {}),
   };
+  // WP-813: the delivery log, and test events through the engine's queue.
+  const webhooks = {
+    ...alerts,
+    tracking: deps.tracking,
+    ...(deps.engine === undefined ? {} : { queue: deps.engine.adapters.queue }),
+  };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
     ...deps.engine,
@@ -244,6 +250,6 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
       principal.tenantId,
     ),
     alerts: databaseAlertRulesSource(alerts, principal.tenantId),
-    webhooks: databaseWebhooksSource(alerts, principal.tenantId),
+    webhooks: databaseWebhooksSource(webhooks, principal.tenantId),
   });
 }

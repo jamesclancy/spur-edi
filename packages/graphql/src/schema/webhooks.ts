@@ -1,4 +1,9 @@
-import { WEBHOOK_EVENT_TYPES, WEBHOOK_LIMITS, type WebhookSubscription } from '@spur/domain';
+import {
+  WEBHOOK_EVENT_TYPES,
+  WEBHOOK_LIMITS,
+  type WebhookDelivery,
+  type WebhookSubscription,
+} from '@spur/domain';
 import { z } from 'zod';
 import { recordAudit } from '../audit.ts';
 import type { SpurContext } from '../builder.ts';
@@ -11,8 +16,8 @@ import {
   connectionOf,
   DeletePayload,
   idSchema,
+  keysetPage,
   notFound,
-  page,
   pageArgs,
   UserError,
   type UserErrorShape,
@@ -47,17 +52,7 @@ const WebhookSubscriptionRef = builder
     }),
   });
 
-interface WebhookDeliveryRec {
-  id: string;
-  at: string;
-  attempt: number;
-  events: number;
-  status: number | null;
-  outcome: string;
-  error: string | null;
-}
-
-const WebhookDeliveryRef = builder.objectRef<WebhookDeliveryRec>('WebhookDelivery').implement({
+const WebhookDeliveryRef = builder.objectRef<WebhookDelivery>('WebhookDelivery').implement({
   fields: (t) => ({
     id: t.exposeID('id'),
     at: t.expose('at', { type: 'DateTime' }),
@@ -178,8 +173,7 @@ builder.queryFields((t) => ({
       const id = String(subscriptionId);
       const subs = await ctx.sources.webhooks.list();
       if (!subs.some((s) => s.id === id)) throw notFound('WebhookSubscription', id);
-      // WP-813 reads the delivery log; until then there is none.
-      return page<WebhookDeliveryRec>(args, []);
+      return keysetPage(args, (after, limit) => ctx.sources.webhooks.deliveries(id, after, limit));
     },
   }),
 }));

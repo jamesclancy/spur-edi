@@ -196,6 +196,7 @@ export function buildLambdaContainer(
       metrics,
       limits,
       largeAttemptLimit: largeAttemptLimitFrom(env),
+      webhookDestinations: destinationPolicyFor('aws', adapters.env.SPUR_CHANNEL_ALLOWED_NETWORKS),
     }),
     channels,
     adapters,

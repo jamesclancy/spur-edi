@@ -16,6 +16,7 @@ export {
   checkAddress,
   DESTINATION_REFUSED_MESSAGE,
   type DestinationPolicy,
+  type DestinationPurpose,
   type DestinationRefusalReason,
   DestinationRefused,
   destinationPolicySchema,
@@ -42,4 +43,13 @@ export {
   tlsServername,
   withDestinationHost,
 } from './target.ts';
-export { createWebhookClient, type WebhookClient, type WebhookClientOptions } from './webhook.ts';
+export {
+  createWebhookClient,
+  WEBHOOK_ANSWER_LIMIT_BYTES,
+  WEBHOOK_HEADERS,
+  type WebhookClient,
+  type WebhookClientOptions,
+  type WebhookSigningSecret,
+  webhookSignature,
+  webhookSignedHeaders,
+} from './webhook.ts';

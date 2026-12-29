@@ -219,7 +219,7 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(alertStatements('inbound-http')).toEqual([]);
   });
 
-  it('WP-811 CR-092 REQ-SEC-011 webhook secrets: only api, only under spur/<env>/webhooks/', () => {
+  it('WP-811 WP-813 CR-092 REQ-SEC-011 webhook secrets: only api writes, only under spur/<env>/webhooks/', () => {
     const webhookStatements = (name: string) =>
       withAction(name, 'secretsmanager:').filter((s) => json(s.Resource).includes('/webhooks/'));
     const api = webhookStatements('api');
@@ -241,7 +241,9 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
       const users = identityStatements(t as Template).filter(({ statement }) =>
         json(statement.Resource).includes(`spur/${env}/webhooks/`),
       );
-      expect({ stack, count: users.length }).toEqual({ stack, count: stack === 'api' ? 1 : 0 });
+      // WP-813 deliverable 6: job-webhook reads there too (workers.test.ts AC9).
+      const expected = stack === 'api' || stack === 'workers' ? 1 : 0;
+      expect({ stack, count: users.length }).toEqual({ stack, count: expected });
     }
   });
 
@@ -444,9 +446,10 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     const targets = (name: string) =>
       withAction(name, 'sqs:')
         .filter((s) => asArray(s.Action).includes('sqs:SendMessage'))
-        .map((s) => json(s.Resource).match(/(Ingest|Process|Flush|Deliver)Queue/)?.[1])
+        .map((s) => json(s.Resource).match(/(Ingest|Process|Flush|Deliver|Webhook)Queue/)?.[1])
         .sort();
-    expect(targets('api')).toEqual(['Deliver', 'Ingest', 'Process']);
+    // WP-813: `sendTestWebhook` queues to `webhook`.
+    expect(targets('api')).toEqual(['Deliver', 'Ingest', 'Process', 'Webhook']);
     expect(targets('inbound-http')).toEqual(['Process']);
   });
 

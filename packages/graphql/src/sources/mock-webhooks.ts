@@ -76,5 +76,7 @@ export function mockWebhooksSource(
           }
         : { ok: found };
     },
+    // The mock world keeps no delivery log.
+    deliveries: async () => ({ items: [], endCursor: null, hasNextPage: false }),
   };
 }

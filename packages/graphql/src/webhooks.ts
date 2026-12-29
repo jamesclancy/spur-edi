@@ -1,12 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import {
+  type ClockLike,
   isSpurError,
+  newId,
   SpurError,
+  WEBHOOK_DELIVERY_LOG,
   WEBHOOK_LIMITS,
   WEBHOOK_SECRET_REF,
+  type WebhookDelivery,
   type WebhookEventType,
+  type WebhookJob,
   type WebhookSecretValue,
   type WebhookSubscription,
+  webhookDeliverySchema,
+  webhookEventId,
+  webhookLogKey,
+  webhookLogNamespace,
   webhookSecretValueSchema,
   webhookSubscriptionSchema,
 } from '@spur/domain';
@@ -211,6 +220,9 @@ export function planUpsert(
     };
   }
   const base = before ?? { ...fresh(), includeTest: false, active: true, urlSet: false };
+  // A new subscription's ref holds an empty value at once, so a ref that is missing later is one
+  // a change deleted (WP-813 deliverable 9), not one with nothing stored yet. Q-1005
+  const put = before === null ? { put: { ref: base.secretRef, value: {} } } : {};
   const checked = validate(
     webhookSubscriptionSchema,
     {
@@ -236,6 +248,7 @@ export function planUpsert(
       list: before === null ? [...stored, sub] : stored.map((s) => (s.id === sub.id ? sub : s)),
       subscription: sub,
       audit: webhookAudit('upsertWebhookSubscription', sub.id, before, sub),
+      ...put,
     },
   };
 }
@@ -326,5 +339,94 @@ export function planDelete(
       audit: webhookAudit('deleteWebhookSubscription', id, before, null),
       drop: before.secretRef,
     },
+  };
+}
+
+/** The state entry read the delivery log needs: the TrackingStore port's `getState`. */
+export interface WebhookStateReader {
+  getState(tenantId: string, namespace: string, key: string): Promise<{ value: unknown } | null>;
+}
+
+/** One page of the delivery log, newest first; `endCursor` is the next attempt number to read. */
+export interface WebhookDeliveryPage {
+  items: WebhookDelivery[];
+  endCursor: string | null;
+  hasNextPage: boolean;
+}
+
+/** Expired attempts in a row after which the older ones are taken as expired too. */
+const LOG_MISSES = 20;
+
+/**
+ * Reads a subscription's delivery log newest first (CR-092 section 4): from the latest attempt
+ * number in `seq`, or from `after`, down to 1. Entries that expired or were never written are
+ * skipped; a run of them ends the log. Q-1005
+ */
+export async function readWebhookDeliveries(
+  state: WebhookStateReader,
+  tenantId: string,
+  subscriptionId: string,
+  after: string | null,
+  limit: number,
+): Promise<WebhookDeliveryPage> {
+  const namespace = webhookLogNamespace(subscriptionId);
+  const seq = await state.getState(tenantId, namespace, WEBHOOK_DELIVERY_LOG.seqKey);
+  const latest = typeof seq?.value === 'number' && Number.isSafeInteger(seq.value) ? seq.value : 0;
+  // A cursor is clamped to the latest attempt, so a forged one reads nothing that is not there.
+  let next = latest;
+  if (after !== null) next = /^[0-9]{1,15}$/.test(after) ? Math.min(Number(after), latest) : 0;
+  const items: WebhookDelivery[] = [];
+  let misses = 0;
+  while (next >= 1 && items.length < limit && misses < LOG_MISSES) {
+    // At most LOG_MISSES reads at a time, so a run of expired entries costs a bounded number.
+    const size = Math.min(limit - items.length, next, LOG_MISSES - misses);
+    const numbers = Array.from({ length: size }, (_, i) => next - i);
+    const entries = await Promise.all(
+      numbers.map((n) => state.getState(tenantId, namespace, webhookLogKey(n))),
+    );
+    for (const entry of entries) {
+      next -= 1;
+      const parsed = webhookDeliverySchema.safeParse(entry?.value);
+      misses = parsed.success ? 0 : misses + 1;
+      if (parsed.success) items.push(parsed.data);
+      if (misses >= LOG_MISSES) break;
+    }
+  }
+  const hasNextPage = next >= 1 && misses < LOG_MISSES;
+  return { items, endCursor: hasNextPage ? String(next) : null, hasNextPage };
+}
+
+/**
+ * `sendTestWebhook`: one synthetic event, marked test, of the subscription's first event type,
+ * for an artifact that does not exist (WP-813 deliverable 3).
+ */
+export function testWebhookJob(
+  tenantId: string,
+  sub: WebhookSubscription,
+  clock: ClockLike,
+): WebhookJob {
+  const at = clock.now().toISOString();
+  const artifactId = newId(clock);
+  const type = sub.events[0] ?? 'received';
+  return {
+    type: 'webhook',
+    tenantId,
+    subscriptionId: sub.id,
+    attempt: 0,
+    firstAttemptAt: at,
+    events: [
+      {
+        id: webhookEventId(artifactId, type, 0),
+        type,
+        at,
+        artifactId,
+        kind: 'document',
+        direction: 'in',
+        stage: 'received',
+        status: 'ok',
+        ackState: 'none',
+        test: true,
+      },
+    ],
   };
 }

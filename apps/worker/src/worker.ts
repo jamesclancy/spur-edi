@@ -1,6 +1,12 @@
 import { createAwsAdapters } from '@spur/adapters-aws';
 import { createAdapters } from '@spur/adapters-local';
-import type { ChannelRegistry } from '@spur/channels';
+import {
+  type ChannelRegistry,
+  createWebhookClient,
+  type DestinationPolicy,
+  destinationPolicyFor,
+  type WebhookClient,
+} from '@spur/channels';
 import {
   createEngineHandlers,
   createIngestHandler,
@@ -16,7 +22,7 @@ import {
 import type { AdapterSet, JobHandler, QueueName, Runtime } from '@spur/ports';
 import { createHousekeeping, type Housekeeping, type HousekeepingOptions } from './housekeeping.ts';
 import { stdoutLog, stdoutMetrics } from './stdout.ts';
-import { createWebhookStub } from './webhook.ts';
+import { createWebhookHandler } from './webhook.ts';
 
 /** One handler per job queue. */
 export type Worker = Record<QueueName, JobHandler>;
@@ -37,6 +43,13 @@ export interface WorkerOptions {
   limits?: FileLimits;
   /** Attempts of a `large` job (CR-048); `largeAttemptLimitFrom(env)` reads it. Default 3. */
   largeAttemptLimit?: number;
+  /**
+   * The destination policy of event webhook deliveries (REQ-SEC-012, WP-813). Default enforced,
+   * as under `aws`; the local worker passes the policy of its runtime.
+   */
+  webhookDestinations?: DestinationPolicy;
+  /** Replaces the webhook client built over `webhookDestinations` (tests). */
+  webhookClient?: Pick<WebhookClient, 'postSigned'>;
 }
 
 /**
@@ -66,7 +79,18 @@ export function createWorker(adapters: EngineAdapters, options: WorkerOptions): 
     },
   };
   const handlers = createEngineHandlers({ ...deps, log: quiet }, stages);
-  return { ...handlers, ingest: createIngestHandler(deps), webhook: createWebhookStub(log) };
+  const webhook = createWebhookHandler({
+    snapshots: adapters.configSnapshots,
+    secrets: adapters.secrets,
+    tracking: adapters.tracking,
+    queue: adapters.queue,
+    clock: adapters.clock,
+    client:
+      options.webhookClient ??
+      createWebhookClient(options.webhookDestinations ?? destinationPolicyFor('aws', [])),
+    log,
+  });
+  return { ...handlers, ingest: createIngestHandler(deps), webhook };
 }
 
 /**
@@ -93,6 +117,8 @@ export function buildWorker(
   return createWorker(adapters, {
     limits: fileLimitsFrom(env),
     largeAttemptLimit: largeAttemptLimitFrom(env),
+    // REQ-SEC-012: off under `local` and `memory` only, so the loopback twins work.
+    webhookDestinations: destinationPolicyFor(env.SPUR_RUNTIME === 'aws' ? 'aws' : 'local', []),
     ...options,
   });
 }

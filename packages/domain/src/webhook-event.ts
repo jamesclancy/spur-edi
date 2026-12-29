@@ -100,3 +100,60 @@ export const webhookJobSchema = z
     message: `A webhook job holds at most ${WEBHOOK_JOB_LIMITS.bytes} bytes`,
   });
 export type WebhookJob = z.infer<typeof webhookJobSchema>;
+
+/** Q-961: retries wait 30 s, doubling, at most 900 s, for 24 hours after the first attempt. */
+export const WEBHOOK_RETRY = {
+  firstDelaySeconds: 30,
+  maxDelaySeconds: 900,
+  windowHours: 24,
+} as const;
+
+/** The delay before attempt `attempt + 1`, after attempt `attempt` failed. */
+export function webhookRetryDelaySeconds(attempt: number): number {
+  const doubled = WEBHOOK_RETRY.firstDelaySeconds * 2 ** Math.min(Math.max(attempt, 0), 10);
+  return Math.min(WEBHOOK_RETRY.maxDelaySeconds, doubled);
+}
+
+/**
+ * The id of one delivery, the `Spur-Webhook-Id` header (Q-962): UUIDv5 of the subscription, the
+ * first attempt's time and the event ids, so every attempt of one job carries the same id.
+ */
+export function webhookDeliveryId(
+  job: Pick<WebhookJob, 'subscriptionId' | 'firstAttemptAt' | 'events'>,
+): string {
+  const events = job.events.map((e) => e.id).join(',');
+  const name = `${job.subscriptionId.toLowerCase()}|webhook-delivery|${job.firstAttemptAt}|${events}`;
+  return uuidv5(name, SPUR_ID_NAMESPACE);
+}
+
+/**
+ * The delivery log (CR-092 section 4): one state entry per attempt, kept 7 days, in namespace
+ * `sys.webhook.<subscriptionId>`. The port lists no state entries, so attempts are numbered: the
+ * counter entry `seq` holds the latest number and attempt `n` is under key `a.<n>`. Q-1005
+ */
+export const WEBHOOK_DELIVERY_LOG = { ttlSeconds: 7 * 24 * 60 * 60, seqKey: 'seq' } as const;
+
+export const webhookLogNamespace = (subscriptionId: string): string =>
+  `sys.webhook.${subscriptionId.toLowerCase()}`;
+
+export const webhookLogKey = (n: number): string => `a.${n}`;
+
+export const WEBHOOK_OUTCOMES = ['delivered', 'retrying', 'failed', 'refused'] as const;
+
+/** One recorded attempt: status and a typed error code, never a response body or a URL. */
+export const webhookDeliverySchema = z.strictObject({
+  /** UUIDv5 of the delivery id and the attempt. */
+  id: uuidV5Schema,
+  at: z.iso.datetime(),
+  attempt: z.int().nonnegative(),
+  events: z.int().positive(),
+  /** The HTTP status, or null when no answer arrived. */
+  status: z.int().min(100).max(599).nullable(),
+  outcome: z.enum(WEBHOOK_OUTCOMES),
+  error: z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]).nullable(),
+});
+export type WebhookDelivery = z.infer<typeof webhookDeliverySchema>;
+
+/** The log entry id of attempt `attempt` of delivery `deliveryId`. */
+export const webhookAttemptId = (deliveryId: string, attempt: number): string =>
+  uuidv5(`${deliveryId}|attempt|${attempt}`, SPUR_ID_NAMESPACE);

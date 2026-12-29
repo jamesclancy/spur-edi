@@ -1,7 +1,11 @@
 import { idSchema } from '@spur/domain';
 import { z } from 'zod';
 import { commonOutboundShape } from '../common-settings.ts';
-import { type DestinationPolicy, literalAddressIssue } from '../destination/index.ts';
+import {
+  type DestinationPolicy,
+  type DestinationPurpose,
+  literalAddressIssue,
+} from '../destination/index.ts';
 import type { SecretField } from '../types.ts';
 
 export const HTTP_OUT_TYPE = 'http-out';
@@ -119,6 +123,7 @@ export interface DestinationSettingsIssue {
 export function httpOutDestinationIssues(
   policy: DestinationPolicy,
   settings: Pick<HttpOutSettings, 'url' | 'auth'>,
+  purpose: DestinationPurpose = 'channel',
 ): DestinationSettingsIssue[] {
   if (!policy.enforce) return [];
   const urls: [readonly (string | number)[], string][] = [[['url'], settings.url]];
@@ -135,7 +140,7 @@ export function httpOutDestinationIssues(
       issues.push({ path, kind: 'scheme', message: 'Use https: http:// is not allowed here' });
       continue;
     }
-    const message = literalAddressIssue(policy, url.hostname);
+    const message = literalAddressIssue(policy, url.hostname, purpose);
     if (message !== undefined) issues.push({ path, kind: 'address', message });
   }
   return issues;

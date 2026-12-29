@@ -143,14 +143,22 @@ export function checkAddress(policy: DestinationPolicy, address: string): Addres
   return reason === undefined ? { allowed: true } : { allowed: false, reason };
 }
 
+/** What a checked address is for; it names the refusal (WP-813 deliverable 10). */
+export type DestinationPurpose = 'channel' | 'webhook';
+
 /**
  * For settings schemas (CR-038 section 3): a field error for a literal IP address the policy
  * refuses, undefined otherwise. Host names pass; the connect-time check is the control. A
- * bracketed IPv6 host as in a URL is accepted.
+ * bracketed IPv6 host as in a URL is accepted. The message names what is checked: a channel
+ * destination unless `purpose` says webhook.
  */
-export function literalAddressIssue(policy: DestinationPolicy, host: string): string | undefined {
+export function literalAddressIssue(
+  policy: DestinationPolicy,
+  host: string,
+  purpose: DestinationPurpose = 'channel',
+): string | undefined {
   const bare = host.replace(/^\[(.*)\]$/, '$1');
   if (parseIp(bare) === undefined) return undefined;
   const result = checkAddress(policy, bare);
-  return result.allowed ? undefined : 'This address is not allowed as a channel destination';
+  return result.allowed ? undefined : `This address is not allowed as a ${purpose} destination`;
 }

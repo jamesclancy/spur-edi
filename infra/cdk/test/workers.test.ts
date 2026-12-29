@@ -37,6 +37,7 @@ const FUNCTION_NAMES = [
   'housekeeping',
   'indexer',
   'channel-test',
+  'job-webhook',
 ] as const;
 
 /** The queue each consumer reads, by function name. */
@@ -46,6 +47,8 @@ const CONSUMERS = {
   flush: 'job-flush',
   deliver: 'job-deliver',
 } as const;
+
+const json = (value: unknown): string => JSON.stringify(value);
 
 const asArray = <T>(value: T | T[] | undefined): T[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -367,8 +370,9 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       'large-task': ['deliver', 'flush', 'large', 'process'],
       'large-pipe': [],
       housekeeping: ['deliver', 'flush', 'ingest', 'process'],
-      indexer: ['indexer-dlq'],
+      indexer: ['indexer-dlq', 'webhook'],
       'channel-test': [],
+      'job-webhook': ['webhook'],
       'poll-scheduler': ['ingest'],
       'housekeeping-scheduler': [],
     };
@@ -487,6 +491,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       housekeeping: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
       indexer: { decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'], generate: ['sqs'] },
       'channel-test': { decrypt: ['secretsmanager'], generate: [] },
+      'job-webhook': { decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'], generate: ['sqs'] },
       'poll-scheduler': { decrypt: ['sqs'], generate: ['sqs'] },
       'housekeeping-scheduler': { decrypt: [], generate: [] },
     };
@@ -577,6 +582,74 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     }
   });
 
+  it('WP-813 AC8 the webhook queue has a DLQ and redrive, and only job-webhook consumes it', () => {
+    const t = template();
+    const qid = queueId(t, `spur-${env}-webhook`);
+    const queue = t.toJSON().Resources[qid] as Resource;
+    expect(JSON.stringify(queue.Properties.KmsMasterKeyId)).toContain(`spur-${env}-keys`);
+    expect(queue.Properties.RedrivePolicy).toEqual({
+      maxReceiveCount: 5,
+      deadLetterTargetArn: { 'Fn::GetAtt': [queueId(t, `spur-${env}-webhook-dlq`), 'Arn'] },
+    });
+    const [fid, f] = functionsOf(t, env)['job-webhook'] as [string, Resource];
+    expect(Number(queue.Properties.VisibilityTimeout)).toBeGreaterThanOrEqual(
+      6 * Number(f.Properties.Timeout),
+    );
+    const mappings = resources(t, 'AWS::Lambda::EventSourceMapping').map(([, m]) => m.Properties);
+    // AC7: the webhook function reads only its queue, and nothing else reads that queue.
+    const onQueue = mappings.filter((m) => json(m.EventSourceArn).includes(qid));
+    const ofFunction = mappings.filter((m) => json(m.FunctionName) === json({ Ref: fid }));
+    expect(onQueue).toEqual(ofFunction);
+    expect(onQueue).toMatchObject([
+      { BatchSize: 10, FunctionResponseTypes: ['ReportBatchItemFailures'] },
+    ]);
+    const vpc = f.Properties.VpcConfig as { SubnetIds: unknown[] };
+    for (const subnet of vpc.SubnetIds) expect(json(subnet)).toMatch(/channelSubnet/);
+  });
+
+  it('WP-813 AC8 REQ-SEC-011 job-webhook is limited to its queue, the snapshots, the table and the webhook secrets', () => {
+    const t = template();
+    const role = roleIdByName('job-webhook');
+    const qid = queueId(t, `spur-${env}-webhook`);
+    for (const s of roleStatements(t, role)) {
+      const actions = asArray(s.Action);
+      const resource = json(s.Resource);
+      if (actions.some((a) => a.startsWith('sqs:'))) {
+        expect(resource).toBe(json({ 'Fn::GetAtt': [qid, 'Arn'] }));
+      } else if (actions.some((a) => a.startsWith('s3:'))) {
+        expect(actions).toEqual(['s3:GetObject']);
+        expect(resource).toMatch(/\/t\/\*\/config\/\*"/);
+      } else if (actions.some((a) => a.startsWith('dynamodb:'))) {
+        expect(actions.sort()).toEqual([
+          'dynamodb:GetItem',
+          'dynamodb:PutItem',
+          'dynamodb:UpdateItem',
+        ]);
+        expect(resource).not.toContain('/index/');
+      } else if (actions.some((a) => a.startsWith('secretsmanager:'))) {
+        expect(resource).toContain(`:secret:spur/${env}/webhooks/*`);
+      } else {
+        expect({ actions, ok: actions.every((a) => /^(kms|ec2|xray|logs):/.test(a)) }).toEqual({
+          actions,
+          ok: true,
+        });
+      }
+    }
+  });
+
+  it('WP-813 AC9 REQ-SEC-011 job-webhook may only Get and Describe secrets, only under spur/<env>/webhooks/', () => {
+    const statements = roleStatements(template(), roleIdByName('job-webhook')).filter((s) =>
+      asArray(s.Action).some((a) => a.startsWith('secretsmanager:') || a === '*'),
+    );
+    expect(statements.map((s) => asArray(s.Action).sort())).toEqual([
+      ['secretsmanager:DescribeSecret', 'secretsmanager:GetSecretValue'],
+    ]);
+    const arn = `:secretsmanager:${config.region}:${DUMMY_ACCOUNTS[env]}:secret:spur/${env}/webhooks/*`;
+    expect(asArray(statements[0]?.Resource).map(json)).toEqual([
+      json({ 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, arn]] }),
+    ]);
+  });
+
   it('section 6 outputs the queue URLs and ARNs, DLQ ARNs and function names', () => {
     const outputs = template().findOutputs('*') as Record<string, { Export?: { Name: string } }>;
     const names = Object.values(outputs).map((o) => o.Export?.Name);
@@ -586,6 +659,8 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       expect(names).toContain(`spur-${env}-${queue}-dlq-arn`);
     }
     expect(names).toContain(`spur-${env}-indexer-dlq-arn`);
+    expect(names).toContain(`spur-${env}-webhook-queue-url`);
+    expect(names).toContain(`spur-${env}-webhook-dlq-arn`);
     for (const name of FUNCTION_NAMES) expect(names).toContain(`spur-${env}-${name}-function-name`);
   });
 });

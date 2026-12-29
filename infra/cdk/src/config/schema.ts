@@ -282,6 +282,15 @@ const functions = z.strictObject({
   /** WP-602c: receives pushed files and AS2 MDN events (Q-691). */
   jobIngest: functionSize,
   /**
+   * WP-813: event webhook deliveries, in the channel subnets. A batch is at most 10 POSTs of at
+   * most 5 seconds each, sent in parallel. Defaults, so the committed configs need no entry.
+   */
+  webhook: channelFunctionSize.default({
+    memoryMiB: 512,
+    timeoutSeconds: 60,
+    reservedConcurrency: 10,
+  }),
+  /**
    * The API (WP-602b) behind API Gateway, which waits at most 30 s. `provisionedConcurrency`
    * keeps instances warm for NFR-11; 0 (the default) turns it off.
    */

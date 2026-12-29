@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { SpurError } from '@spur/domain';
 import { Agent, request } from 'undici';
 import { ChannelFailure, toChannelError } from '../errors.ts';
@@ -24,7 +25,61 @@ export interface WebhookClient {
    * ends the request early, like the timeout.
    */
   postJson(url: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<void>;
+  /**
+   * POSTs `body`, already serialized JSON, with `headers` (REQ-SEC-017) and resolves to the HTTP
+   * status of any answer, 3xx and 5xx included; at most `WEBHOOK_ANSWER_LIMIT_BYTES` of the answer
+   * are read and none is kept. A request that got no answer rejects with a catalogue SpurError.
+   */
+  postSigned(
+    url: string,
+    body: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+  ): Promise<{ status: number }>;
   close(): Promise<void>;
+}
+
+/** REQ-SEC-017: at most 4 KiB of a webhook receiver's answer is read. */
+export const WEBHOOK_ANSWER_LIMIT_BYTES = 4096;
+
+/** The signing headers of an event webhook request (Q-962). */
+export const WEBHOOK_HEADERS = {
+  id: 'Spur-Webhook-Id',
+  timestamp: 'Spur-Webhook-Timestamp',
+  signature: 'Spur-Webhook-Signature',
+} as const;
+
+/** One signing secret: the subscription's secret as stored, used as the HMAC key's UTF-8 bytes. */
+export type WebhookSigningSecret = string;
+
+/** Q-962: hex HMAC-SHA256 of `<id>.<timestamp>.<body>` with `secret`. */
+export function webhookSignature(
+  secret: WebhookSigningSecret,
+  id: string,
+  timestamp: number,
+  body: string,
+): string {
+  return createHmac('sha256', secret).update(`${id}.${timestamp}.${body}`).digest('hex');
+}
+
+/**
+ * The three signing headers (Q-962): one `v1=` value per secret, newest first, joined by `, `.
+ * `timestamp` is Unix seconds.
+ */
+export function webhookSignedHeaders(
+  id: string,
+  timestamp: number,
+  body: string,
+  secrets: readonly WebhookSigningSecret[],
+): Record<string, string> {
+  if (secrets.length === 0) throw new SpurError('INTERNAL', 'A webhook needs a signing secret');
+  return {
+    [WEBHOOK_HEADERS.id]: id,
+    [WEBHOOK_HEADERS.timestamp]: String(timestamp),
+    [WEBHOOK_HEADERS.signature]: secrets
+      .map((secret) => `v1=${webhookSignature(secret, id, timestamp, body)}`)
+      .join(', '),
+  };
 }
 
 const TIMEOUT_CODES = new Set([
@@ -64,38 +119,52 @@ export function createWebhookClient(
       connect: options.connect ?? {},
     }),
   });
+  const allowed = policy.enforce ? ['https:'] : ['https:', 'http:'];
+  /** One POST; resolves to the status. Reads at most `limit` bytes of the answer, keeps none. */
+  async function post(
+    url: string,
+    body: string,
+    headers: Record<string, string>,
+    timeoutMs: number,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    const parsed = URL.canParse(url) ? new URL(url) : undefined;
+    if (parsed === undefined || !allowed.includes(parsed.protocol)) {
+      throw new SpurError('CONFIG_INVALID', 'The webhook URL is not an allowed https URL');
+    }
+    try {
+      const response = await request(parsed, {
+        method: 'POST',
+        dispatcher,
+        headers: { ...headers, 'content-type': 'application/json' },
+        body,
+        headersTimeout: timeoutMs,
+        bodyTimeout: timeoutMs,
+        signal:
+          signal === undefined
+            ? AbortSignal.timeout(timeoutMs)
+            : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
+      });
+      // The answer is the remote's text, not ours to keep or log: drained up to `limit`, then
+      // the connection is closed.
+      await response.body.dump({ limit });
+      return response.statusCode;
+    } catch (error) {
+      throw transportError(error);
+    }
+  }
   return {
     async postJson(url, body, timeoutMs, signal) {
-      const parsed = URL.canParse(url) ? new URL(url) : undefined;
-      const allowed = policy.enforce ? ['https:'] : ['https:', 'http:'];
-      if (parsed === undefined || !allowed.includes(parsed.protocol)) {
-        throw new SpurError('CONFIG_INVALID', 'The webhook URL is not an allowed https URL');
-      }
-      let status: number;
-      try {
-        const response = await request(parsed, {
-          method: 'POST',
-          dispatcher,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-          headersTimeout: timeoutMs,
-          bodyTimeout: timeoutMs,
-          signal:
-            signal === undefined
-              ? AbortSignal.timeout(timeoutMs)
-              : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]),
-        });
-        status = response.statusCode;
-        // The answer is never read: it is the remote's text, not ours to keep or log.
-        await response.body.dump();
-      } catch (error) {
-        throw transportError(error);
-      }
+      const status = await post(url, JSON.stringify(body), {}, timeoutMs, 128 * 1024, signal);
       if (status < 200 || status > 299) {
         throw new SpurError('CHANNEL_REJECTED', 'The webhook refused the notification', {
           details: { status },
         });
       }
+    },
+    async postSigned(url, body, headers, timeoutMs) {
+      return { status: await post(url, body, headers, timeoutMs, WEBHOOK_ANSWER_LIMIT_BYTES) };
     },
     close: () => dispatcher.close(),
   };

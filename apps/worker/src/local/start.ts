@@ -1,6 +1,6 @@
 import { createAwsS3ClientFactory, parseLocalStackEnv } from '@spur/adapters-aws';
 import { createMemoryTrackingStore } from '@spur/adapters-local';
-import type { ReceiveSink, StubMdnMode } from '@spur/channels';
+import { destinationPolicyFor, type ReceiveSink, type StubMdnMode } from '@spur/channels';
 import { compileTenantConfig } from '@spur/config-compiler';
 import { createDbClient } from '@spur/db';
 import { SpurError } from '@spur/domain';
@@ -253,6 +253,8 @@ export async function startLocalWorker(
         metrics,
         limits,
         largeAttemptLimit: largeAttemptLimitFrom(source),
+        // REQ-SEC-012: off under `local` and `memory`, so the loopback twins work.
+        webhookDestinations: destinationPolicyFor(runtime.runtime, []),
       }),
       {
         ingest: env.SPUR_WORKER_INGEST_CONCURRENCY,
@@ -260,8 +262,8 @@ export async function startLocalWorker(
         flush: env.SPUR_WORKER_FLUSH_CONCURRENCY,
         deliver: env.SPUR_WORKER_DELIVER_CONCURRENCY,
         large: env.SPUR_WORKER_LARGE_CONCURRENCY,
-        // CR-092: one lane while the handler is a stub; WP-813 sizes delivery.
-        webhook: 1,
+        // WP-813: each delivery waits at most 5 seconds for its receiver.
+        webhook: 4,
       },
     );
     const runs = createRunFunctions({ adapters, channels, log, metrics, ...limits });

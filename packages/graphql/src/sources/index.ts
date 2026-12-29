@@ -45,7 +45,7 @@ import type {
 } from '../records.ts';
 import type { UserErrorShape } from '../schema/common.ts';
 import type { ScriptErrorShape, ValidationIssueShape } from '../schema/issues.ts';
-import type { WebhookSubscriptionWrite } from '../webhooks.ts';
+import type { WebhookDeliveryPage, WebhookSubscriptionWrite } from '../webhooks.ts';
 
 // Batch methods return one entry per id, in order, with null for an id that is missing or not
 // visible in the request's tenant. List relations return one (possibly empty) list per id.
@@ -775,6 +775,8 @@ export interface WebhooksSource {
   delete(id: string, record: RecordAudit): Promise<SourceResult<WebhookSubscription>>;
   /** Queues one test event; WP-813 delivers it. */
   sendTest(id: string): Promise<SourceResult<WebhookSubscription>>;
+  /** The delivery log of subscription `id`, newest first (WP-813); `after` as `endCursor`. */
+  deliveries(id: string, after: string | null, limit: number): Promise<WebhookDeliveryPage>;
 }
 
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */

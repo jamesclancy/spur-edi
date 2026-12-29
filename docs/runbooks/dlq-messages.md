@@ -2,7 +2,7 @@
 
 `spur:alarm-id` = `dlq-messages`. One alarm per DLQ: `spur-<env>-dlq-messages-<queue>-dlq` for the
 `ingest`, `process`, `flush` and `deliver` job queues, `large` (the large-file path, CR-044),
-`indexer` and `analytics` (stream batches), `job-ingest` (failed asynchronous invocations) and
+`webhook` (event webhook deliveries, WP-813), `indexer` and `analytics` (stream batches), `job-ingest` (failed asynchronous invocations) and
 `inbound-events` (events EventBridge could not deliver to `job-ingest`). Fires on any visible
 message (`ApproximateNumberOfMessagesVisible` > 0). A missing metric is treated as missing: SQS
 stops reporting a queue after six idle hours, so an empty DLQ shows INSUFFICIENT_DATA, and the
@@ -42,6 +42,13 @@ being processed.
   `spur-<env>-large-pipe` lost `ecs:RunTask` or `iam:PassRole`. A task that started and then failed
   never reaches this DLQ: the queued sweep retries its file, up to the attempt limit (CR-048).
 
+- `webhook`: a receiver that fails never sends a job here. Each failed attempt is recorded in the
+  delivery log and sent again as a new message with a delay, for 24 hours, then recorded `failed`
+  (CR-092). A message here means `job-webhook` itself kept failing on it: the config snapshot,
+  Secrets Manager, the tracking table or the `webhook` queue was unavailable, or its role lost a
+  grant. Its log lines are `webhook.job_failed` with `subscriptionId` and `errorCode`; they never
+  carry the URL, a secret or the events.
+
 ## Actions
 
 - Fix the cause first (roll back, restore the dependency), then redrive:
@@ -61,6 +68,9 @@ being processed.
 - `job-ingest-dlq` and `inbound-events-dlq`: the messages are the original events. Invoke
   `spur-<env>-job-ingest` with each event's payload (`aws lambda invoke`), then delete it; a
   repeated receive is a duplicate and is skipped (REQ-CH-003).
+- `webhook-dlq`: once fixed, redrive with `start-message-move-task`. Receivers drop repeats by
+  event id (at-least-once delivery), so a redriven job may be delivered twice. A job older than 24
+  hours is tried once more and then recorded `failed`.
 - A poison message: retry the artifact from the console (`retryArtifacts`) once fixed, or delete the
   message and record why.
 

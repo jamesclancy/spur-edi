@@ -38,6 +38,9 @@ export const ALARM_IDS = [
 ] as const;
 export type AlarmId = (typeof ALARM_IDS)[number];
 
+/** The queues with an oldest-message alarm: the job queues and `webhook` (WP-813). */
+const AGED_QUEUES = [...JOB_QUEUES, 'webhook'] as const;
+
 /** Section 16: the oldest queue message over 5 minutes (Q-702: SQS's own metric). */
 export const OLDEST_MESSAGE_SECONDS = 300;
 /** REQ-SRCH-001: the Streams iterator age over 60 seconds (Lambda reports milliseconds). */
@@ -78,7 +81,7 @@ const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[
   ['QueuedResent', ['SUM']],
   // CR-042: tenant alert notifications that failed after their retry.
   ['AlertDeliveryFailures', ['SUM']],
-  // CR-092: webhook jobs the indexer could not send (WP-812); WP-813 adds its alarm if any.
+  // CR-092: webhook jobs the indexer could not send (WP-812); the queue alarms cover delivery.
   ['WebhookEnqueueFailed', ['SUM']],
   ['WebhookEventsDropped', ['SUM']],
   ['StageDurationMs', ['AVG', 'MAX']],
@@ -272,6 +275,8 @@ export class ObservabilityStack extends SpurStack {
       ...JOB_QUEUES.map((q) => this.name(`${q}-dlq`)),
       // CR-044: a `large` message whose task could not be started five times (WP-709b).
       this.name('large-dlq'),
+      // WP-813: an event webhook job whose handler kept failing (not a receiver's failure).
+      this.name('webhook-dlq'),
       this.name('indexer-dlq'),
       this.name('analytics-dlq'),
       this.name('job-ingest-dlq'),
@@ -292,8 +297,9 @@ export class ObservabilityStack extends SpurStack {
       this.alarm('dlq-messages', short, visible, 0, GT, `A message is in ${queue}`);
     }
 
-    // Q-702: the oldest message of each job queue over five minutes.
-    for (const queue of JOB_QUEUES) {
+    // Q-702: the oldest message of each job queue, and the webhook queue's (WP-813), over five
+    // minutes.
+    for (const queue of AGED_QUEUES) {
       const age = this.max('AWS/SQS', 'ApproximateAgeOfOldestMessage', {
         QueueName: this.name(queue),
       });
@@ -416,7 +422,7 @@ export class ObservabilityStack extends SpurStack {
         'Queue age: oldest message (s)',
         queues(
           'ApproximateAgeOfOldestMessage',
-          JOB_QUEUES.map((q) => this.name(q)),
+          AGED_QUEUES.map((q) => this.name(q)),
         ),
       ),
       graph('DLQ messages', queues('ApproximateNumberOfMessagesVisible', this.deadLetterQueues())),

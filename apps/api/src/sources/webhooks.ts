@@ -11,15 +11,17 @@ import {
   planUpsert,
   type RecordAudit,
   readSecretValue,
+  readWebhookDeliveries,
   type SourceResult,
   silentLogger,
+  testWebhookJob,
   type UserErrorShape,
   unknownPartners,
   type WebhookPlan,
   type WebhooksSource,
   webhookSecretRef,
 } from '@spur/graphql';
-import type { SecretStore } from '@spur/ports';
+import type { JobQueue, SecretStore, TrackingStore } from '@spur/ports';
 import { inArray } from 'drizzle-orm';
 import { type ConfigArea, changeConfig, refuseIf, tenantOf } from './config-shared.ts';
 import { readSettings, writeSettings } from './tenant-settings.ts';
@@ -32,6 +34,10 @@ export interface WebhooksDeps extends ConfigArea {
   destinations?: DestinationPolicy;
   /** Failed deletes of replaced or removed secret refs are logged here (CR-088). */
   logger?: BaseLogger;
+  /** The delivery log's state entries (WP-813). */
+  tracking: Pick<TrackingStore, 'getState'>;
+  /** Where `sendTest` queues its job; test events are refused when absent. */
+  queue?: Pick<JobQueue, 'send'>;
 }
 
 /** Replaces the subscriptions only; the row is locked, so other settings are kept. */
@@ -137,7 +143,7 @@ export function databaseWebhooksSource(
       const refused =
         deps.destinations === undefined
           ? []
-          : httpOutDestinationIssues(deps.destinations, { url, auth: { kind: 'none' } });
+          : httpOutDestinationIssues(deps.destinations, { url, auth: { kind: 'none' } }, 'webhook');
       if (refused.length > 0) return { errors: refused.map((i) => urlError(i.message)) };
       return subscription(
         await change(
@@ -164,18 +170,24 @@ export function databaseWebhooksSource(
     },
 
     async sendTest(id) {
-      const list = await this.list();
-      if (!list.some((s) => s.id === id)) {
+      const found = (await this.list()).find((s) => s.id === id);
+      if (found === undefined) {
         return {
           errors: [{ field: ['id'], code: 'NOT_FOUND', message: 'No such webhook subscription' }],
         };
       }
-      // WP-813 queues the test event; until then the request is refused.
-      return {
-        errors: [
-          { field: ['id'], code: 'UNAVAILABLE', message: 'Test events are not available yet' },
-        ],
-      };
+      if (deps.queue === undefined) {
+        return {
+          errors: [
+            { field: ['id'], code: 'UNAVAILABLE', message: 'Test events are not available here' },
+          ],
+        };
+      }
+      await deps.queue.send('webhook', [testWebhookJob(tenantOf(tenantId), found, deps.clock)]);
+      return { ok: found };
     },
+
+    deliveries: (id, after, limit) =>
+      readWebhookDeliveries(deps.tracking, tenantOf(tenantId), id, after, limit),
   };
 }

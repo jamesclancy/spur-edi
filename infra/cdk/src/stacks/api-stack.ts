@@ -261,6 +261,8 @@ export class ApiStack extends SpurStack {
     for (const queue of ['ingest', 'process', 'deliver'] as const) {
       workers.grantSend(role, workers.queues[queue]);
     }
+    // WP-813: `sendTestWebhook` queues one test event.
+    workers.grantWebhookSend(role);
     workers.grantSecretsRead(role);
     role.addToPrincipalPolicy(
       new PolicyStatement({

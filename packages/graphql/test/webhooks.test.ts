@@ -1,9 +1,9 @@
-import type { Role } from '@spur/domain';
+import { type Role, webhookLogNamespace } from '@spur/domain';
 import { describe, expect, it, vi } from 'vitest';
 import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
 import type { World } from '../src/records.ts';
 import { createStubContext, fixedClock, STUB_PRINCIPAL } from '../src/stub-context.ts';
-import { deleteWebhookSecret, rotateSecretValue } from '../src/webhooks.ts';
+import { deleteWebhookSecret, readWebhookDeliveries, rotateSecretValue } from '../src/webhooks.ts';
 import { run } from './helpers.ts';
 
 // WP-811 resolvers over the mock sources (CR-092); the Postgres source, the snapshot and the
@@ -228,5 +228,138 @@ describe('WP-811 declared fields implemented in WP-813', () => {
     });
     const test = await run(TEST, { id: hookId }, ctx);
     expect(test.data?.sendTestWebhook).toEqual({ subscription: { id: hookId }, errors: [] });
+  });
+});
+
+describe('WP-813 webhookDeliveries reads the delivery log', () => {
+  const PAGE = `query ($id: ID!, $after: String) {
+    webhookDeliveries(subscriptionId: $id, first: 2, after: $after) {
+      edges { node { id at attempt events status outcome error } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }`;
+  const entry = (n: number) => ({
+    id: '5b3f0b5e-8a2c-5d1e-9f40-1a2b3c4d5e6f',
+    at: `2026-12-29T10:0${n}:00.000Z`,
+    attempt: n,
+    events: 3,
+    status: n === 3 ? 200 : null,
+    outcome: n === 3 ? 'delivered' : 'retrying',
+    error: n === 3 ? null : 'CHANNEL_UNREACHABLE',
+  });
+  const withLog = (role: Role) => {
+    const ctx = as(role);
+    const ns = webhookLogNamespace(hookId);
+    const state = new Map<string, unknown>([[`${ns}/seq`, 3]]);
+    for (const n of [0, 1, 2, 3]) state.set(`${ns}/a.${n}`, entry(n));
+    const reader = {
+      getState: async (tenant: string, namespace: string, key: string) => {
+        const value = tenant === acme ? state.get(`${namespace}/${key}`) : undefined;
+        return value === undefined ? null : { value };
+      },
+    };
+    ctx.sources.webhooks = {
+      ...ctx.sources.webhooks,
+      deliveries: (id, after, limit) => readWebhookDeliveries(reader, acme, id, after, limit),
+    };
+    return ctx;
+  };
+
+  it('REQ-API-016 REQ-API-002 WP-813 AC6 attempts newest first, with status and outcome, paged', async () => {
+    const ctx = withLog('admin');
+    const first = (await run(PAGE, { id: hookId }, ctx)).data?.webhookDeliveries;
+    expect(first.edges.map((e: { node: unknown }) => e.node)).toEqual([entry(3), entry(2)]);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    const rest = (await run(PAGE, { id: hookId, after: first.pageInfo.endCursor }, ctx)).data
+      ?.webhookDeliveries;
+    // Attempt numbers start at 1: key a.0 is never written, so it is never read.
+    expect(rest.edges.map((e: { node: { attempt: number } }) => e.node.attempt)).toEqual([1]);
+    expect(rest.pageInfo.hasNextPage).toBe(false);
+  });
+
+  it.each(['developer', 'operator', 'viewer'] as const)(
+    'REQ-API-016 WP-813 AC6 a %s may not read the delivery log',
+    async (role) => {
+      const body = await run(PAGE, { id: hookId }, withLog(role));
+      expect(body.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    },
+  );
+});
+
+describe('WP-813 Q-1005 the delivery log scan is bounded', () => {
+  const ns = webhookLogNamespace(hookId);
+  const entry = (n: number) => ({
+    id: '5b3f0b5e-8a2c-5d1e-9f40-1a2b3c4d5e6f',
+    at: '2026-12-29T10:00:00.000Z',
+    attempt: n,
+    events: 1,
+    status: 200,
+    outcome: 'delivered',
+    error: null,
+  });
+  /** A log whose `seq` is `seq` and whose live entries are `live`; counts every read. */
+  const log = (seq: number, live: number[]) => {
+    const keys: string[] = [];
+    const reader = {
+      getState: async (_tenant: string, namespace: string, key: string) => {
+        expect(namespace).toBe(ns);
+        keys.push(key);
+        if (key === 'seq') return { value: seq };
+        const n = Number(key.slice(2));
+        return live.includes(n) ? { value: entry(n) } : null;
+      },
+    };
+    const read = (after: string | null, limit: number) =>
+      readWebhookDeliveries(reader, acme, hookId, after, limit);
+    return { read, keys };
+  };
+
+  it('WP-813 AC6 a forged huge cursor is clamped to the latest attempt', async () => {
+    const { read, keys } = log(5, [1, 2, 3, 4, 5]);
+    const page = await read('999999999999999', 50);
+    expect(page.items.map((d) => d.attempt)).toEqual([5, 4, 3, 2, 1]);
+    expect(page).toMatchObject({ hasNextPage: false, endCursor: null });
+    expect(keys).toEqual(['seq', 'a.5', 'a.4', 'a.3', 'a.2', 'a.1']);
+    expect((await read('not-a-number', 50)).items).toEqual([]);
+    keys.length = 0;
+    // No log at all (seq absent or 0): a forged cursor reads only `seq`.
+    const empty = log(0, []);
+    expect(await empty.read('999999999999999', 50)).toEqual({
+      items: [],
+      endCursor: null,
+      hasNextPage: false,
+    });
+    expect(empty.keys).toEqual(['seq']);
+  });
+
+  it('WP-813 AC6 a run of 19 missing entries does not end the log', async () => {
+    // Attempt 30 is live, 29 down to 11 expired (19 entries), 10 live.
+    const { read } = log(30, [30, 10]);
+    const page = await read(null, 50);
+    expect(page.items.map((d) => d.attempt)).toEqual([30, 10]);
+  });
+
+  it('WP-813 AC6 a run of 20 missing entries ends the log after a bounded number of reads', async () => {
+    // Attempts 30 and 29 are live, 28 down to 2 expired, 1 is live but behind the run.
+    const { read, keys } = log(30, [30, 29, 1]);
+    const first = await read(null, 2);
+    expect(first.items.map((d) => d.attempt)).toEqual([30, 29]);
+    expect(first).toMatchObject({ hasNextPage: true, endCursor: '28' });
+    keys.length = 0;
+    const rest = await read(first.endCursor, 2);
+    expect(rest).toEqual({ items: [], endCursor: null, hasNextPage: false });
+    // `seq`, then 20 misses: never the other 7 expired keys or a.1.
+    expect(keys).toHaveLength(21);
+    expect(keys).not.toContain('a.1');
+  });
+
+  it('WP-813 AC6 a short gap is skipped, and the scan stops 20 reads past the last live entry', async () => {
+    const { read, keys } = log(100, [100, 99, 90, 89]);
+    const page = await read(null, 50);
+    expect(page.items.map((d) => d.attempt)).toEqual([100, 99, 90, 89]);
+    expect(page.hasNextPage).toBe(false);
+    // `seq`, attempts 100 down to 89 (12 keys), then 20 misses.
+    expect(keys).toHaveLength(1 + 12 + 20);
+    expect(keys).not.toContain('a.68');
   });
 });

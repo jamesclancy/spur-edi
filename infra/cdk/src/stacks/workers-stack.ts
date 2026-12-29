@@ -96,6 +96,8 @@ export const FUNCTION_ENTRIES = {
     scriptSandbox: true,
     compiles: false,
   },
+  // WP-813: the `webhook` queue consumer.
+  webhook: { path: 'apps/worker/src/lambda/webhook.ts', scriptSandbox: true, compiles: false },
 } as const satisfies Record<string, FunctionEntry>;
 export type FunctionKey = keyof typeof FUNCTION_ENTRIES;
 
@@ -159,6 +161,9 @@ export type WorkersEnvironment = SpurFunctionEnvironment & {
   readonly SPUR_LARGE_FILE_MAX_BYTES: string;
 };
 
+/** The queues with a DLQ of their own in this stack. */
+export type DeadLetterQueueName = JobQueueName | 'indexer' | 'large' | 'webhook';
+
 const pascal = (name: string) =>
   name.replace(/(^|-)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase());
 
@@ -173,7 +178,9 @@ export class WorkersStack extends SpurStack {
   readonly queues: Record<JobQueueName, Queue>;
   /** CR-044: files above the Lambda cap; an EventBridge Pipe starts one Fargate task per message. */
   readonly largeQueue: Queue;
-  readonly deadLetterQueues: Record<JobQueueName | 'indexer' | 'large', Queue>;
+  readonly deadLetterQueues: Record<DeadLetterQueueName, Queue>;
+  /** CR-092: event webhook deliveries, consumed only by `job-webhook` (WP-813). */
+  readonly webhookQueue: Queue;
   readonly functions: Record<FunctionKey, SpurFunction>;
   /** The `aws` adapter environment every function gets; WP-602b gives the API the same. */
   readonly adapterEnvironment: WorkersEnvironment;
@@ -206,10 +213,11 @@ export class WorkersStack extends SpurStack {
         queueName: `spur-${env}-${name}-dlq`,
         retentionPeriod: DLQ_RETENTION,
       });
-    const deadLetterQueues = { indexer: dlq('indexer'), large: dlq('large') } as Record<
-      JobQueueName | 'indexer' | 'large',
-      Queue
-    >;
+    const deadLetterQueues = {
+      indexer: dlq('indexer'),
+      large: dlq('large'),
+      webhook: dlq('webhook'),
+    } as Record<DeadLetterQueueName, Queue>;
     const queues = {} as Record<JobQueueName, Queue>;
     for (const name of JOB_QUEUES) {
       deadLetterQueues[name] = dlq(name);
@@ -228,6 +236,13 @@ export class WorkersStack extends SpurStack {
       deadLetterQueue: { queue: deadLetterQueues.large, maxReceiveCount: MAX_RECEIVE_COUNT },
     });
     this.deadLetterQueues = deadLetterQueues;
+    // WP-813: retries are new messages with a delay, so in normal operation nothing is received
+    // five times; a message reaches the DLQ only when its handler keeps failing.
+    this.webhookQueue = this.encryptedQueue('WebhookQueue', {
+      queueName: `spur-${env}-webhook`,
+      visibilityTimeout: Duration.seconds(VISIBILITY_TIMEOUT_FACTOR * sizes.webhook.timeoutSeconds),
+      deadLetterQueue: { queue: deadLetterQueues.webhook, maxReceiveCount: MAX_RECEIVE_COUNT },
+    });
 
     // The poll schedule group, and the role its schedules send ticks with (Q-289, AC8).
     const pollGroup = new CfnScheduleGroup(this, 'PollScheduleGroup', {
@@ -261,6 +276,8 @@ export class WorkersStack extends SpurStack {
       SPUR_SQS_LARGE_URL: this.largeQueue.queueUrl,
       // CR-044: the same large-file cap wherever a file is received, routed or run (Q-917).
       SPUR_LARGE_FILE_MAX_BYTES: String(config.largeFiles.maxFileBytes),
+      // CR-092: the indexer sends here (WP-812), the API sends test events, job-webhook retries.
+      SPUR_SQS_WEBHOOK_URL: this.webhookQueue.queueUrl,
       SPUR_SQS_INGEST_ARN: queues.ingest.queueArn,
       SPUR_DYNAMODB_TABLE: props.trackingTable.tableName,
       SPUR_OPENSEARCH_URL: `https://${props.search.domain.domainEndpoint}`,
@@ -317,6 +334,11 @@ export class WorkersStack extends SpurStack {
       // Q-725: the API's connection test connects from here, behind the fixed egress addresses.
       channelTest: make('channelTest', 'channel-test', 'Channel connection test (Q-725)', {
         vpc: channelVpc,
+      }),
+      // WP-813: behind the fixed egress addresses, like partner deliveries (REQ-ARC-004).
+      webhook: make('webhook', 'job-webhook', 'Delivers event webhooks (webhook queue)', {
+        vpc: channelVpc,
+        reservedConcurrency: sizes.webhook.reservedConcurrency,
       }),
     };
     this.functions = functions;
@@ -420,6 +442,10 @@ export class WorkersStack extends SpurStack {
     });
     props.search.grantReadWrite(functions.indexer.role);
     this.grantIndexerAlerts(functions.indexer, config.domains.console, config.mailSender);
+
+    this.grantWebhookDelivery(functions.webhook);
+    // CR-092: the indexer derives the events and sends one job per subscription (WP-812).
+    this.grantSend(functions.indexer.role, this.webhookQueue);
 
     // The connection test reads channel secrets only (Q-725).
     this.grantSecretsRead(functions.channelTest.role);
@@ -589,6 +615,49 @@ export class WorkersStack extends SpurStack {
     });
   }
 
+  /**
+   * WP-813 (REQ-SEC-011): `job-webhook` consumes the `webhook` queue and sends its retries back to
+   * it, reads the config pointer and snapshot objects, writes the delivery log's state entries
+   * (no index), and only reads the webhook secrets: `GetSecretValue` and `DescribeSecret` under
+   * `spur/<env>/webhooks/` (deliverable 6). The API alone writes there.
+   */
+  private grantWebhookDelivery(webhook: SpurFunction): void {
+    const { role } = webhook;
+    webhook.function.addEventSource(
+      new SqsEventSource(this.webhookQueue, {
+        batchSize: SQS_BATCH_SIZE,
+        reportBatchItemFailures: true,
+        maxConcurrency: Math.min(
+          this.config.functions.webhook.reservedConcurrency,
+          MAX_SQS_CONCURRENCY,
+        ),
+      }),
+    );
+    this.grantSend(role, this.webhookQueue);
+    const allow = (actions: string[], resources: string[]) =>
+      role.addToPrincipalPolicy(new PolicyStatement({ effect: Effect.ALLOW, actions, resources }));
+    allow(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem'], [this.tableArn]);
+    allow(['s3:GetObject'], [`${this.bucketArn}/t/*/config/*`]);
+    const { webhookPrefix } = secretNames(this.config.envName);
+    allow(
+      ['secretsmanager:GetSecretValue', 'secretsmanager:DescribeSecret'],
+      [
+        `arn:${Aws.PARTITION}:secretsmanager:${this.region}:${this.account}:secret:${webhookPrefix}*`,
+      ],
+    );
+    this.grantKey(role, {
+      decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'],
+      generate: ['sqs'],
+    });
+  }
+
+  /**
+   * CR-092: lets one role, the API's, send test events to the `webhook` queue (WP-813).
+   */
+  grantWebhookSend(grantee: IGrantable): void {
+    grantSend(grantee, this.webhookQueue);
+  }
+
   /** `as2` delivery through Transfer Family connectors (WP-604b). */
   private grantAs2Send(role: IRole): void {
     role.addToPrincipalPolicy(
@@ -723,6 +792,7 @@ export class WorkersStack extends SpurStack {
     for (const [name, queue] of [
       ...JOB_QUEUES.map((q) => [q, this.queues[q]] as const),
       ['large', this.largeQueue] as const,
+      ['webhook', this.webhookQueue] as const,
     ]) {
       output(`${pascal(name)}QueueUrl`, queue.queueUrl, `${name} queue URL`, `${name}-queue-url`);
       output(`${pascal(name)}QueueArn`, queue.queueArn, `${name} queue ARN`, `${name}-queue-arn`);

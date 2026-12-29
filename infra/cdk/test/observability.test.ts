@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { METRIC_UNITS } from '@spur/engine';
 import { TRACKING_TABLE } from '@spur/tracking';
 import { describe, expect, it } from 'vitest';
@@ -106,7 +107,25 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
       });
       return dims(props.Dimensions as Dimension[]).QueueName;
     });
-    expect(found.sort()).toEqual(JOB_QUEUES.map((q) => `spur-${env}-${q}`).sort());
+    // WP-813 AC8: the webhook queue has the same alarm.
+    expect(found.sort()).toEqual([...JOB_QUEUES, 'webhook'].map((q) => `spur-${env}-${q}`).sort());
+  });
+
+  it('WP-813 AC8 section 16 both webhook queue alarms exist and their runbooks cover the queue', () => {
+    for (const [alarmId, queue] of [
+      ['dlq-messages', `spur-${env}-webhook-dlq`],
+      ['queue-oldest-message', `spur-${env}-webhook`],
+    ] as const) {
+      const found = byId(alarmId).filter(
+        ({ props }) => dims(props.Dimensions as Dimension[]).QueueName === queue,
+      );
+      expect(found).toHaveLength(1);
+      expect(found[0]?.props.AlarmDescription).toContain(`docs/runbooks/${alarmId}.md`);
+      const runbook = readFileSync(
+        new URL(`../../../docs/runbooks/${alarmId}.md`, import.meta.url),
+      );
+      expect(runbook.toString()).toMatch(/`webhook`.*WP-813/);
+    }
   });
 
   it('section 4 section 16 AC2 every DLQ in the app, the indexer, analytics and job-ingest on-failure queues included, alarms on any visible message', () => {
@@ -122,9 +141,10 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
         `spur-${env}-job-ingest-dlq`,
         `spur-${env}-inbound-events-dlq`,
         `spur-${env}-large-dlq`,
+        `spur-${env}-webhook-dlq`,
       ]),
     );
-    expect(dlqs).toHaveLength(JOB_QUEUES.length + 5);
+    expect(dlqs).toHaveLength(JOB_QUEUES.length + 6);
     const alarmed = byId('dlq-messages').map(({ props }) => {
       expect(props).toMatchObject({
         Namespace: 'AWS/SQS',

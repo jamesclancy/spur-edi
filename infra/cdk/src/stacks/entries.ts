@@ -24,6 +24,7 @@ export const BUNDLED_ENTRIES: Readonly<Record<string, FunctionEntry>> = {
   housekeeping: FUNCTION_ENTRIES.housekeeping,
   indexer: FUNCTION_ENTRIES.indexer,
   'channel-test': FUNCTION_ENTRIES.channelTest,
+  'job-webhook': FUNCTION_ENTRIES.webhook,
   'job-ingest': RECEIVE_EVENT_ENTRY,
   migrate: MIGRATE_FUNCTION_ENTRY,
   analytics: ANALYTICS_FUNCTION_ENTRY,

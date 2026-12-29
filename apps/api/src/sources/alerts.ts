@@ -102,7 +102,7 @@ export function databaseAlertRulesSource(
       const refused =
         deps.destinations === undefined
           ? []
-          : httpOutDestinationIssues(deps.destinations, { url, auth: { kind: 'none' } });
+          : httpOutDestinationIssues(deps.destinations, { url, auth: { kind: 'none' } }, 'webhook');
       if (refused.length > 0) {
         return {
           errors: refused.map((issue) => ({

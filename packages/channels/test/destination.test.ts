@@ -15,6 +15,7 @@ import {
   resolveChecked,
 } from '../src/destination/index.ts';
 import { toChannelError } from '../src/errors.ts';
+import { httpOutDestinationIssues } from '../src/http-out/settings.ts';
 
 const ON: DestinationPolicy = { enforce: true, allowedNetworks: [] };
 const OFF: DestinationPolicy = { enforce: false, allowedNetworks: [] };
@@ -187,6 +188,24 @@ describe('destination policy: literalAddressIssue', () => {
     expect(literalAddressIssue(ON, 'localhost')).toBeUndefined();
     expect(literalAddressIssue(ON, '8.8.8.8')).toBeUndefined();
     expect(literalAddressIssue(OFF, '10.0.0.1')).toBeUndefined();
+  });
+
+  it('WP-813 AC14 the refusal names what it checks: webhook or channel destination', () => {
+    expect(literalAddressIssue(ON, '10.0.0.1', 'webhook')).toBe(
+      'This address is not allowed as a webhook destination',
+    );
+    expect(literalAddressIssue(ON, '10.0.0.1')).toBe(
+      'This address is not allowed as a channel destination',
+    );
+    expect(
+      httpOutDestinationIssues(
+        ON,
+        { url: 'https://10.0.0.1/x', auth: { kind: 'none' } },
+        'webhook',
+      ),
+    ).toMatchObject([
+      { path: ['url'], message: 'This address is not allowed as a webhook destination' },
+    ]);
   });
 });
 
