@@ -249,7 +249,7 @@ export class ApiStack extends SpurStack {
   /**
    * The `api` role (REQ-SEC-011): the table (with Scan for counter lists, SPEC-Q-024), objects
    * under `t/`, the queues its runs start, channel secrets read and write, alert webhook secrets
-   * write (Q-806), the application secret only among the database secrets, poll schedules in the
+   * write (Q-806), event webhook secrets (CR-092), the application secret only among the database secrets, poll schedules in the
    * poll group, the search domain, the connection test function and the import function.
    */
   private grantApi(props: ApiStackProps): void {
@@ -281,6 +281,20 @@ export class ApiStack extends SpurStack {
           'secretsmanager:DeleteSecret',
         ],
         resources: [data.alertSecretArnPattern],
+      }),
+    );
+    // CR-092 (WP-811): event webhook values. Every change writes a new secret holding the URL and
+    // signing secrets, so the API reads the value it replaces, then deletes it (7-day window).
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'secretsmanager:CreateSecret',
+          'secretsmanager:PutSecretValue',
+          'secretsmanager:GetSecretValue',
+          'secretsmanager:DeleteSecret',
+        ],
+        resources: [data.webhookSecretArnPattern],
       }),
     );
     role.addToPrincipalPolicy(

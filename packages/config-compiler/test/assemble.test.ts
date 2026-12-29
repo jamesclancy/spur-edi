@@ -309,9 +309,61 @@ describe('WP-712 tenant alert rules in the snapshot (CR-042)', () => {
   it('REQ-ARC-006 WP-712 AC6 no rules give an empty list and the checksum of a config without them', () => {
     const none = assembleConfig(T, rows(), clock());
     expect(none.alertRules).toEqual([]);
-    const { version: _v, checksum: _c, builtAt: _b, alertRules: _a, ...content } = none;
+    const {
+      version: _v,
+      checksum: _c,
+      builtAt: _b,
+      alertRules: _a,
+      webhooks: _w,
+      ...content
+    } = none;
     expect(none.checksum).toBe(sha256Hex(canonicalJson(content)));
     const some = assembleConfig(T, rows(), clock(), { alertRules });
+    expect(some.checksum).not.toBe(none.checksum);
+  });
+});
+
+describe('WP-811 webhook subscriptions in the snapshot (CR-092)', () => {
+  const sub = (n: number, active: boolean) => ({
+    id: id(100 + n),
+    name: `Hook ${n}`,
+    events: ['sent' as const],
+    includeTest: n === 1,
+    active,
+    secretRef: `webhook/${T}/${id(200 + n)}`,
+    urlSet: true,
+    rotationEndsAt: '2026-12-30T00:00:00.000Z',
+  });
+
+  it('REQ-ARC-006 REQ-SEC-003 WP-811 AC1 active subscriptions only, by ref, in order', () => {
+    const webhooks = [sub(1, true), sub(2, false), { ...sub(3, true), partnerIds: [id(2)] }];
+    const config = assembleConfig(T, rows(), clock(), { webhooks });
+    expect(config.webhooks).toEqual([
+      {
+        id: id(101),
+        name: 'Hook 1',
+        events: ['sent'],
+        includeTest: true,
+        secretRef: sub(1, true).secretRef,
+      },
+      {
+        id: id(103),
+        name: 'Hook 3',
+        events: ['sent'],
+        partnerIds: [id(2)],
+        includeTest: false,
+        secretRef: sub(3, true).secretRef,
+      },
+    ]);
+    expect(findSecretKeys(config)).toEqual([]);
+  });
+
+  it('REQ-ARC-006 WP-811 AC6 none, or none active, keep the checksum of a config without them', () => {
+    const none = assembleConfig(T, rows(), clock());
+    expect(none.webhooks).toEqual([]);
+    const inactive = assembleConfig(T, rows(), clock(), { webhooks: [sub(2, false)] });
+    expect(inactive.checksum).toBe(none.checksum);
+    const some = assembleConfig(T, rows(), clock(), { webhooks: [sub(1, true)] });
     expect(some.checksum).not.toBe(none.checksum);
   });
 });

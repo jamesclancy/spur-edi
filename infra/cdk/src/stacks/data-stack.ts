@@ -45,6 +45,8 @@ export function secretNames(envName: string) {
     channelPrefix: `spur/${envName}/channels/`,
     /** Alert webhook URLs (`alert/` refs, Q-806): the API writes, the indexer reads. */
     alertPrefix: `spur/${envName}/alerts/`,
+    /** Event webhook URLs and signing secrets (`webhook/` refs, CR-092): the API writes. */
+    webhookPrefix: `spur/${envName}/webhooks/`,
   };
 }
 
@@ -63,6 +65,8 @@ export class DataStack extends SpurStack {
   readonly channelSecretArnPattern: string;
   /** `arn:...:secret:spur/<env>/alerts/*` (Q-806). */
   readonly alertSecretArnPattern: string;
+  /** `arn:...:secret:spur/<env>/webhooks/*` (CR-092). */
+  readonly webhookSecretArnPattern: string;
 
   constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
@@ -187,6 +191,7 @@ export class DataStack extends SpurStack {
 
     this.channelSecretArnPattern = `arn:${Aws.PARTITION}:secretsmanager:${config.region}:${config.account}:secret:${names.channelPrefix}*`;
     this.alertSecretArnPattern = `arn:${Aws.PARTITION}:secretsmanager:${config.region}:${config.account}:secret:${names.alertPrefix}*`;
+    this.webhookSecretArnPattern = `arn:${Aws.PARTITION}:secretsmanager:${config.region}:${config.account}:secret:${names.webhookPrefix}*`;
 
     const output = (outputId: string, value: string, description: string, exportName: string) =>
       new CfnOutput(this, outputId, {

@@ -45,6 +45,7 @@ const QUERY_ARGS: Record<string, Record<string, unknown>> = {
   trace: { artifactId: I.artifact[2] },
   run: { id: I.run[0] },
   stats: { from, to, bucket: 'HOUR' },
+  webhookDeliveries: { subscriptionId: I.webhook[0] },
 };
 
 /** Valid arguments for every mutation, in an order that also works against one shared world. */
@@ -147,6 +148,12 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
     ],
   },
   setAlertRuleWebhook: { name: 'Overdue acks', url: 'https://hooks.example.com/mock' },
+  // CR-092: the fixture subscription is deleted last.
+  upsertWebhookSubscription: { input: { name: 'ERP events', events: ['SENT', 'FAILED'] } },
+  setWebhookUrl: { id: I.webhook[0], url: 'https://erp.example.com/hooks' },
+  rotateWebhookSecret: { id: I.webhook[0] },
+  sendTestWebhook: { id: I.webhook[0] },
+  deleteWebhookSubscription: { id: I.webhook[0] },
 };
 
 const MAX_DEPTH = 2;

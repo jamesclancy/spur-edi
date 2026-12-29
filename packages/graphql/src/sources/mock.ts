@@ -66,6 +66,7 @@ import type {
 } from './index.ts';
 import { mockAlertRulesSource } from './mock-alerts.ts';
 import { mockActionsSource, mockRunsSource, mockStatsSource } from './mock-monitoring.ts';
+import { mockWebhooksSource } from './mock-webhooks.ts';
 
 const pick = <T extends { id: string }>(list: readonly T[], ids: readonly string[]) =>
   ids.map((id) => list.find((r) => r.id === id) ?? null);
@@ -919,5 +920,6 @@ export function createMockSources(
     bundles: mockBundlesSource(world, tenantId, data, clock),
     uploads: mockUploadsSource(clock),
     alerts: mockAlertRulesSource(data, tenantId, clock),
+    webhooks: mockWebhooksSource(data, tenantId, clock),
   };
 }

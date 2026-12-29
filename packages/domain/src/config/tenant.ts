@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ERROR_CODES, type ErrorCode } from '../errors.ts';
 import { idSchema } from '../ids.ts';
 import { withoutSecretKeys } from './secrets.ts';
+import { webhookSubscriptionsSchema } from './webhooks.ts';
 
 /** Defaults from REQ-BLOB-003 and REQ-ACK-004, used when tenant settings leave a value out. */
 export const DEFAULT_RETENTION = { payloadDays: 90, metadataDays: 400 } as const;
@@ -67,6 +68,8 @@ export const tenantSettingsSchema = withoutSecretKeys(
     alertRules: alertRulesSchema.optional(),
     /** CR-041, REQ-SEC-002: every user request scoped to the tenant needs MFA; absent is false. */
     mfaRequired: z.boolean().optional(),
+    /** CR-092, REQ-API-016: event webhook subscriptions; absent means none. */
+    webhooks: webhookSubscriptionsSchema.optional(),
   }),
 );
 export type TenantSettings = z.infer<typeof tenantSettingsSchema>;

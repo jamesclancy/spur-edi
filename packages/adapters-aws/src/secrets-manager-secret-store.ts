@@ -15,6 +15,8 @@ import { awsErrorInfo, classifyAwsError } from './aws-errors.ts';
 const CHANNEL_REF_PREFIX = 'channel/';
 /** Q-806: alert webhook URLs, `alert/<tenant>/<id>`, under their own secret name prefix. */
 const ALERT_REF_PREFIX = 'alert/';
+/** CR-092: event webhook URLs and signing secrets, `webhook/<tenant>/<id>`. */
+const WEBHOOK_REF_PREFIX = 'webhook/';
 
 /**
  * CR-088 open point 1: the shortest recovery window Secrets Manager allows. Deletion is never
@@ -52,6 +54,8 @@ const optionsSchema = z.object({
    * it `alert/` refs are refused like any other ref outside the prefix.
    */
   alertPrefix: secretPrefix.optional(),
+  /** Secret name prefix for `webhook/` refs, for example `spur/test/webhooks/` (CR-092). */
+  webhookPrefix: secretPrefix.optional(),
   /** KMS key id, ARN or alias the store encrypts new secrets with. */
   kmsKeyId: z.string().min(1),
 });
@@ -70,6 +74,7 @@ export class SecretsManagerSecretStore implements SecretStore {
   readonly #client: SecretsManagerClient;
   readonly #prefix: string;
   readonly #alertPrefix: string | undefined;
+  readonly #webhookPrefix: string | undefined;
   readonly #kmsKeyId: string;
   readonly #logger: Logger;
 
@@ -83,13 +88,14 @@ export class SecretsManagerSecretStore implements SecretStore {
     this.#client = options.client;
     this.#prefix = parsed.data.prefix;
     this.#alertPrefix = parsed.data.alertPrefix;
+    this.#webhookPrefix = parsed.data.webhookPrefix;
     this.#kmsKeyId = parsed.data.kmsKeyId;
     this.#logger = options.logger ?? silentLogger;
   }
 
   /** The secret name of a ref; CONFIG_INVALID for a malformed ref or one outside the prefix. */
-  // SPEC-Q-715: `channel/` refs map into the channel prefix and, Q-806, `alert/` refs into the
-  // alert prefix; any other ref is outside both.
+  // SPEC-Q-715: `channel/` refs map into the channel prefix, Q-806 `alert/` refs into the
+  // alert prefix and CR-092 `webhook/` refs into the webhook prefix; any other ref is outside.
   secretName(ref: string): string {
     const parsed = refSchema.safeParse(ref);
     if (!parsed.success) throw new SpurError('CONFIG_INVALID', 'Invalid secret ref');
@@ -98,6 +104,9 @@ export class SecretsManagerSecretStore implements SecretStore {
     }
     if (ref.startsWith(ALERT_REF_PREFIX) && this.#alertPrefix !== undefined) {
       return `${this.#alertPrefix}${ref.slice(ALERT_REF_PREFIX.length)}`;
+    }
+    if (ref.startsWith(WEBHOOK_REF_PREFIX) && this.#webhookPrefix !== undefined) {
+      return `${this.#webhookPrefix}${ref.slice(WEBHOOK_REF_PREFIX.length)}`;
     }
     throw new SpurError('CONFIG_INVALID', 'Secret ref is outside the configured prefix', {
       details: { ref },

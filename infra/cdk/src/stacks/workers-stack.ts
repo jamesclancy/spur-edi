@@ -266,6 +266,7 @@ export class WorkersStack extends SpurStack {
       SPUR_OPENSEARCH_URL: `https://${props.search.domain.domainEndpoint}`,
       SPUR_SECRETS_PREFIX: secretNames(env).channelPrefix,
       SPUR_ALERT_SECRETS_PREFIX: secretNames(env).alertPrefix,
+      SPUR_WEBHOOK_SECRETS_PREFIX: secretNames(env).webhookPrefix,
       SPUR_SECRETS_KMS_KEY_ID: this.key.keyArn,
       SPUR_SCHEDULE_GROUP: this.pollScheduleGroupName,
       SPUR_SCHEDULER_ROLE_ARN: this.pollSchedulerRole.roleArn,

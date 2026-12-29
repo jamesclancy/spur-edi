@@ -15,5 +15,6 @@ import './runs.ts';
 import './stats.ts';
 import './uploads.ts';
 import './alerts.ts';
+import './webhooks.ts';
 
 export const schema = builder.toSchema({ sortSchema: false });

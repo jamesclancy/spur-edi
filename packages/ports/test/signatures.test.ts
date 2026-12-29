@@ -211,7 +211,11 @@ describe('REQ-ARC-001 section 4 port signatures', () => {
       | 'partnerGroups'
       | 'channels'
       | 'alertRules'
+      | 'webhooks'
     >();
+    // CR-092: subscriptions carry a SecretStore ref, never a URL or a secret.
+    expectTypeOf<CompiledConfig['webhooks'][number]>().toHaveProperty('secretRef');
+    expectTypeOf<CompiledConfig['webhooks'][number]>().not.toHaveProperty('url');
     expectTypeOf<CompiledConfig['channels'][number]>().toHaveProperty('secretRef');
     expectTypeOf<CompiledConfig['channels'][number]>().not.toHaveProperty('secret');
   });

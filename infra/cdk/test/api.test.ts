@@ -175,7 +175,8 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
         .map(json);
     const api = reads('api');
     expect(api.filter((r) => r.includes('/db/') || r.includes('Secret')).length).toBeGreaterThan(0);
-    expect(api.filter((r) => !r.includes(`spur/${env}/channels/*`))).toEqual([
+    const own = [`spur/${env}/channels/*`, `spur/${env}/webhooks/*`];
+    expect(api.filter((r) => !own.some((p) => r.includes(p)))).toEqual([
       expect.stringMatching(/AppSecret/),
       expect.stringMatching(/OriginSecret/),
     ]);
@@ -218,7 +219,33 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(alertStatements('inbound-http')).toEqual([]);
   });
 
-  it('WP-802 CR-088 REQ-SEC-011 only the api role may delete secrets, and only under spur/<env>/alerts/', () => {
+  it('WP-811 CR-092 REQ-SEC-011 webhook secrets: only api, only under spur/<env>/webhooks/', () => {
+    const webhookStatements = (name: string) =>
+      withAction(name, 'secretsmanager:').filter((s) => json(s.Resource).includes('/webhooks/'));
+    const api = webhookStatements('api');
+    expect(api.map((s) => asArray(s.Action).sort())).toEqual([
+      [
+        'secretsmanager:CreateSecret',
+        'secretsmanager:DeleteSecret',
+        'secretsmanager:GetSecretValue',
+        'secretsmanager:PutSecretValue',
+      ],
+    ]);
+    const resources = asArray(api[0]?.Resource).map(json);
+    expect(resources).toHaveLength(1);
+    // Literal: this account and region, the webhook prefix, one wildcard at its end.
+    const arn = `:secretsmanager:${config.region}:${DUMMY_ACCOUNTS[env]}:secret:spur/${env}/webhooks/*`;
+    expect(resources[0]).toBe(json({ 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, arn]] }));
+    expect(webhookStatements('inbound-http')).toEqual([]);
+    for (const [stack, t] of Object.entries(synthEnvironment(env).templates)) {
+      const users = identityStatements(t as Template).filter(({ statement }) =>
+        json(statement.Resource).includes(`spur/${env}/webhooks/`),
+      );
+      expect({ stack, count: users.length }).toEqual({ stack, count: stack === 'api' ? 1 : 0 });
+    }
+  });
+
+  it('WP-802 CR-088 WP-811 REQ-SEC-011 only the api role may delete secrets, only under its alert and webhook prefixes', () => {
     const deletes = (action: string) =>
       action === 'secretsmanager:DeleteSecret' ||
       action === '*' ||
@@ -229,19 +256,21 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
         .filter(({ statement }) => asArray(statement.Action).some(deletes))
         .map((entry) => ({ stack, ...entry })),
     );
-    expect(found).toHaveLength(1);
-    const [only] = found;
-    expect(only?.stack).toBe('api');
-    // The one statement is the api role's alert statement, attached to no other role.
-    const policy = template().findResources('AWS::IAM::Policy')[only?.id ?? ''] as Resource;
-    expect(asArray(policy.Properties.Roles as unknown[]).map(json)).toEqual([
-      json({ Ref: roleId('api') }),
-    ]);
-    expect(asArray(only?.statement.Action)).toContain('secretsmanager:DeleteSecret');
-    const resources = asArray(only?.statement.Resource).map(json);
-    expect(resources).toHaveLength(1);
-    expect(resources[0]).toMatch(new RegExp(`:secret:spur/${env}/alerts/\\*"`));
-    expect(resources[0]?.split('*')).toHaveLength(2);
+    // The api role's alert statement (WP-802) and its webhook statement (WP-811), nothing else.
+    expect(found).toHaveLength(2);
+    const prefixes = found.map((only) => {
+      expect(only.stack).toBe('api');
+      const policy = template().findResources('AWS::IAM::Policy')[only.id] as Resource;
+      expect(asArray(policy.Properties.Roles as unknown[]).map(json)).toEqual([
+        json({ Ref: roleId('api') }),
+      ]);
+      expect(asArray(only.statement.Action)).toContain('secretsmanager:DeleteSecret');
+      const resources = asArray(only.statement.Resource).map(json);
+      expect(resources).toHaveLength(1);
+      expect(resources[0]?.split('*')).toHaveLength(2);
+      return /:secret:spur\/[a-z]+\/([a-z]+)\/\*"/.exec(resources[0] ?? '')?.[1];
+    });
+    expect(prefixes.sort()).toEqual(['alerts', 'webhooks']);
     expect(
       withAction('inbound-http', 'secretsmanager:').flatMap((s) => asArray(s.Action)),
     ).not.toContain('secretsmanager:DeleteSecret');

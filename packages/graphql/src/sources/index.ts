@@ -9,6 +9,7 @@ import type {
   RunTrigger,
   Stage,
   Status,
+  WebhookSubscription,
 } from '@spur/domain';
 import DataLoader from 'dataloader';
 import type { AuditEntry } from '../audit.ts';
@@ -44,6 +45,7 @@ import type {
 } from '../records.ts';
 import type { UserErrorShape } from '../schema/common.ts';
 import type { ScriptErrorShape, ValidationIssueShape } from '../schema/issues.ts';
+import type { WebhookSubscriptionWrite } from '../webhooks.ts';
 
 // Batch methods return one entry per id, in order, with null for an id that is missing or not
 // visible in the request's tenant. List relations return one (possibly empty) list per id.
@@ -743,6 +745,31 @@ export interface AlertRulesSource {
   setWebhook(name: string, url: string, record: RecordAudit): Promise<SourceResult<AlertRule[]>>;
 }
 
+/**
+ * Event webhook subscriptions (CR-092), kept in `tenant.settings`. Every change publishes a
+ * config snapshot (REQ-ARC-006). The URL and the signing secrets go only to the SecretStore value
+ * at the subscription's ref; a new value is written under a new ref and the old one is deleted.
+ */
+export interface WebhooksSource {
+  list(): Promise<WebhookSubscription[]>;
+  /** Creates (no id) or updates a subscription; partner ids must be the tenant's. */
+  upsert(
+    input: WebhookSubscriptionWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<WebhookSubscription>>;
+  /** Stores the URL, already a valid http(s) URL without credentials. */
+  setUrl(id: string, url: string, record: RecordAudit): Promise<SourceResult<WebhookSubscription>>;
+  /** A new signing secret, returned only here (REQ-SEC-005). */
+  rotateSecret(
+    id: string,
+    record: RecordAudit,
+  ): Promise<SourceResult<{ subscription: WebhookSubscription; secret: string }>>;
+  /** Removes the subscription and deletes its secret ref (CR-088). */
+  delete(id: string, record: RecordAudit): Promise<SourceResult<WebhookSubscription>>;
+  /** Queues one test event; WP-813 delivers it. */
+  sendTest(id: string): Promise<SourceResult<WebhookSubscription>>;
+}
+
 /** A staged bundle that cannot be imported, and why (no payload content in the message). */
 export interface ImportInvalid {
   invalid: string;
@@ -789,6 +816,7 @@ export interface Sources {
   bundles: BundlesSource;
   uploads: UploadsSource;
   alerts: AlertRulesSource;
+  webhooks: WebhooksSource;
 }
 
 /** Per-request DataLoaders, each over a batch method of its source (REQ-API-007). */

@@ -36,6 +36,7 @@ import type {
   CompiledPartnerGroup,
   CompiledRoute,
   CompiledTranslationRule,
+  CompiledWebhook,
 } from '@spur/ports';
 import { compareStrings, configChecksum } from './canonical.ts';
 import { parseCompiledConfig } from './schema.ts';
@@ -615,8 +616,22 @@ export function assembleConfig(
     partnerGroups,
     channels,
   };
-  // CR-042: the rules as the tenant set them, in order.
-  const checksummed = { ...content, alertRules: tenantSettings.alertRules ?? [] };
+  // CR-042: the rules as the tenant set them, in order. CR-092: the active webhook
+  // subscriptions, in order, by SecretStore ref only (REQ-ARC-006).
+  const webhooks = (tenantSettings.webhooks ?? [])
+    .filter((w) => w.active)
+    .map(
+      (w): CompiledWebhook => ({
+        id: w.id,
+        name: w.name,
+        events: w.events,
+        ...opt('partnerIds', w.partnerIds),
+        ...opt('messageTypes', w.messageTypes),
+        includeTest: w.includeTest,
+        secretRef: w.secretRef,
+      }),
+    );
+  const checksummed = { ...content, alertRules: tenantSettings.alertRules ?? [], webhooks };
   return parseCompiledConfig({
     ...checksummed,
     version: 0,

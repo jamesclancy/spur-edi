@@ -22,6 +22,7 @@ export * from './partner.ts';
 export * from './route.ts';
 export * from './secrets.ts';
 export * from './tenant.ts';
+export * from './webhooks.ts';
 
 /** The schema for every `jsonb` column in section 7, keyed `table.column` (REQ-DB-004). */
 export const JSONB_COLUMN_SCHEMAS = {

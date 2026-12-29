@@ -37,6 +37,7 @@ export async function seededAdapters(channels: CompiledChannel[] = []): Promise<
     checksum: '',
     builtAt: '2026-12-23T00:00:00.000Z',
     alertRules: [],
+    webhooks: [],
     routes: [],
     translationRules: [],
     grammars: [],

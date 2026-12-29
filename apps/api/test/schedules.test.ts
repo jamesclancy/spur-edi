@@ -31,6 +31,7 @@ const config = (channels: CompiledChannel[]): CompiledConfig => ({
   checksum: '',
   builtAt: clock.now().toISOString(),
   alertRules: [],
+  webhooks: [],
   routes: [],
   translationRules: [],
   grammars: [],

@@ -139,6 +139,31 @@ describe('WP-712 snapshots published before alert rules (CR-042)', () => {
   });
 });
 
+describe('WP-811 snapshots published before webhooks (CR-092)', () => {
+  it('REQ-ARC-006 WP-811 AC6 a snapshot object without webhooks loads with an empty list', () => {
+    const { webhooks: _, ...older } = { ...makeConfig(A, 'v1'), version: 1 };
+    const bytes = new Uint8Array(zstdCompressSync(Buffer.from(canonicalJson(older), 'utf8')));
+    expect(decodeSnapshot(bytes).webhooks).toEqual([]);
+  });
+
+  it('REQ-SEC-003 WP-811 AC1 a snapshot webhook with a URL does not load', () => {
+    const hook = {
+      id: A,
+      name: 'x',
+      events: ['sent'],
+      includeTest: false,
+      secretRef: 'webhook/a/b',
+    };
+    const config = { ...makeConfig(A, 'v1'), version: 1 };
+    const encode = (webhooks: unknown[]) =>
+      new Uint8Array(zstdCompressSync(Buffer.from(canonicalJson({ ...config, webhooks }))));
+    expect(decodeSnapshot(encode([hook])).webhooks).toEqual([hook]);
+    expect(() => decodeSnapshot(encode([{ ...hook, url: 'https://x.example' }]))).toThrow(
+      SpurError,
+    );
+  });
+});
+
 describe('WP-012 concurrent publish', () => {
   it('REQ-ARC-006 WP-012 AC4 two concurrent publishes produce N+1 and N+2 and the pointer ends at N+2', async () => {
     const { snapshots, blobs, tracking } = setup();

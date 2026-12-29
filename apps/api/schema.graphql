@@ -138,6 +138,14 @@ enum AlertNotifyKind {
   WEBHOOK
 }
 
+enum WebhookEventType {
+  RECEIVED
+  TRANSLATED
+  SENT
+  ACKNOWLEDGED
+  FAILED
+}
+
 input ChannelInput {
   id: ID
   code: String!
@@ -353,6 +361,16 @@ input AlertRuleInput {
   ackOverdue: Boolean
   notifyKind: AlertNotifyKind!
   emailTo: [String!]
+}
+
+input WebhookSubscriptionInput {
+  id: ID
+  name: String!
+  events: [WebhookEventType!]!
+  partnerIds: [ID!]
+  messageTypes: [String!]
+  includeTest: Boolean
+  active: Boolean
 }
 
 """A validation problem with mutation input (REQ-API-004)."""
@@ -978,6 +996,52 @@ type AlertRulesPayload {
   errors: [UserError!]!
 }
 
+type WebhookSubscription {
+  id: ID!
+  name: String!
+  events: [WebhookEventType!]!
+  partnerIds: [ID!]
+  messageTypes: [String!]
+  includeTest: Boolean!
+  active: Boolean!
+
+  """True when a URL is stored. The URL is never returned."""
+  urlSet: Boolean!
+
+  """When a rotation is in progress, until when the old secret still signs."""
+  rotationEndsAt: DateTime
+}
+
+type WebhookDelivery {
+  id: ID!
+  at: DateTime!
+  attempt: Int!
+  events: Int!
+
+  """HTTP status, or null when no response arrived."""
+  status: Int
+
+  """delivered, retrying, failed or refused."""
+  outcome: String!
+
+  """A typed error code, never a response body."""
+  error: String
+}
+
+type WebhookSubscriptionPayload {
+  subscription: WebhookSubscription
+  errors: [UserError!]!
+}
+
+"""
+The signing secret, shown only in this response (like an API key, REQ-SEC-005).
+"""
+type WebhookSecretPayload {
+  subscription: WebhookSubscription
+  secret: String
+  errors: [UserError!]!
+}
+
 type ArtifactEdge {
   node: Artifact!
   cursor: String!
@@ -1025,6 +1089,16 @@ type MembershipConnection {
   edges: [MembershipEdge!]!
 }
 
+type WebhookDeliveryEdge {
+  node: WebhookDelivery!
+  cursor: String!
+}
+
+type WebhookDeliveryConnection {
+  pageInfo: PageInfo!
+  edges: [WebhookDeliveryEdge!]!
+}
+
 type Query {
   channels(direction: Direction): [Channel!]!
 
@@ -1065,6 +1139,12 @@ type Query {
   """Counts from the search index (REQ-API-011)."""
   stats(from: DateTime!, to: DateTime!, bucket: StatsBucket!): Stats!
   alertRules: [AlertRule!]!
+
+  """Admin."""
+  webhookSubscriptions: [WebhookSubscription!]!
+
+  """Admin. Newest first; kept 7 days."""
+  webhookDeliveries(subscriptionId: ID!, first: Int, after: String): WebhookDeliveryConnection!
 }
 
 type Mutation {
@@ -1117,4 +1197,19 @@ type Mutation {
   Admin only. Stores the webhook URL of the named rule in the SecretStore.
   """
   setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!
+
+  """Admin. Creates a subscription (no id) or replaces its settings."""
+  upsertWebhookSubscription(input: WebhookSubscriptionInput!): WebhookSubscriptionPayload!
+
+  """Stores the URL in the SecretStore; https under runtime aws."""
+  setWebhookUrl(id: ID!, url: String!): WebhookSubscriptionPayload!
+
+  """Creates a new signing secret; the old one keeps signing for 24 hours."""
+  rotateWebhookSecret(id: ID!): WebhookSecretPayload!
+
+  """Deletes the subscription and its secrets (CR-088)."""
+  deleteWebhookSubscription(id: ID!): DeletePayload!
+
+  """Queues one test event to the subscription."""
+  sendTestWebhook(id: ID!): WebhookSubscriptionPayload!
 }

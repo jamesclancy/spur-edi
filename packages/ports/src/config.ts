@@ -161,9 +161,22 @@ export interface CompiledConfig {
   channels: CompiledChannel[];
   /** Tenant alert rules (section 16); webhook rules carry `urlSecretRef`, never a URL. */
   alertRules: CompiledAlertRule[];
+  /** Event webhook subscriptions (REQ-API-016); active ones only, secrets by ref. */
+  webhooks: CompiledWebhook[];
 }
 
 export type CompiledAlertRule = AlertRule; // from @spur/domain
+
+export interface CompiledWebhook {
+  id: string;
+  name: string;
+  events: Array<'received' | 'translated' | 'sent' | 'acknowledged' | 'failed'>;
+  partnerIds?: string[];
+  messageTypes?: string[];
+  includeTest: boolean;
+  /** SecretStore ref holding `url` and the signing secrets. */
+  secretRef: string;
+}
 
 export interface ConfigSnapshots {
   /** Missing snapshot: SpurError NOT_FOUND. */

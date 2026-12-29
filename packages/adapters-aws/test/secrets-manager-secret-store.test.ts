@@ -6,6 +6,7 @@ import {
   type SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
 import type { Logger } from '@spur/adapters-local';
+import { SpurError } from '@spur/domain';
 import type { SecretStore } from '@spur/ports';
 import { expectSpurError } from '@spur/ports/contract';
 import { describe, expect, it } from 'vitest';
@@ -140,6 +141,20 @@ describe('SecretsManagerSecretStore (WP-604)', () => {
     await expectSpurError(store.get('alert/acme/r1'), 'CONFIG_INVALID');
     await expectSpurError(store.put('alert/acme/r1', SECRET), 'CONFIG_INVALID');
     expect(sent).toEqual([]);
+  });
+
+  it('WP-811 CR-092 webhook/ refs map to the webhook prefix only when it is configured', () => {
+    const ref = 'webhook/0190a000-0000-7000-8000-00000000000a/0190a000-0000-7000-8000-0000000000f1';
+    const store = new SecretsManagerSecretStore({
+      client: {} as SecretsManagerClient,
+      prefix: PREFIX,
+      webhookPrefix: 'spur/test/webhooks/',
+      kmsKeyId: 'alias/spur-test',
+    });
+    expect(store.secretName(ref)).toBe(`spur/test/webhooks/${ref.slice('webhook/'.length)}`);
+    expect(() => store.secretName('alert/acme/r1')).toThrow(SpurError);
+    const { store: without } = storeWith(() => ({}), 'spur/test/alerts/');
+    expect(() => without.secretName(ref)).toThrow(SpurError);
   });
 
   it('REQ-SEC-003 AC2 REQ-CON-008 no error or log line contains a secret value', async () => {

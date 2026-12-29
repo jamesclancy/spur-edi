@@ -9,6 +9,8 @@ import type {
   Stage,
   Status,
   UnknownPartnerPolicy,
+  WebhookEventType,
+  WebhookSubscription,
 } from '@spur/domain';
 
 // Record shapes the stub resolvers read. They mirror the section 7 tables: relations are
@@ -319,6 +321,19 @@ export interface AlertRuleRec {
   webhookSet: boolean;
 }
 
+/** `WebhookSubscription` (CR-092): without its ref; never a URL or a secret. */
+export interface WebhookSubscriptionRec {
+  id: string;
+  name: string;
+  events: WebhookEventType[];
+  partnerIds: string[] | null;
+  messageTypes: string[] | null;
+  includeTest: boolean;
+  active: boolean;
+  urlSet: boolean;
+  rotationEndsAt: string | null;
+}
+
 /** One tenant's records. */
 export interface TenantData {
   partners: PartnerRec[];
@@ -338,6 +353,8 @@ export interface TenantData {
   configBundles: ConfigBundleRec[];
   /** `tenant.settings.alertRules` (CR-042); absent means none. */
   alertRules?: AlertRule[];
+  /** `tenant.settings.webhooks` (CR-092); absent means none. */
+  webhooks?: WebhookSubscription[];
 }
 
 export interface World {

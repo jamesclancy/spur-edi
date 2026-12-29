@@ -75,6 +75,7 @@ function config(tenantId: string, routeId: string): CompiledConfig {
     checksum: '',
     builtAt: '2026-12-21T00:00:00.000Z',
     alertRules: [],
+    webhooks: [],
     routes: [
       {
         id: routeId,

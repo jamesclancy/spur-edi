@@ -12,6 +12,7 @@ import {
   routeSettingsSchema,
   SpurError,
   unknownPartnerPolicySchema,
+  WEBHOOK_EVENT_TYPES,
   withoutSecretKeys,
 } from '@spur/domain';
 import type { CompiledConfig } from '@spur/ports';
@@ -147,6 +148,17 @@ const envelopeProfileSchema = z.strictObject({
   settings: envelopeProfileSettingsSchema,
 });
 
+// CR-092: a subscription by SecretStore ref; a URL or secret key fails the strict object.
+const compiledWebhookSchema = z.strictObject({
+  id: idSchema,
+  name: z.string().min(1),
+  events: z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1),
+  partnerIds: z.array(idSchema).optional(),
+  messageTypes: z.array(z.string().min(1)).optional(),
+  includeTest: z.boolean(),
+  secretRef: z.string().min(1),
+});
+
 export const compiledConfigSchema: z.ZodType<CompiledConfig> = withoutSecretKeys(
   z.strictObject({
     tenantId: idSchema,
@@ -164,6 +176,8 @@ export const compiledConfigSchema: z.ZodType<CompiledConfig> = withoutSecretKeys
     channels: z.array(channelSchema),
     // CR-042: a snapshot published before alert rules existed has none.
     alertRules: alertRulesSchema.default([]),
+    // CR-092: a snapshot published before webhook subscriptions existed has none.
+    webhooks: z.array(compiledWebhookSchema).default([]),
   }),
 );
 

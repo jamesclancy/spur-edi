@@ -52,6 +52,7 @@ import { databasePartnersSource } from './partners.ts';
 import { databaseRoutesSource } from './routes.ts';
 import { databaseRulesSource } from './rules.ts';
 import { type ScheduleSync, syncingSnapshots } from './schedules.ts';
+import { databaseWebhooksSource } from './webhooks.ts';
 
 /**
  * The areas that read and write the real stores, per request principal (WP-505: members, keys,
@@ -72,9 +73,9 @@ export interface RealSourcesDeps {
   sourceEnv?: string;
   /** The mapping test bench's sandbox; a QuickJS runtime when absent (WP-202). */
   runtime?: ScriptRuntime;
-  /** Channel secrets (REQ-CH-004) and alert webhook URLs (CR-042). */
+  /** Channel secrets (REQ-CH-004), alert webhook URLs (CR-042) and event webhooks (CR-092). */
   secrets: SecretStore;
-  /** Set under runtime `aws`: alert webhook URLs must be `https` (CR-042). */
+  /** Set under runtime `aws`: alert and event webhook URLs must be `https` (CR-042, CR-092). */
   httpsWebhooksOnly?: boolean;
   /** Channel types: settings schemas, secret fields and connection tests (WP-401). */
   channelRegistry: ChannelRegistry;
@@ -243,5 +244,6 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
       principal.tenantId,
     ),
     alerts: databaseAlertRulesSource(alerts, principal.tenantId),
+    webhooks: databaseWebhooksSource(alerts, principal.tenantId),
   });
 }

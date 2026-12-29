@@ -40,6 +40,8 @@ type Query {
   apiKeys: [ApiKey!]!
   configBundles: [ConfigBundle!]!
   alertRules: [AlertRule!]!   # CR-042
+  webhookSubscriptions: [WebhookSubscription!]!   # CR-092
+  webhookDeliveries(subscriptionId: ID!, first: Int, after: String): WebhookDeliveryConnection!   # CR-092
 }
 
 type Mutation {
@@ -80,6 +82,11 @@ type Mutation {
   revokeApiKey(id: ID!): DeletePayload!
   setAlertRules(rules: [AlertRuleInput!]!): AlertRulesPayload!   # CR-042
   setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!   # CR-042
+  upsertWebhookSubscription(input: WebhookSubscriptionInput!): WebhookSubscriptionPayload!   # CR-092
+  setWebhookUrl(id: ID!, url: String!): WebhookSubscriptionPayload!   # CR-092
+  rotateWebhookSecret(id: ID!): WebhookSecretPayload!   # CR-092
+  deleteWebhookSubscription(id: ID!): DeletePayload!   # CR-092
+  sendTestWebhook(id: ID!): WebhookSubscriptionPayload!   # CR-092
 }
 
 type Artifact {

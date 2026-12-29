@@ -38,6 +38,7 @@ export const FIXTURE_IDS = {
   apiKey: [id('f8', 1)],
   auditEvent: [id('f9', 1)],
   configBundle: [id('fa', 1)],
+  webhook: [id('fb', 1)],
 } as const;
 
 const I = FIXTURE_IDS;
@@ -609,6 +610,18 @@ function acmeData(): TenantData {
         notify: { kind: 'email', to: ['ops@acme.example'] },
       },
       { name: 'Overdue acks', on: { ackOverdue: true }, notify: { kind: 'webhook' } },
+    ],
+    // CR-092: one subscription with nothing stored at its ref yet.
+    webhooks: [
+      {
+        id: I.webhook[0],
+        name: 'ERP',
+        events: ['sent', 'acknowledged'],
+        includeTest: false,
+        active: true,
+        secretRef: `webhook/${I.tenant[0]}/${I.webhook[0]}`,
+        urlSet: false,
+      },
     ],
   };
 }

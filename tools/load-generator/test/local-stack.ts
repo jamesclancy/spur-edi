@@ -111,6 +111,7 @@ export function passthroughConfig(
     checksum: '',
     builtAt: '2026-12-26T00:00:00.000Z',
     alertRules: [],
+    webhooks: [],
     routes: [
       {
         id: id(0xd1),

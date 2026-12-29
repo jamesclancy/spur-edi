@@ -225,7 +225,7 @@ describe('WP-505 tracking counters source', () => {
     expect(listed.counters).toHaveLength(MAX_COUNTER_PAGES);
   });
 
-  it('WP-522 WP-503 WP-502 WP-502b WP-504 realSources builds every area that has left the mock world', () => {
+  it('WP-522 WP-503 WP-502 WP-502b WP-504 WP-811 realSources builds every area that has left the mock world', () => {
     const tracking = createMemoryTrackingStore({ clock });
     const blobs = new MemoryBlobStore({ clock });
     const sources = realSources({
@@ -257,6 +257,7 @@ describe('WP-505 tracking counters source', () => {
       'rules',
       'runs',
       'stats',
+      'webhooks',
     ]);
   });
 });

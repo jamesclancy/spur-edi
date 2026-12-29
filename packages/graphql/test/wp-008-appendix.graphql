@@ -201,3 +201,12 @@ enum AlertNotifyKind { EMAIL WEBHOOK }
 type AlertRule { name: String!, errorCodes: [String!], partnerIds: [ID!], ackOverdue: Boolean!, notifyKind: AlertNotifyKind!, emailTo: [String!]!, webhookSet: Boolean! }
 input AlertRuleInput { name: String!, errorCodes: [String!], partnerIds: [ID!], ackOverdue: Boolean, notifyKind: AlertNotifyKind!, emailTo: [String!] }
 type AlertRulesPayload { rules: [AlertRule!], errors: [UserError!]! }
+
+# ---- event webhooks (CR-092) ----
+enum WebhookEventType { RECEIVED TRANSLATED SENT ACKNOWLEDGED FAILED }
+type WebhookSubscription { id: ID!, name: String!, events: [WebhookEventType!]!, partnerIds: [ID!], messageTypes: [String!], includeTest: Boolean!, active: Boolean!, urlSet: Boolean!, rotationEndsAt: DateTime }
+type WebhookDelivery { id: ID!, at: DateTime!, attempt: Int!, events: Int!, status: Int, outcome: String!, error: String }
+type WebhookDeliveryConnection { pageInfo: PageInfo!, edges: [WebhookDeliveryEdge!]! }
+input WebhookSubscriptionInput { id: ID, name: String!, events: [WebhookEventType!]!, partnerIds: [ID!], messageTypes: [String!], includeTest: Boolean, active: Boolean }
+type WebhookSubscriptionPayload { subscription: WebhookSubscription, errors: [UserError!]! }
+type WebhookSecretPayload { subscription: WebhookSubscription, secret: String, errors: [UserError!]! }

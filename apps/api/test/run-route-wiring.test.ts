@@ -74,6 +74,7 @@ async function wiredApi() {
     checksum: 'x',
     builtAt: deps.clock.now().toISOString(),
     alertRules: [],
+    webhooks: [],
     routes: [route(POLLED, LOCALDIR), route(PUSHED, HTTP_IN)],
     translationRules: [],
     grammars: [],

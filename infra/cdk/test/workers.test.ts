@@ -470,6 +470,8 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       .Variables;
     expect(variables.SPUR_CONSOLE_URL).toBe(`https://${config.domains.console}`);
     expect(variables.SPUR_ALERT_SECRETS_PREFIX).toBe(`spur/${env}/alerts/`);
+    // CR-092: the adapter maps `webhook/` refs; only the api role may use them (api.test.ts).
+    expect(variables.SPUR_WEBHOOK_SECRETS_PREFIX).toBe(`spur/${env}/webhooks/`);
   });
 
   it('REQ-SEC-011 KMS: only Decrypt and GenerateDataKey, on the environment key, through the services each role uses', () => {
