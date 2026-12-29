@@ -23,10 +23,16 @@ WP-816's app; the queries listed in the P8 backlog entry 8; `ERROR_CATALOGUE`; `
    `validate_grammar_file`; both resolve the path inside a root folder given at start
    (`SPUR_MCP_ROOT`) and refuse paths outside it.
 4. Every partner-controlled string in the data block (REQ-MCP-006).
+5. `PAYLOAD_FIELDS` in `apps/mcp/src/payload-tools.ts` holds every payload field REQ-MCP-004 lists:
+   besides WP-816's five, `MappingTestCaseResult.output`, `MappingTestCaseResult.diff`,
+   `DryRunOutput.preview`, `ConfigBundle.downloadUrl` and `PresignedUpload.url`, so the manifest
+   contract test keeps them out of every operation not on the payload-tool allowlist.
 
 ## Acceptance criteria
 - [ ] AC1 Every listed tool and resource answers through persisted operations, pages at 50 by default and
-  200 at most, and leaves out payload fields (REQ-MCP-004, REQ-MCP-005).
+  200 at most, and selects none of the payload fields REQ-MCP-004 lists; the manifest contract test
+  fails on an operation outside the payload-tool allowlist that selects any of the ten
+  (REQ-MCP-004, REQ-MCP-005).
 - [ ] AC2 `explain_error` returns the code, severity, retryable flag and help text from the catalogue for
   each catalogue code (table test over `ERROR_CATALOGUE`).
 - [ ] AC3 `spur://mappings/{id}` as a viewer key answers what the API answers for that role.

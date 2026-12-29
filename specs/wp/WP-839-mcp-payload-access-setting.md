@@ -18,8 +18,10 @@ tool-call headers (WP-815); the download audit (REQ-SEC-008).
 1. The schema field and mutation; domain setting; audit with before and after values.
 2. MCP request detection: the loader keeps each hash's manifest of origin; a setting
    `SPUR_MCP_CLIENT_IDS` lists OAuth client ids whose tokens are MCP (WP-819 sets it); headers from WP-815.
-3. A field guard on `Artifact.tree`, `Artifact.downloadUrl`, `ParseResult.tree` and test case download
-   URLs for MCP requests: setting on, role Operator or above, scope respected; otherwise `FORBIDDEN` with
+3. A field guard on every payload field REQ-MCP-004 lists (`Artifact.tree`, `Artifact.downloadUrl`,
+   `ParseResult.tree`, `MappingTestCase.inputDownloadUrl`, `MappingTestCase.expectedDownloadUrl`,
+   `MappingTestCaseResult.output`, `MappingTestCaseResult.diff`, `DryRunOutput.preview`,
+   `ConfigBundle.downloadUrl`, `PresignedUpload.url`) for MCP requests: setting on, role Operator or above, scope respected; otherwise `FORBIDDEN` with
    `extensions.reason: "MCP_PAYLOAD_ACCESS_OFF"` or the role refusal. The setting is read per request.
 4. Audit entry `mcp.payload_read` per resolved payload field (entity id the artifact id, field name and
    call id in `after`, no content), besides the existing download audit.
@@ -31,7 +33,7 @@ tool-call headers (WP-815); the download audit (REQ-SEC-008).
 - [ ] AC2 With the setting off, an MCP request (each of the three detection rules tested on its own,
   including an MCP manifest document sent with no headers) for `tree` or `downloadUrl` answers
   `FORBIDDEN` with reason `MCP_PAYLOAD_ACCESS_OFF`; the same field from the console's document is
-  served as before.
+  served as before. A table test runs this check for every field in REQ-MCP-004's list.
 - [ ] AC3 With it on, an Operator's MCP request gets the field and one `mcp.payload_read` audit entry per
   artifact and field; a Viewer is refused (REQ-MCP-010, REQ-SEC-008).
 - [ ] AC4 Turning the setting off makes the very next MCP request refuse (no cache across requests).

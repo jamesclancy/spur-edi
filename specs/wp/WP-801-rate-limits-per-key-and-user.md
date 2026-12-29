@@ -14,8 +14,11 @@ limit the MCP server (WP-816 onward) and the synchronous API (WP-821) rely on, s
 
 ## Deliverables
 1. A limiter in `packages/graphql` (or `apps/api` if it needs the tracking store directly): window key
-   `sys.ratelimit` / `<principal kind>:<id>:<yyyymmddhhmm>`, conditional increment with bounded
-   retries, two-minute TTL.
+   `sys.ratelimit` / `<principal kind>:<id>:<yyyymmddhhmm>` for GraphQL requests and
+   `sync:<principal kind>:<id>:<yyyymmddhhmm>` for synchronous REST calls (REQ-API-015), so the two
+   limits count apart; principal kind `api-key` or `user`, in the caller's tenant partition (the nil
+   UUID for a user with no tenant yet); conditional increment with bounded retries, two-minute TTL.
+   As built (#407), `apps/api/src/rate-limit.ts` counts with one atomic `incrementState` (CR-095).
 2. Hooked into the Yoga request path after authentication (unauthenticated requests stay under WAF
    limits) and into the REST entry points that WP-821 adds through one exported function.
 3. Settings: `SPUR_RATE_LIMIT_GRAPHQL_PER_MINUTE` (default 600) and `SPUR_RATE_LIMIT_SYNC_PER_MINUTE`
@@ -32,8 +35,9 @@ limit the MCP server (WP-816 onward) and the synchronous API (WP-821) rely on, s
 - [ ] AC4 When the tracking store fails, the request is served, and a structured log line and the
   metric `RateLimiterUnavailable` record it (fail open, Q-960).
 - [ ] AC5 No state entry, log line or metric holds request content, a key secret or an email.
-- [ ] AC6 Under runtime `memory` and `local` the limiter works with the memory tracking store, so the
-  local stack and tests see the same behaviour.
+- [ ] AC6 The limiter uses the runtime's own tracking store: the memory store under runtime `memory`
+  (unit tests), DynamoDB Local under `local` (the local stack) and DynamoDB under `aws`, so the local
+  stack runs the same conditional increment as a deployment.
 
 ## Test plan
 Unit tests with the memory tracking store and the test clock; one integration test against DynamoDB

@@ -1,5 +1,5 @@
 # WP-838: P8 security review, G7 checklist and gate report
-Phase: P8 · Packages: docs/security (P8 review), docs/runbooks (G7 verification), specs/gates (G7 report template), tools (small check scripts only if a G7 item needs one) · Depends on: WP-801, WP-802, WP-803, WP-804, WP-805, WP-806, WP-807, WP-808, WP-809, WP-810, WP-811, WP-812, WP-813, WP-814, WP-815, WP-816, WP-817, WP-818, WP-819, WP-820, WP-821, WP-822, WP-823, WP-824, WP-825, WP-826, WP-827, WP-828, WP-829, WP-830, WP-831, WP-832, WP-833, WP-834, WP-835, WP-836, WP-837, WP-837b, WP-839, WP-840
+Phase: P8 · Packages: docs/security (P8 review), docs/runbooks (G7 verification), specs/gates (G7 report template), tools (small check scripts only if a G7 item needs one) · Depends on: WP-801, WP-802, WP-803, WP-804, WP-805, WP-806, WP-807, WP-808, WP-809, WP-810, WP-811, WP-812, WP-813, WP-814, WP-815, WP-816, WP-817, WP-818, WP-819, WP-820, WP-821, WP-822, WP-823, WP-824, WP-825, WP-826, WP-827, WP-828, WP-829, WP-830, WP-831, WP-832, WP-833, WP-834, WP-835, WP-836, WP-837, WP-837b, WP-839, WP-840, WP-841
 Requirements: section 17 Gate G7 (items 1 to 7); REQ-SEC-001, REQ-SEC-012, REQ-SEC-014 to REQ-SEC-018; REQ-MCP-001 to REQ-MCP-010; WP-608c as the pattern
 
 ## Goal

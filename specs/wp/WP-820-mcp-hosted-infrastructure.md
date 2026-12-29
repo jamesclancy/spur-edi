@@ -1,5 +1,5 @@
 # WP-820: MCP server: hosted infrastructure, WAF, alarms and runbook
-Phase: P8 · Packages: infra/cdk (MCP stack or construct, deployment setting), docs/runbooks · Depends on: WP-819, WP-602b, WP-603, WP-605, WP-606
+Phase: P8 · Packages: infra/cdk (MCP stack or construct, deployment setting, API bundle and environment), apps/api (local stack default), tools/holdout-runner (local stack environment), docs/runbooks · Depends on: WP-819, WP-602b, WP-603, WP-605, WP-606
 Requirements: REQ-MCP-001, REQ-MCP-009, REQ-SEC-011, REQ-SEC-018; section 16 alarms and runbooks; Q-956; P8 backlog entry 8 ("A hosted server is a new public entry point")
 
 ## Goal
@@ -17,6 +17,14 @@ WP-819's handler; the API edge constructs (WP-602b, WP-603) and the WAF and thro
    WAF web ACL association, stage throttling.
 3. Alarms: error rate, 5xx, throttles; runbook `docs/runbooks/mcp-server.md`.
 4. Smoke test step in the deploy pipeline when enabled.
+5. The MCP manifest on the deployed API, whether or not `mcp.enabled` is set: the API function's bundle
+   ships `apps/mcp/persisted-documents.json` (as it ships the web, CLI and holdout runner manifests,
+   for example at `/var/task/persisted/mcp.json`), and `infra/cdk` sets `SPUR_MCP_PERSISTED_DOCUMENTS`
+   on the API function to that path, so the stdio MCP server (WP-816, merged) works against a deployed
+   stack and the API recognises its requests as MCP requests (REQ-MCP-004, CR-094). The local stack
+   sets it too: `apps/api/src/local.ts` (`pnpm dev`, `pnpm dev:api`) and the holdout runner's local
+   stack environment default it to `apps/mcp/persisted-documents.json` when the environment does not
+   name it.
 
 ## Acceptance criteria
 - [ ] AC1 With `mcp.enabled` false, synth produces no MCP resources (snapshot test).
@@ -26,6 +34,10 @@ WP-819's handler; the API edge constructs (WP-602b, WP-603) and the WAF and thro
 - [ ] AC4 Every alarm has a runbook section.
 - [ ] AC5 Logs written by the handler contain no `Authorization` header or token (log redaction test in
   `apps/mcp`).
+- [ ] AC6 CDK test: in every environment the API function's `SPUR_MCP_PERSISTED_DOCUMENTS` names a
+  file present in its bundle that holds `apps/mcp/persisted-documents.json`; a local stack started
+  without the variable loads the MCP manifest, and an MCP tool call over stdio against it is answered
+  (REQ-API-006, REQ-MCP-004).
 
 ## Test plan
 CDK assertion and snapshot tests; handler log test.

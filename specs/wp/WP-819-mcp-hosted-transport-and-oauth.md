@@ -26,6 +26,13 @@ pre-token trigger (WP-603b, WP-711); `jose` (already in the lockfile) for token 
    such a token as an MCP request and applies the payload setting server-side (CR-094, WP-839).
 6. CDK: a Cognito resource server and an app client for MCP clients (authorization code with PKCE,
    short access-token lifetime, refresh), no change to the console app client.
+7. Before the hosted transport is enabled, a dependency check against ADR-013, recorded in the PR: the
+   SDK's `hono` (4.13.28 in the lockfile) and `@hono/node-server` (2.2.0), transitive dependencies of
+   `@modelcontextprotocol/sdk` 1.32.3, pass the licence gate read from their own installed metadata and
+   osv-scanner reports no high or critical finding for them (ADR-013 conditions 1 and 2), and the PR
+   states how condition 4 is met: either the transport serves through the SDK's own HTTP handling,
+   with `hono` coming in only as the SDK's dependency, or it uses Node's `http` module. If a check
+   fails, stop and raise a question before enabling HTTP.
 
 ## Acceptance criteria
 - [ ] AC1 Requests without a token get 401 with `WWW-Authenticate` pointing at the metadata document;
@@ -42,6 +49,9 @@ pre-token trigger (WP-603b, WP-711); `jose` (already in the lockfile) for token 
   resource's scopes.
 - [ ] AC8 With the tenant's MCP payload access off, a payload tool through the hosted server is refused by
   the API even if the request omits the MCP headers (the token's client id decides, CR-094).
+- [ ] AC9 The licence gate and osv-scanner pass with `hono` and `@hono/node-server` installed; no
+  package other than `apps/mcp` imports either, and `apps/mcp` code imports neither directly unless
+  the PR records why ADR-013 condition 4 still holds (ADR-013).
 
 ## Test plan
 HTTP transport tests with tokens signed by a test key set; session tests; CDK assertions; one test
