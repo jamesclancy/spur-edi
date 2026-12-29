@@ -12,7 +12,7 @@ import { readOnly, short } from './tool-kit.ts';
 // call, and mapping code runs in the CLI's sandbox, which has no network. Every path resolves
 // inside the root; `..`, absolute paths and symbolic links that lead out of it are refused.
 //
-// SPEC-Q-1009: as they make no API request, they write no `audit_event` row; each call writes one
+// Q-1009: as they make no API request, they write no `audit_event` row; each call writes one
 // structured line instead (tool, call id, outcome), never its path, arguments or result.
 
 export const LOCAL_TOOL_NAMES = ['test_mapping_folder', 'validate_grammar_file'] as const;
@@ -113,7 +113,7 @@ async function testFolder(dir: string, only: string | undefined) {
   return {
     passed: report.passed,
     failed: report.failed,
-    // SPEC-Q-1008: each case's output and diff hold document content and are left out.
+    // Q-1008: each case's output and diff hold document content and are left out.
     cases: report.cases.map((c) => ({ name: c.name, passed: c.passed, error: c.error })),
     compileErrors: report.compileErrors,
     warnings: report.warnings,

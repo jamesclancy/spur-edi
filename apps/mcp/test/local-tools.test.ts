@@ -111,7 +111,7 @@ describe('WP-817 local tools', () => {
         (cli.cases as { name: string; passed: boolean }[]).map((c) => [c.name, c.passed]),
       );
       if (name === 'broken') expect(data.failed).toBe(1);
-      // SPEC-Q-1008: no case output or diff, which hold document content.
+      // Q-1008: no case output or diff, which hold document content.
       for (const c of cases) {
         expect(c).not.toHaveProperty('output');
         expect(c).not.toHaveProperty('diff');
