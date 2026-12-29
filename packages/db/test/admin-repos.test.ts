@@ -63,6 +63,39 @@ describe('WP-505 members repository', () => {
     expect(sqlOf()[0]).toMatch(/^insert into "membership"/);
   });
 
+  it('WP-803 AC1 REQ-API-013 remove locks the admin rows, then the target row, then deletes it', async () => {
+    const { db, sqlOf, statements } = fakeDb([[[U], [V]], [[V, 'viewer']], []]);
+    const repo = createMembersRepository(db);
+    const before = await withTenant(db, T, (tx) => repo.remove(tx, T, V));
+    expect(before).toEqual({ userId: V, role: 'viewer' });
+    expect(sqlOf()[0]).toMatch(
+      /"membership"."role" = \$2\) order by "membership"."user_id" asc for update$/,
+    );
+    expect(sqlOf()[1]).toMatch(/^select "user_id", "role" from "membership" where .* for update$/);
+    expect(sqlOf()[2]).toMatch(/^delete from "membership" where/);
+    expect(statements.at(-2)?.params).toEqual([T, V]);
+  });
+
+  it('WP-803 AC4 remove of a non-member or a malformed id returns null and deletes nothing', async () => {
+    const { db, sqlOf } = fakeDb([[[U]], []]);
+    const repo = createMembersRepository(db);
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.remove(tx, T, V)).toBeNull();
+      expect(await repo.remove(tx, T, 'not-a-uuid')).toBeNull();
+    });
+    expect(sqlOf().some((q) => q.startsWith('delete'))).toBe(false);
+  });
+
+  it('WP-803 AC2 #359 remove refuses the last admin with the last-admin message', async () => {
+    const { db, sqlOf } = fakeDb([[[U]], [[U, 'admin']]]);
+    const repo = createMembersRepository(db);
+    await expect(withTenant(db, T, (tx) => repo.remove(tx, T, U))).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message: LAST_ADMIN_MESSAGE,
+    });
+    expect(sqlOf().some((q) => q.startsWith('delete'))).toBe(false);
+  });
+
   it('CR-039 REQ-SEC-013 refreshProfile goes through the security-definer function', async () => {
     const { db, sqlOf, statements } = fakeDb([[]]);
     const repo = createMembersRepository(db);

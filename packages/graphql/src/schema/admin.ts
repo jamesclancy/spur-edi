@@ -490,6 +490,28 @@ builder.mutationFields((t) => ({
       return done('membership', membership.value);
     },
   }),
+  removeMember: t.field({
+    description:
+      "Admin. Refused for the last admin. The user's API keys in this tenant stop working (Q-071).",
+    authScopes: { admin: true },
+    type: DeletePayload,
+    args: { userId: t.arg.id({ required: true }) },
+    resolve: async (_, { userId }, ctx) => {
+      let removed: MembershipRec | null;
+      try {
+        removed = await ctx.sources.admin.removeMember(userId, auditIn(ctx));
+      } catch (error) {
+        // #359: the last admin stays; the refusal is a UserError, as for setRole.
+        if (!isSpurError(error) || error.code !== 'CONFIG_INVALID') throw error;
+        return {
+          deletedId: null,
+          errors: [{ field: ['userId'], code: error.code, message: error.message }],
+        };
+      }
+      if (removed === null) throw notFound('Member', userId);
+      return { deletedId: userId, errors: [] };
+    },
+  }),
   createApiKey: t.field({
     authScopes: { admin: true },
     type: ApiKeySecret,

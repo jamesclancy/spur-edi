@@ -29,6 +29,13 @@ export interface MembersRepository {
    */
   upsert(tx: TenantTx, tenantId: string, row: MemberRow): Promise<void>;
   /**
+   * Deletes the membership of `userId` and returns it as it was, or null when the user is not a
+   * member of the transaction's tenant (WP-803, REQ-API-013). Refuses with CONFIG_INVALID,
+   * deleting nothing, the removal of the tenant's last admin (#359), under the same admin row
+   * lock as `upsert`.
+   */
+  remove(tx: TenantTx, tenantId: string, userId: string): Promise<MemberRow | null>;
+  /**
    * Ids of the app_user rows with this email, across tenants (Q-072). Goes through the
    * security-definer function of migration 0003; returns ids only.
    */
@@ -47,6 +54,30 @@ export const LAST_ADMIN_MESSAGE = 'A tenant must keep at least one admin';
 const memberRow = z
   .object({ userId: z.string(), role: roleSchema })
   .transform((r): MemberRow => ({ userId: r.userId, role: r.role }));
+
+/**
+ * Locks the tenant's admin memberships to the end of the transaction and returns their user
+ * ids (Q-833 follow-up, #359). Every change that can take an admin away (`upsert` to another
+ * role, `remove`) takes this lock first, so two such changes run one after the other and the
+ * second sees the first one's result. Rows are locked in user id order, so they never deadlock.
+ */
+async function lockAdmins(tx: TenantTx, tenantId: string): Promise<string[]> {
+  const admins = await tx
+    .select({ userId: membership.userId })
+    .from(membership)
+    .where(and(eq(membership.tenantId, tenantId), eq(membership.role, 'admin')))
+    .orderBy(asc(membership.userId))
+    .for('update');
+  return admins.map((a) => a.userId);
+}
+
+/** Refuses, with CONFIG_INVALID, a change that leaves no admin but `userId` (#359). */
+function refuseUnlessAnotherAdmin(admins: readonly string[], userId: string): void {
+  if (admins.every((a) => a === userId)) {
+    // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused role change.
+    throw new SpurError('CONFIG_INVALID', LAST_ADMIN_MESSAGE);
+  }
+}
 
 export function createMembersRepository(db: Database): MembersRepository {
   return {
@@ -75,18 +106,8 @@ export function createMembersRepository(db: Database): MembersRepository {
     async upsert(tx, tenantId, row) {
       if (row.role !== 'admin') {
         // Q-833 follow-up: a tenant must keep an admin, else `create-tenant` may assign one.
-        // The admin rows stay locked to the end of the transaction, so two concurrent
-        // demotions run one after the other and the second sees the first one's result.
-        const admins = await tx
-          .select({ userId: membership.userId })
-          .from(membership)
-          .where(and(eq(membership.tenantId, tenantId), eq(membership.role, 'admin')))
-          .orderBy(asc(membership.userId))
-          .for('update');
-        if (admins.some((a) => a.userId === row.userId) && admins.length <= 1) {
-          // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused role change.
-          throw new SpurError('CONFIG_INVALID', LAST_ADMIN_MESSAGE);
-        }
+        const admins = await lockAdmins(tx, tenantId);
+        if (admins.includes(row.userId)) refuseUnlessAnotherAdmin(admins, row.userId);
       }
       await tx
         .insert(membership)
@@ -95,6 +116,24 @@ export function createMembersRepository(db: Database): MembersRepository {
           target: [membership.tenantId, membership.userId],
           set: { role: row.role },
         });
+    },
+    async remove(tx, tenantId, userId) {
+      if (!idSchema.safeParse(userId).success) return null;
+      // The admin lock first, as `upsert` takes it, then the member's own row: a concurrent
+      // promotion or demotion of this member waits, so the role checked is the role deleted.
+      const admins = await lockAdmins(tx, tenantId);
+      const [row] = await tx
+        .select({ userId: membership.userId, role: membership.role })
+        .from(membership)
+        .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)))
+        .for('update');
+      if (row === undefined) return null;
+      const before = memberRow.parse(row);
+      if (before.role === 'admin') refuseUnlessAnotherAdmin(admins, userId);
+      await tx
+        .delete(membership)
+        .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)));
+      return before;
     },
     async userIdsByEmail(email) {
       const { rows } = await db.execute(sql`SELECT id FROM spur_app_user_ids_by_email(${email})`);

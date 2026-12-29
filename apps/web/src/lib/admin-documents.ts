@@ -61,6 +61,20 @@ export const SetRoleMutation = graphql(`
   }
 `);
 
+/** CR-087 (WP-803): removes a member; the last admin is refused with a UserError. */
+export const RemoveMemberMutation = graphql(`
+  mutation RemoveMember($userId: ID!) {
+    removeMember(userId: $userId) {
+      deletedId
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
 /** CR-041: turns the tenant's MFA requirement on or off (admins; turning on needs MFA). */
 export const SetTenantMfaRequiredMutation = graphql(`
   mutation SetTenantMfaRequired($required: Boolean!) {

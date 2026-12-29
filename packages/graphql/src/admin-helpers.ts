@@ -34,6 +34,17 @@ export function membershipAudit(
   };
 }
 
+/** `removeMember` (WP-803, REQ-API-013): the membership as it was; no after image. */
+export function memberRemovedAudit(userId: string, before: Role): AuditEntry {
+  return {
+    action: 'removeMember',
+    entityType: 'membership',
+    entityId: userId,
+    before: { userId, role: before },
+    after: null,
+  };
+}
+
 /** What an audit image keeps of an API key: never the secret or its hash (REQ-SEC-005). */
 const keyImage = (k: ApiKeyRec) => ({
   name: k.name,

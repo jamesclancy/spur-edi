@@ -4,6 +4,7 @@ import {
   apiKeyCreatedAudit,
   apiKeyRevokedAudit,
   keysetSlice,
+  memberRemovedAudit,
   membershipAudit,
   tenantMfaAudit,
 } from '../admin-helpers.ts';
@@ -126,6 +127,18 @@ function mockAdminSource(
       if (existing === undefined) world.memberships.push(membership);
       await record(membershipAudit(action, userId, before, role));
       return membership;
+    },
+    async removeMember(userId, record) {
+      const existing = mine().find((m) => m.userId === userId);
+      if (existing === undefined) return null;
+      // #359: as the Postgres members repository, the last admin stays.
+      const admins = mine().filter((m) => m.role === 'admin');
+      if (existing.role === 'admin' && admins.length <= 1) {
+        throw new SpurError('CONFIG_INVALID', 'A tenant must keep at least one admin');
+      }
+      world.memberships.splice(world.memberships.indexOf(existing), 1);
+      await record(memberRemovedAudit(userId, existing.role));
+      return existing;
     },
     userIdsByEmail: async (email) =>
       world.users.filter((u) => u.email.toLowerCase() === email.toLowerCase()).map((u) => u.id),

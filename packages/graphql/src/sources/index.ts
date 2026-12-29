@@ -649,6 +649,13 @@ export interface AdminSource {
     options: { requireMember: boolean; action: string },
     record: RecordAudit,
   ): Promise<MembershipRec | null>;
+  /**
+   * Deletes the membership of `userId` in the request's tenant and audits it with the before
+   * image, in one transaction (WP-803, REQ-API-013). Returns the removed membership, or null
+   * when the user is not a member. Throws CONFIG_INVALID, changing nothing, for the tenant's
+   * last admin (#359). The removed user's API keys stop authenticating by Q-071.
+   */
+  removeMember(userId: string, record: RecordAudit): Promise<MembershipRec | null>;
   /** Ids of the users with this email who have signed in once, across tenants (Q-072). */
   userIdsByEmail(email: string): Promise<string[]>;
   apiKeys(): Promise<ApiKeyRec[]>;

@@ -77,6 +77,7 @@ type Mutation {
   applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
   inviteUser(email: String!, role: Role!): MembershipPayload!
   setRole(userId: ID!, role: Role!): MembershipPayload!
+  removeMember(userId: ID!): DeletePayload!   # CR-087
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
   setTenantMfaRequired(required: Boolean!): TenantPayload!   # CR-041
   revokeApiKey(id: ID!): DeletePayload!

@@ -16,6 +16,7 @@ import {
   apiKeyRevokedAudit,
   forbidden,
   type MembershipRec,
+  memberRemovedAudit,
   membershipAudit,
 } from '@spur/graphql';
 import type { Clock } from '@spur/ports';
@@ -81,6 +82,14 @@ export function databaseAdminSource(
         await members.upsert(tx, tenant(), { userId, role });
         await record(membershipAudit(action, userId, before?.role ?? null, role), tx);
         return membership(userId, role);
+      }),
+    removeMember: (userId, record) =>
+      inTenant(async (tx) => {
+        // WP-803: the delete and its audit row commit together; a refusal writes neither.
+        const before = await members.remove(tx, tenant(), userId);
+        if (before === null) return null;
+        await record(memberRemovedAudit(userId, before.role), tx);
+        return membership(userId, before.role);
       }),
     userIdsByEmail: (email) => members.userIdsByEmail(email),
     apiKeys: () => inTenant(async (tx) => (await apiKeys.list(tx)).map(toKey)),

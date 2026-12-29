@@ -1,6 +1,7 @@
 export {
   apiKeyCreatedAudit,
   apiKeyRevokedAudit,
+  memberRemovedAudit,
   membershipAudit,
   tenantMfaAudit,
 } from './admin-helpers.ts';

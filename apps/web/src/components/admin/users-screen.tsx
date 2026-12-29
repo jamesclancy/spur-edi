@@ -3,7 +3,11 @@ import { Button, cn, type FormUserError, focusRing, Input, RoleGate } from '@spu
 import { type FormEvent, useId, useState } from 'react';
 import type { AdminMembersQuery, Role } from '../../gql/graphql';
 import { ROLE_OPTIONS, roleLabel } from '../../lib/admin';
-import { InviteUserMutation, SetRoleMutation } from '../../lib/admin-documents';
+import {
+  InviteUserMutation,
+  RemoveMemberMutation,
+  SetRoleMutation,
+} from '../../lib/admin-documents';
 import { ConfigDialog } from '../config/config-dialog';
 import { useConfigClient } from '../config/use-config-client';
 import { UrlDataTable } from '../url-data-table';
@@ -21,7 +25,22 @@ const failure = (error: unknown, action: string): FormUserError => ({
   message: error instanceof Error ? error.message : `${action} failed`,
 });
 
-/** Users (section 14 Users and keys): members with role, invite, change role (REQ-WEB-005). */
+/** How the screen names a member: their name, else their email. */
+const whoOf = (member: MemberRow) => member.user.name ?? member.user.email;
+
+/**
+ * True when removing `member` could leave the tenant without an admin, judged on the rows
+ * shown (WP-803 AC5). Another admin on a later page hides the action too, which errs on the
+ * safe side; the API refuses the last admin whatever the console shows (#359).
+ */
+export function isLastAdmin(member: MemberRow, members: readonly MemberRow[]): boolean {
+  return member.role === 'ADMIN' && members.filter((m) => m.role === 'ADMIN').length <= 1;
+}
+
+/**
+ * Users (section 14 Users and keys): members with role, invite, change role (REQ-WEB-005) and
+ * remove (REQ-WEB-014, WP-803).
+ */
 export function UsersScreen({
   members,
   pageInfo,
@@ -30,6 +49,7 @@ export function UsersScreen({
   pageInfo: { hasNextPage: boolean; endCursor?: string | null };
 }) {
   const [changing, setChanging] = useState<{ member: MemberRow; role: Role } | null>(null);
+  const [removing, setRemoving] = useState<MemberRow | null>(null);
   return (
     <RoleGate capability="manageUsers">
       <div className="mt-4 flex flex-col gap-6">
@@ -56,8 +76,23 @@ export function UsersScreen({
                 />
               ),
             },
+            {
+              id: 'remove',
+              header: 'Remove',
+              cell: ({ row }) =>
+                isLastAdmin(row.original, members) ? null : (
+                  <Button
+                    variant="secondary"
+                    aria-label={`Remove ${whoOf(row.original)}`}
+                    onClick={() => setRemoving(row.original)}
+                  >
+                    Remove
+                  </Button>
+                ),
+            },
           ]}
         />
+        {removing && <ConfirmRemove member={removing} onClose={() => setRemoving(null)} />}
         {changing && (
           <ConfirmRole
             member={changing.member}
@@ -73,7 +108,7 @@ export function UsersScreen({
 function RoleSelect({ member, onPick }: { member: MemberRow; onPick(role: Role): void }) {
   const id = useId();
   const [role, setRole] = useState<Role>(member.role);
-  const who = member.user.name ?? member.user.email;
+  const who = whoOf(member);
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={id} className="sr-only">
@@ -216,7 +251,7 @@ function ConfirmRole({
   const { send, done } = useConfigClient();
   const [errors, setErrors] = useState<FormUserError[]>([]);
   const [busy, setBusy] = useState(false);
-  const who = member.user.name ?? member.user.email;
+  const who = whoOf(member);
   const confirm = async () => {
     setBusy(true);
     try {
@@ -249,6 +284,53 @@ function ConfirmRole({
       <div className="flex gap-2">
         <Button onClick={confirm} disabled={busy}>
           Change to {roleLabel(role)}
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </ConfigDialog>
+  );
+}
+
+/** Confirmation naming the member before `removeMember` (CR-087, REQ-WEB-014). */
+function ConfirmRemove({ member, onClose }: { member: MemberRow; onClose(): void }) {
+  const { send, done } = useConfigClient();
+  const [errors, setErrors] = useState<FormUserError[]>([]);
+  const [busy, setBusy] = useState(false);
+  const who = whoOf(member);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      const { removeMember } = await send(RemoveMemberMutation, { userId: member.user.id });
+      setErrors(removeMember.errors);
+      if (removeMember.errors.length === 0) {
+        done();
+        onClose();
+      }
+    } catch (error) {
+      setErrors([failure(error, 'The removal')]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ConfigDialog
+      title={`Remove ${who}`}
+      description={`Remove ${who} from this tenant? They lose access on their next request, and API keys they created stop working. The removal is audited.`}
+      open
+      onOpenChange={onClose}
+    >
+      {errors.length > 0 && (
+        <ul role="alert" className="mb-3 text-sm text-danger">
+          {errors.map((e) => (
+            <li key={e.message}>{e.message}</li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Button onClick={confirm} disabled={busy}>
+          Remove member
         </Button>
         <Button variant="secondary" onClick={onClose}>
           Cancel

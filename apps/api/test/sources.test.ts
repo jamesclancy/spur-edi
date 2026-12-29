@@ -43,6 +43,10 @@ function repos() {
       if (found) found.role = row.role;
       else members.push({ ...row });
     },
+    remove: async (_, __, userId) => {
+      const i = members.findIndex((m) => m.userId === userId);
+      return i < 0 ? null : (members.splice(i, 1)[0] ?? null);
+    },
     userIdsByEmail: async (email) => (email === 'bob@acme.test' ? [U.bob] : []),
     refreshProfile: async () => {},
   };
@@ -135,6 +139,34 @@ describe('WP-505 database admin source', () => {
       hasNextPage: true,
     });
     expect(await source.userIdsByEmail('bob@acme.test')).toEqual([U.bob]);
+  });
+
+  it('WP-803 AC1 REQ-API-008 removeMember audits the before image inside the tenant transaction', async () => {
+    const r = repos();
+    const source = databaseAdminSource(r.all, T.acme, clock);
+    const { entries, record } = recorder();
+    expect(await source.removeMember(U.bob, record)).toBeNull();
+    expect(entries).toEqual([]);
+    await source.setMembership(U.bob, 'operator', { requireMember: false, action: 'x' }, record);
+    entries.length = 0;
+    expect(await source.removeMember(U.bob, record)).toEqual({
+      tenantId: T.acme,
+      userId: U.bob,
+      role: 'operator',
+    });
+    expect(entries).toEqual([
+      {
+        entry: {
+          action: 'removeMember',
+          entityType: 'membership',
+          entityId: U.bob,
+          before: { userId: U.bob, role: 'operator' },
+          after: null,
+        },
+        tx: TX,
+      },
+    ]);
+    expect((await source.members(10, null)).items.map((m) => m.userId)).toEqual([U.ada]);
   });
 
   it('REQ-SEC-005 createApiKey stores a hash of the returned secret and audits no secret', async () => {

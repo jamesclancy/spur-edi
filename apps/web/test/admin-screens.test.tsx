@@ -192,6 +192,82 @@ describe('AC1 users', () => {
   });
 });
 
+describe('WP-803 AC5 remove member', () => {
+  const members = [
+    { role: 'ADMIN' as const, user: ADA },
+    { role: 'OPERATOR' as const, user: OTTO },
+  ];
+  const removeButtons = () => screen.queryAllByRole('button', { name: /^Remove / });
+
+  it('WP-803 AC5 REQ-WEB-014 removing a member asks for a confirmation naming them, then calls removeMember', async () => {
+    answers.RemoveMember = ({ userId }) => ({ removeMember: { deletedId: userId, errors: [] } });
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove otto@acme.example' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove otto@acme.example' });
+    has(dialog, 'Remove otto@acme.example from this tenant?');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(ops('RemoveMember')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove otto@acme.example' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove member' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(ops('RemoveMember')).toEqual([{ userId: 'u2' }]);
+    expect(nav.refresh).toHaveBeenCalled();
+  });
+
+  it('WP-803 AC5 REQ-WEB-004 the remove action is hidden for the last admin', () => {
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    expect(removeButtons().map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove otto@acme.example',
+    ]);
+  });
+
+  it('WP-803 AC5 with two admins each may be removed', () => {
+    const two = [
+      ...members,
+      { role: 'ADMIN' as const, user: { ...OTTO, id: 'u3', email: 'eve@acme.example' } },
+    ];
+    renderAdmin(<UsersScreen members={two} pageInfo={{ hasNextPage: false }} />);
+    expect(removeButtons()).toHaveLength(3);
+  });
+
+  it.each(['DEVELOPER', 'OPERATOR', 'VIEWER'] as const)(
+    'WP-803 AC5 REQ-WEB-004 the remove action is hidden for a %s',
+    (role) => {
+      render(
+        <TenantProviders tenant="acme" role={role}>
+          <UsersScreen members={members} pageInfo={{ hasNextPage: false }} />
+        </TenantProviders>,
+      );
+      expect(removeButtons()).toEqual([]);
+    },
+  );
+
+  it('WP-803 AC2 a refused removal stays in the dialog with the message', async () => {
+    answers.RemoveMember = () => ({
+      removeMember: {
+        deletedId: null,
+        errors: [
+          {
+            field: ['userId'],
+            code: 'CONFIG_INVALID',
+            message: 'A tenant must keep at least one admin',
+          },
+        ],
+      },
+    });
+    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove otto@acme.example' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove member' }));
+    has(
+      await within(screen.getByRole('dialog')).findByRole('alert'),
+      'A tenant must keep at least one admin',
+    );
+    expect(nav.refresh).not.toHaveBeenCalled();
+  });
+});
+
 describe('AC2 API keys', () => {
   const keys = [
     {

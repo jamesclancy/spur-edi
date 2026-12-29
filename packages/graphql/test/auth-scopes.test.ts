@@ -69,6 +69,8 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose'> = {
   setRole: MATRIX.access,
   createApiKey: MATRIX.access,
   revokeApiKey: MATRIX.access,
+  // CR-087, section 15 "Invitations, member removal": admins remove members (WP-803).
+  removeMember: MATRIX.access,
 };
 
 const PURPOSE_ROLES: Record<string, Role> = {

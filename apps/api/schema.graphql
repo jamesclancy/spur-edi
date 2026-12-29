@@ -1171,6 +1171,11 @@ type Mutation {
   applyConfigImport(uploadKey: String!, expectedDiffHash: String!): RunPayload!
   inviteUser(email: String!, role: Role!): MembershipPayload!
   setRole(userId: ID!, role: Role!): MembershipPayload!
+
+  """
+  Admin. Refused for the last admin. The user's API keys in this tenant stop working (Q-071).
+  """
+  removeMember(userId: ID!): DeletePayload!
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
 
   """
