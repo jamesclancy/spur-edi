@@ -26,6 +26,9 @@ export function printMapping(graph: MappingGraph): string {
   ].join('\n');
 }
 
+/** One step as the printer writes it, at no indent (the canvas's step list shows it). */
+export const printStep = (s: Step): string => step(s, '').join('\n');
+
 const messageRef = (ref: MessageRef): string =>
   `{ editype: ${quote(ref.editype)}, messageType: ${quote(ref.messageType)} }`;
 
