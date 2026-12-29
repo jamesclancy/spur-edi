@@ -155,8 +155,9 @@ P8 (v1.2) builds the eight features of `specs/backlog/P8.md`, decided by the spe
 | WP-836 | Visual mapper 7: keyboard, accessibility, journeys | 835 | Section 10 example built by keyboard and published; axe clean |
 | WP-837 | Holdout runner support for set E: webhooks and synchronous calls (CR-093) | 813, 821, 314f, 314i, 314m | Webhook expectations with signature checks; `sync` steps |
 | WP-837b | Holdout runner support for set E: the `mcp` step (CR-093) | 837, 818, 819, 840 | Scripted MCP client: tool results, role and elicitation refusals, no payload with the setting off, one audit entry per call |
-| WP-838 | P8 security review, G7 checklist and report | 801 to 837, 837b, 839, 840, 841, 842 | Every G7 item mapped to evidence; no open high or critical finding; Gate G7 |
+| WP-838 | P8 security review, G7 checklist and report | 801 to 837, 837b, 839, 840, 841, 841b, 842 | Every G7 item mapped to evidence; no open high or critical finding; Gate G7 |
 | WP-839 | MCP payload access: tenant setting, enforcement, audit, console (CR-094, Q-957) | 816, 815, 711, 513 | Off by default; refused unless on and Operator or above; every read audited; off takes effect at once |
 | WP-840 | MCP payload tools behind the tenant setting | 839, 817 | Trees and file contents up to 256 KiB, marked as data; no presigned URL to the model |
 | WP-841 | Revoke a removed member's API keys (spec owner, 2026-12-29) | 803 | Keys revoked in the removal's transaction; re-adding never revives them; one audit entry per key |
+| WP-841b | Key revocation hardening: explicit tenant filter, create-during-removal race (spec owner, 2026-12-29) | 841 | `revokeByCreator` filters by tenant with RLS bypassed; a key created during its creator's removal is revoked or refused |
 | WP-842 | Payload viewer with a Format toggle (spec owner, 2026-12-29) | 504, 507, 508, 514 | Text payloads inline; Raw unchanged; Format whitespace-only; no HTML rendering; 256 KiB per load; Operator and above; audited as a download |
