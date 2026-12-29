@@ -4,6 +4,7 @@ import type { AcknowledgementSettings } from '@spur/domain';
 import type { GrammarDocument } from '@spur/grammar';
 import type { Artifact, CompiledConfig } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
+import { MAX_CHUNK_DOCUMENTS } from '../../src/chunks.ts';
 import { createRunFunctions, LEASE_SECONDS } from '../../src/index.ts';
 import {
   ACK_997,
@@ -622,24 +623,32 @@ describe('retry', () => {
     expect(new Set(documents.map((d) => d.tree?.key.split(`/${id}/`)[1]))).toEqual(
       new Set([`${run.id}/1.cdx`]),
     );
-  });
+    // The retry parses a whole middle chunk of 500 documents, which is the point of the test: 0.9 s
+    // here, 16 s on a loaded CI runner under coverage, near the 20 s default.
+  }, 45_000);
 
   it('Q-259 a document of a chunk is retried from the file its chunk was cut from', async () => {
     const world = await flowWorld();
     // Every document fails before its mapping would run.
     await publish(world, { translationRules: [] });
+    // Two chunks: the second is cut at a non-zero offset of the file and holds three documents, so
+    // the retried one is neither the first nor the last of its chunk. Every further document only
+    // adds time: on a loaded CI runner 1,200 of them took more than 30 s.
     const { id } = await pushAndWork(
       world,
-      interchange(Array.from({ length: MANY }, (_, i) => ordersMessage(`${i + 1}`))),
+      interchange(
+        Array.from({ length: MAX_CHUNK_DOCUMENTS + 3 }, (_, i) => ordersMessage(`${i + 1}`)),
+      ),
     );
     const documents = await documentsOf(world, chunkIds(id)[1] ?? '');
-    const failed = documents[199] as Artifact;
+    expect(documents).toHaveLength(3);
+    const failed = documents[1] as Artifact;
     expect(failed.error?.code).toBe('NO_TRANSLATION');
     await publishMapping(world, FIXED);
     await retry(world, failed.id);
     await work(world);
     expect(await artifact(world, failed.id)).toMatchObject({ status: 'ok' });
-    expect(await orderNumbers(world.folders.out)).toEqual(['FIXED-PO-700']);
+    expect(await orderNumbers(world.folders.out)).toEqual([`FIXED-PO-${MAX_CHUNK_DOCUMENTS + 2}`]);
   }, 30_000);
 
   it('REQ-ENG-001 REQ-API-004 AC6 an artifact not in error is reported and stays as it is', async () => {

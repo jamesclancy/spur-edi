@@ -26,7 +26,6 @@ import {
   work,
 } from './support.ts';
 
-const BROKEN = mappingSource("throw new Error('broken');");
 const FIXED = mappingSource("return order('FIXED-' + po);");
 /** One more root than a send batch holds, so a bulk run sends two batches. */
 const ROOTS = 11;
@@ -44,13 +43,19 @@ const routesWith = async (
   await publish(world, { routes: routes.map((r) => ({ ...r, ...change })) });
 };
 
-/** `ROOTS` documents in error, each from one file of `ROOTS` messages; the mapping is then fixed. */
+/**
+ * `ROOTS` documents in error, each from one file of `ROOTS` messages; a mapping is then published.
+ * They fail for want of a translation rule rather than with a throwing mapping: the retry is the
+ * same, and the first pass starts no script worker, which is most of what these tests cost.
+ */
 async function failedDocuments(world: FlowWorld): Promise<string[]> {
+  await publish(world, { translationRules: [] });
   const body = interchange(Array.from({ length: ROOTS }, (_, i) => ordersMessage(`${i + 1}`)));
   const file = await pushAndWork(world, body);
-  const ids = (await documentsOf(world, file.id)).map((d) => d.id);
-  expect(ids).toHaveLength(ROOTS);
+  const documents = await documentsOf(world, file.id);
+  expect(documents.map((d) => d.error?.code)).toEqual(Array(ROOTS).fill('NO_TRANSLATION'));
   await publishMapping(world, FIXED);
+  const ids = documents.map((d) => d.id);
   return ids;
 }
 
@@ -110,7 +115,7 @@ async function bulkRunId(world: World, trigger: 'retry' | 'reprocess'): Promise<
 
 describe('a bulk run killed after its seal (Q-295)', () => {
   it('Q-293 Q-295 AC2 REQ-ENG-004 NFR-09 a retry killed before its first send has every root processed once by the net, and the run completes once', async () => {
-    const world = await flowWorld({ mapping: BROKEN });
+    const world = await flowWorld();
     const ids = await failedDocuments(world);
     let runId: string | undefined;
     const completed = completions(world.adapters.tracking, () => runId);
@@ -145,7 +150,7 @@ describe('a bulk run killed after its seal (Q-295)', () => {
   });
 
   it('Q-293 Q-295 AC2 REQ-ENG-005 a retry killed between two send batches finishes the sent roots, the net sends the rest, and the run completes once', async () => {
-    const world = await flowWorld({ mapping: BROKEN });
+    const world = await flowWorld();
     const ids = await failedDocuments(world);
     let runId: string | undefined;
     const completed = completions(world.adapters.tracking, () => runId);
@@ -212,7 +217,7 @@ describe('a bulk run killed after its seal (Q-295)', () => {
 
 describe('seal, send, check (Q-295)', () => {
   it('Q-295 CR-031 AC3a a batch whose send throws is undone and reported, the other batch is sent, and the run completes once its sent roots finish', async () => {
-    const world = await flowWorld({ mapping: BROKEN });
+    const world = await flowWorld();
     const ids = await failedDocuments(world);
     let process = 0;
     onSend(world, async (send, name, jobs, opts) => {
@@ -248,7 +253,7 @@ describe('seal, send, check (Q-295)', () => {
   });
 
   it('Q-295 CR-031 AC3b the run is sealed before its first job is sent, and roots that finish before the last batch do not complete it', async () => {
-    const world = await flowWorld({ mapping: BROKEN });
+    const world = await flowWorld();
     const ids = await failedDocuments(world);
     const { tracking } = world.adapters;
     const order: string[] = [];
@@ -287,7 +292,7 @@ describe('seal, send, check (Q-295)', () => {
   });
 
   it('Q-295 CR-031 AC3b a retry killed before its seal leaves the run running and open, even once the net has run its roots', async () => {
-    const world = await flowWorld({ mapping: BROKEN });
+    const world = await flowWorld();
     const ids = await failedDocuments(world);
     const { deps } = crashAfter(world, 'tracking.transitionStatus', 1);
     await expect(createRunFunctions(deps).retryArtifacts(TENANT, ids, ACTOR)).rejects.toThrow();
