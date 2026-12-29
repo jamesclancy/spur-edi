@@ -80,6 +80,19 @@ export const apiEnvSchema = z
           .map((p) => p.trim())
           .filter((p) => p !== ''),
       ),
+    /**
+     * Comma-separated paths of the MCP server's persisted-document manifest (WP-816, REQ-MCP-004);
+     * its hashes are trusted and recorded as MCP documents (CR-094). Optional.
+     */
+    SPUR_MCP_PERSISTED_DOCUMENTS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((p) => p.trim())
+          .filter((p) => p !== ''),
+      ),
   })
   .refine((e) => e.SPUR_ENV !== 'production' || e.SPUR_PERSISTED_DOCUMENTS.length > 0, {
     path: ['SPUR_PERSISTED_DOCUMENTS'],

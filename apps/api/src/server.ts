@@ -39,6 +39,11 @@ export interface ApiServerDeps {
   production: boolean;
   /** Hash to document text, from the web and CLI builds' manifests (REQ-API-006). */
   persistedDocuments?: PersistedDocuments;
+  /**
+   * The hashes of `persistedDocuments` that came from the MCP manifest (WP-816): a request for one
+   * is an MCP request whatever headers it sends (CR-094); WP-839 guards payload fields on it.
+   */
+  mcpDocuments?: ReadonlySet<string>;
   /** Postgres reachable and adapters constructed (`/readyz`); a throw counts as not ready. */
   ready: () => Promise<boolean>;
   logger: Logger;

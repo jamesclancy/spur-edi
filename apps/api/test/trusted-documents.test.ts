@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseApiEnv } from '../src/config.ts';
-import { loadPersistedDocuments, parsePersistedManifest } from '../src/persisted-documents.ts';
+import {
+  isMcpDocument,
+  loadPersistedDocumentSet,
+  loadPersistedDocuments,
+  parsePersistedManifest,
+} from '../src/persisted-documents.ts';
 import { gql, hashOf, MANIFEST, sign, testServer } from './fakes.ts';
 
 const acme = async () => ({ authorization: `Bearer ${await sign()}`, 'x-spur-tenant': 'acme' });
@@ -153,6 +158,30 @@ describe('AC8 REQ-API-006 REQ-CON-003 persisted-document configuration', () => {
       const merged = loadPersistedDocuments([MANIFEST, path]);
       expect(merged.get(hashOf(cli))).toBe(cli);
       expect(merged.get(hashOf(ME))).toBe(ME);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-API-006 REQ-MCP-004 WP-816 the MCP manifest loads beside the others and its hashes are recorded', () => {
+    const mcp = 'query McpRuns { runs { edges { node { id } } } }';
+    const dir = mkdtempSync(join(tmpdir(), 'spur-wp816-'));
+    try {
+      const path = join(dir, 'mcp.json');
+      writeFileSync(path, JSON.stringify({ [`sha256:${hashOf(mcp)}`]: mcp, [hashOf(ME)]: ME }));
+      const set = loadPersistedDocumentSet([MANIFEST], [path]);
+      expect(set.documents.get(hashOf(mcp))).toBe(mcp);
+      expect(set.documents.get(hashOf(AC7))).toBe(AC7);
+      expect(isMcpDocument(set, `sha256:${hashOf(mcp)}`)).toBe(true);
+      expect(isMcpDocument(set, hashOf(mcp))).toBe(true);
+      // A document in both manifests counts as MCP (CR-094: conservative).
+      expect(isMcpDocument(set, hashOf(ME))).toBe(true);
+      expect(isMcpDocument(set, hashOf(AC7))).toBe(false);
+      expect(isMcpDocument(set, 'not-a-hash')).toBe(false);
+      expect(loadPersistedDocumentSet([MANIFEST], []).mcp.size).toBe(0);
+      expect(
+        parseApiEnv({ SPUR_DATABASE_URL: DOWN, SPUR_MCP_PERSISTED_DOCUMENTS: ' mcp.json , ' }),
+      ).toMatchObject({ SPUR_MCP_PERSISTED_DOCUMENTS: ['mcp.json'] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

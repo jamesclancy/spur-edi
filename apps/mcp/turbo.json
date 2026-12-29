@@ -1,0 +1,29 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "codegen": {
+      "inputs": [
+        "codegen.ts",
+        "src/**/*.ts",
+        "!src/gql/**",
+        "$TURBO_ROOT$/apps/api/schema.graphql"
+      ],
+      "outputs": ["src/gql/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "codegen"]
+    },
+    "test": {
+      "dependsOn": ["^build", "codegen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/schema.graphql",
+        "$TURBO_ROOT$/apps/api/src/**",
+        "$TURBO_ROOT$/apps/api/test/**",
+        "$TURBO_ROOT$/pnpm-lock.yaml",
+        "$TURBO_ROOT$/pnpm-workspace.yaml"
+      ]
+    }
+  }
+}

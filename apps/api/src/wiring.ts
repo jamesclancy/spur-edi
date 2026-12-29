@@ -37,7 +37,7 @@ import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
 import { type ApiEnv, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { dbToolCallWriter } from './mcp-audit.ts';
-import { loadPersistedDocuments } from './persisted-documents.ts';
+import { loadPersistedDocumentSet } from './persisted-documents.ts';
 import { createRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import {
@@ -270,6 +270,11 @@ export function buildApi(
     logger,
     metrics: stdoutMetrics,
   });
+  // REQ-API-006: the app manifests and the MCP server's, whose hashes are recorded (WP-816).
+  const trusted = loadPersistedDocumentSet(
+    env.SPUR_PERSISTED_DOCUMENTS,
+    env.SPUR_MCP_PERSISTED_DOCUMENTS,
+  );
   const yoga = createApiServer({
     rateLimiter,
     authenticator: createAuthenticator({
@@ -284,7 +289,8 @@ export function buildApi(
     }),
     clock: adapters.clock,
     production: env.SPUR_ENV === 'production',
-    persistedDocuments: loadPersistedDocuments(env.SPUR_PERSISTED_DOCUMENTS),
+    persistedDocuments: trusted.documents,
+    mcpDocuments: trusted.mcp,
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     // Q-716: with retention tagging on, the console must also send the staging tag header.

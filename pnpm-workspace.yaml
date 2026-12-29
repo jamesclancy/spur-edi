@@ -44,6 +44,8 @@ catalog:
   # allowlist); 7.56.1 pins minimatch 10.0.3 (ISC). Its minimatch and lodash are overridden below
   # to clear osv advisories. dependabot.yml ignores later releases.
   "@microsoft/api-extractor": 7.56.1
+  # ADR-013 (Q-958, WP-816): the official MCP TypeScript SDK, exact pin, imported by apps/mcp only.
+  "@modelcontextprotocol/sdk": 1.32.3
   "@monaco-editor/react": 4.7.0
   "@opensearch-project/opensearch": 3.10.0
   # WP-603, Q-695: the OpenNext AWS build adapter for apps/web (build-time only; ADR-011).

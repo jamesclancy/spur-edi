@@ -46,6 +46,40 @@ export function parsePersistedManifest(json: unknown, source: string): Map<strin
   return documents;
 }
 
+/**
+ * The trusted documents and the hashes that came from the MCP manifest (WP-816, CR-094). A
+ * document from the MCP manifest marks its request as an MCP request whatever headers it carries,
+ * so the API can tell without trusting the client (WP-839 enforces payload access on it).
+ */
+export interface PersistedDocumentSet {
+  documents: PersistedDocuments;
+  mcp: ReadonlySet<string>;
+}
+
+/**
+ * Loads the app manifests (`SPUR_PERSISTED_DOCUMENTS`) and the MCP server's manifest
+ * (`SPUR_MCP_PERSISTED_DOCUMENTS`) into one document map, recording each MCP hash. A hash that
+ * is in both counts as MCP.
+ */
+export function loadPersistedDocumentSet(
+  paths: readonly string[],
+  mcpPaths: readonly string[],
+): PersistedDocumentSet {
+  const documents = new Map(loadPersistedDocuments(paths));
+  const mcp = new Set<string>();
+  for (const [hash, text] of loadPersistedDocuments(mcpPaths)) {
+    documents.set(hash, text);
+    mcp.add(hash);
+  }
+  return { documents, mcp };
+}
+
+/** Whether a persisted document id names a document of the MCP manifest. */
+export function isMcpDocument(set: Pick<PersistedDocumentSet, 'mcp'>, id: string): boolean {
+  const key = persistedDocumentKey(id);
+  return key !== null && set.mcp.has(key);
+}
+
 /** Loads and merges the manifests of the web and CLI builds (`SPUR_PERSISTED_DOCUMENTS`). */
 export function loadPersistedDocuments(paths: readonly string[]): PersistedDocuments {
   const documents = new Map<string, string>();
