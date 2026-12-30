@@ -3,9 +3,13 @@ import { type ClockLike, newId, type PresignPutMetaLike, SpurError } from '@spur
 import {
   apiKeyCreatedAudit,
   apiKeyRevokedAudit,
+  isScopedRole,
   keysetSlice,
   memberRemovedAudit,
+  memberScopeAudit,
   membershipAudit,
+  normalizeScope,
+  SCOPE_ROLE_MESSAGE,
   tenantMcpPayloadAudit,
   tenantMfaAudit,
 } from '../admin-helpers.ts';
@@ -36,6 +40,7 @@ import type {
   MappingRec,
   MappingTestCaseRec,
   MappingVersionRec,
+  MembershipRec,
   MockCodeListRec,
   PartnerGroupRec,
   PartnerRec,
@@ -114,21 +119,50 @@ function mockAdminSource(
         first,
         after === null ? null : (m) => m.userId > after,
       ),
-    async setMembership(userId, role, { requireMember, action }, record) {
+    async setMembership(userId, role, { requireMember, action, scope }, record) {
       if (tenantId === null) return null;
       const existing = mine().find((m) => m.userId === userId);
       if (existing === undefined && requireMember) return null;
+      // CR-090: as the Postgres members repository, a scoped member stays operator or viewer.
+      const scoped = scope === undefined ? existing?.scope != null : scope !== null;
+      if (scoped && !isScopedRole(role)) throw new SpurError('CONFIG_INVALID', SCOPE_ROLE_MESSAGE);
       // Q-833 follow-up: as the Postgres members repository, a tenant keeps an admin.
       const admins = mine().filter((m) => m.role === 'admin');
       if (existing?.role === 'admin' && role !== 'admin' && admins.length <= 1) {
         throw new SpurError('CONFIG_INVALID', 'A tenant must keep at least one admin');
       }
       const before = existing?.role ?? null;
-      const membership = existing ?? { tenantId, userId, role };
+      const membership: MembershipRec = existing ?? { tenantId, userId, role };
       membership.role = role;
+      if (scope !== undefined) membership.scope = scope === null ? null : normalizeScope(scope);
       if (existing === undefined) world.memberships.push(membership);
-      await record(membershipAudit(action, userId, before, role));
+      await record(membershipAudit(action, userId, before, role, scope));
       return membership;
+    },
+    async setMemberScope(userId, scope, record) {
+      const existing = mine().find((m) => m.userId === userId);
+      if (existing === undefined) return null;
+      if (scope !== null && !isScopedRole(existing.role)) {
+        throw new SpurError('CONFIG_INVALID', SCOPE_ROLE_MESSAGE);
+      }
+      const before = { ...existing };
+      existing.scope = scope === null ? null : normalizeScope(scope);
+      await record(memberScopeAudit(before, existing));
+      return existing;
+    },
+    async checkScope(scope) {
+      const { partnerIds = [], partnerGroupIds = [] } = normalizeScope(scope);
+      const has = (list: readonly { id: string }[], id: string) => list.some((r) => r.id === id);
+      const groups = data().partnerGroups.filter((g) => partnerGroupIds.includes(g.id));
+      const reached = new Set([
+        ...partnerIds.filter((id) => has(data().partners, id)),
+        ...groups.flatMap((g) => g.memberIds),
+      ]);
+      return {
+        unknownPartnerIds: partnerIds.filter((id) => !has(data().partners, id)),
+        unknownGroupIds: partnerGroupIds.filter((id) => !has(data().partnerGroups, id)),
+        partners: reached.size,
+      };
     },
     async removeMember(userId, record) {
       const existing = mine().find((m) => m.userId === userId);
@@ -589,6 +623,7 @@ function mockPartnersSource(data: () => TenantData, clock: ClockLike): PartnersS
     envelopeProfilesOfPartners: async (ids) =>
       ids.map((id) => data().envelopeProfiles.filter((e) => e.partnerId === id)),
     listPartners: async (f, { offset, limit }) => {
+      const only = f.partnerIds === undefined ? null : new Set(f.partnerIds);
       const members =
         f.groupId == null
           ? null
@@ -599,7 +634,8 @@ function mockPartnersSource(data: () => TenantData, clock: ClockLike): PartnersS
             found(p, f.search) &&
             (f.active == null || p.active === f.active) &&
             (f.isSelf == null || p.isSelf === f.isSelf) &&
-            (members === null || members.includes(p.id)),
+            (members === null || members.includes(p.id)) &&
+            (only === null || only.has(p.id)),
         )
         .slice(offset, offset + limit);
     },

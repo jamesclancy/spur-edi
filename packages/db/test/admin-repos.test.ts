@@ -15,13 +15,13 @@ describe('WP-505 members repository', () => {
   it('REQ-API-002 list pages by user id with one extra row for hasNextPage', async () => {
     const { db, sqlOf, statements } = fakeDb([
       [
-        [U, 'admin'],
-        [V, 'viewer'],
+        [U, 'admin', null],
+        [V, 'viewer', null],
       ],
     ]);
     const repo = createMembersRepository(db);
     const page = await withTenant(db, T, (tx) => repo.list(tx, 1, U));
-    expect(page).toEqual({ items: [{ userId: U, role: 'admin' }], hasNextPage: true });
+    expect(page).toEqual({ items: [{ userId: U, role: 'admin', scope: null }], hasNextPage: true });
     expect(sqlOf()[0]).toMatch(
       /where "membership"."user_id" > \$1 order by "membership"."user_id" asc limit \$2/,
     );
@@ -29,10 +29,10 @@ describe('WP-505 members repository', () => {
   });
 
   it('REQ-SEC-001 get, upsert and the email lookup', async () => {
-    const { db, sqlOf } = fakeDb([[[U, 'developer']], [[V]], [], [{ id: U }]]);
+    const { db, sqlOf } = fakeDb([[[U, 'developer', null]], [[V]], [], [{ id: U }]]);
     const repo = createMembersRepository(db);
     await withTenant(db, T, async (tx) => {
-      expect(await repo.get(tx, U)).toEqual({ userId: U, role: 'developer' });
+      expect(await repo.get(tx, U)).toEqual({ userId: U, role: 'developer', scope: null });
       expect(await repo.get(tx, 'not-a-uuid')).toBeNull();
       await repo.upsert(tx, T, { userId: U, role: 'viewer' });
     });
@@ -67,14 +67,16 @@ describe('WP-505 members repository', () => {
   });
 
   it('WP-803 AC1 REQ-API-013 remove locks the admin rows, then the target row, then deletes it', async () => {
-    const { db, sqlOf, statements } = fakeDb([[[U], [V]], [[V, 'viewer']], []]);
+    const { db, sqlOf, statements } = fakeDb([[[U], [V]], [[V, 'viewer', null]], []]);
     const repo = createMembersRepository(db);
     const before = await withTenant(db, T, (tx) => repo.remove(tx, T, V));
-    expect(before).toEqual({ userId: V, role: 'viewer' });
+    expect(before).toEqual({ userId: V, role: 'viewer', scope: null });
     expect(sqlOf()[0]).toMatch(
       /"membership"."role" = \$2\) order by "membership"."user_id" asc for update$/,
     );
-    expect(sqlOf()[1]).toMatch(/^select "user_id", "role" from "membership" where .* for update$/);
+    expect(sqlOf()[1]).toMatch(
+      /^select "user_id", "role", "scope" from "membership" where .* for update$/,
+    );
     expect(sqlOf()[2]).toMatch(/^delete from "membership" where/);
     expect(statements.at(-2)?.params).toEqual([T, V]);
   });
@@ -90,7 +92,7 @@ describe('WP-505 members repository', () => {
   });
 
   it('WP-803 AC2 #359 remove refuses the last admin with the last-admin message', async () => {
-    const { db, sqlOf } = fakeDb([[[U]], [[U, 'admin']]]);
+    const { db, sqlOf } = fakeDb([[[U]], [[U, 'admin', null]]]);
     const repo = createMembersRepository(db);
     await expect(withTenant(db, T, (tx) => repo.remove(tx, T, U))).rejects.toMatchObject({
       code: 'CONFIG_INVALID',
@@ -100,15 +102,15 @@ describe('WP-505 members repository', () => {
   });
 
   it('WP-841b AC3 AC4 REQ-SEC-005 lockMember reads the member row for share, naming its tenant', async () => {
-    const { db, sqlOf, statements } = fakeDb([[[V, 'admin']], []]);
+    const { db, sqlOf, statements } = fakeDb([[[V, 'admin', null]], []]);
     const repo = createMembersRepository(db);
     await withTenant(db, T, async (tx) => {
-      expect(await repo.lockMember(tx, T, V)).toEqual({ userId: V, role: 'admin' });
+      expect(await repo.lockMember(tx, T, V)).toEqual({ userId: V, role: 'admin', scope: null });
       expect(await repo.lockMember(tx, T, U)).toBeNull();
     });
     expect(sqlOf()).toHaveLength(2);
     expect(sqlOf()[0]).toMatch(
-      /^select "user_id", "role" from "membership" where \("membership"."tenant_id" = \$1 and "membership"."user_id" = \$2\) for share$/,
+      /^select "user_id", "role", "scope" from "membership" where \("membership"."tenant_id" = \$1 and "membership"."user_id" = \$2\) for share$/,
     );
     expect(statements.at(-2)?.params).toEqual([T, U]);
   });

@@ -188,6 +188,7 @@ describe('WP-803 REQ-API-013 members.remove', () => {
     expect(await remove(tenantId, users[1] as string)).toEqual({
       userId: users[1],
       role: 'developer',
+      scope: null,
     });
     expect(await userIds(tenantId)).toEqual([users[0]]);
   });

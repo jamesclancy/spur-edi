@@ -1,6 +1,13 @@
 import { isSpurError, ROLES, type Role } from '@spur/domain';
 import { z } from 'zod';
-import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
+import {
+  decodeCursor,
+  encodeCursor,
+  isScopedRole,
+  keysetConnection,
+  normalizeScope,
+  SCOPE_ROLE_MESSAGE,
+} from '../admin-helpers.ts';
 import { builder, hasRole, type SpurContext } from '../builder.ts';
 import { BUNDLE_DOWNLOAD_TTL_SECONDS, bundleDownloadAudit } from '../bundles.ts';
 import { apiError, mcpSettingChangeRefused } from '../errors.ts';
@@ -11,6 +18,7 @@ import type {
   ConfigChangeRec,
   ConfigDiffRec,
   MembershipRec,
+  MembershipScopeRec,
   TenantRec,
   UserRec,
 } from '../records.ts';
@@ -221,7 +229,67 @@ const ConfigDiff = builder.objectRef<ConfigDiffRec>('ConfigDiff').implement({
   }),
 });
 
-const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
+export const MembershipPayload = payloadOf('MembershipPayload', 'membership', Membership);
+
+/** CR-090: the partners and partner groups of a scope, as `setMemberScope` and `inviteUser` take them. */
+export const MembershipScopeInput = builder.inputType('MembershipScopeInput', {
+  fields: (t) => ({
+    partnerIds: t.idList(),
+    partnerGroupIds: t.idList(),
+  }),
+});
+
+/** CR-090 open point 3: the most partners a scope may reach with groups expanded. */
+export const MAX_SCOPE_PARTNERS = 500;
+
+const scopeIdList = z.array(idSchema).max(MAX_SCOPE_PARTNERS).nullish();
+/** `MembershipScopeInput`: UUIDs, stored lower-cased and once each, at least one id in all. */
+export const membershipScopeInput = z
+  .object({ partnerIds: scopeIdList, partnerGroupIds: scopeIdList })
+  .transform((s) =>
+    normalizeScope({ partnerIds: s.partnerIds ?? [], partnerGroupIds: s.partnerGroupIds ?? [] }),
+  )
+  .refine((s) => s.partnerIds.length + s.partnerGroupIds.length > 0, {
+    error: 'Name at least one partner or partner group',
+  });
+
+/**
+ * The UserErrors of a scope for `role` (CR-090): only an operator or viewer can be scoped, every
+ * id must name a partner or group of the tenant (another tenant's id reads as unknown,
+ * REQ-SEC-001), and the scope must reach between 1 and 500 partners.
+ */
+export async function scopeErrors(
+  ctx: SpurContext,
+  scope: MembershipScopeRec,
+  role: Role | null,
+): Promise<UserErrorShape[]> {
+  if (role !== null && !isScopedRole(role)) {
+    return [{ field: ['scope'], code: 'CONFIG_INVALID', message: SCOPE_ROLE_MESSAGE }];
+  }
+  const check = await ctx.sources.admin.checkScope(scope);
+  const errors: UserErrorShape[] = [];
+  for (const [field, ids] of [
+    ['partnerIds', check.unknownPartnerIds],
+    ['partnerGroupIds', check.unknownGroupIds],
+  ] as const) {
+    if (ids.length > 0) {
+      errors.push({
+        field: ['scope', field],
+        code: 'NOT_FOUND',
+        message: `Not found: ${ids.join(', ')}`,
+      });
+    }
+  }
+  if (errors.length > 0) return errors;
+  if (check.partners === 0 || check.partners > MAX_SCOPE_PARTNERS) {
+    const message =
+      check.partners === 0
+        ? 'The scope reaches no partner'
+        : `A scope may reach at most ${MAX_SCOPE_PARTNERS} partners`;
+    return [{ field: ['scope'], code: 'CONFIG_INVALID', message }];
+  }
+  return [];
+}
 const ConfigBundlePayload = payloadOf('ConfigBundlePayload', 'bundle', ConfigBundle);
 const TenantPayload = payloadOf('TenantPayload', 'tenant', Tenant);
 
@@ -281,7 +349,7 @@ export async function changeMembership(
   ctx: SpurContext,
   userId: string,
   role: Role,
-  options: { requireMember: boolean; action: string },
+  options: { requireMember: boolean; action: string; scope?: MembershipScopeRec | null },
 ): Promise<{ value: MembershipRec | null } | { membership: null; errors: UserErrorShape[] }> {
   try {
     return { value: await ctx.sources.admin.setMembership(userId, role, options, auditIn(ctx)) };

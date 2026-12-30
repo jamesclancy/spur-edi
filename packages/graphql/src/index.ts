@@ -2,7 +2,10 @@ export {
   apiKeyCreatedAudit,
   apiKeyRevokedAudit,
   memberRemovedAudit,
+  memberScopeAudit,
   membershipAudit,
+  normalizeScope,
+  SCOPE_ROLE_MESSAGE,
   tenantMcpPayloadAudit,
   tenantMfaAudit,
 } from './admin-helpers.ts';
@@ -45,6 +48,7 @@ export { schema } from './schema/index.ts';
 export type { ScriptErrorShape, ValidationIssueShape } from './schema/issues.ts';
 export { uploadRole } from './schema/uploads.ts';
 export * from './scope.ts';
+export * from './scope-fields.ts';
 export { emitSdl } from './sdl.ts';
 export * from './sources/index.ts';
 export {

@@ -17,7 +17,7 @@ enum ConfigChangeAction { CREATE UPDATE DELETE }
 type Me { user: User!, memberships: [Membership!]!, role: Role }   # role: CR-115
 type User { id: ID!, email: String!, name: String }
 type Tenant { id: ID!, slug: String!, name: String!, mfaRequired: Boolean!, mcpPayloadAccess: Boolean! }
-type Membership { tenant: Tenant!, user: User!, role: Role! }
+type Membership { tenant: Tenant!, user: User!, role: Role!, scope: MembershipScope }   # scope: CR-090
 # Query.members(first: Int, after: String): MembershipConnection!   (current tenant; section 13)
 # Query.apiKeys: [ApiKey!]!                                          (current tenant; section 13)
 type MembershipPayload { membership: Membership, errors: [UserError!]! }

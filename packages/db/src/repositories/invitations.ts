@@ -1,9 +1,16 @@
-import { idSchema, type Role, roleSchema } from '@spur/domain';
+import {
+  idSchema,
+  type MembershipScope,
+  membershipScopeSchema,
+  type Role,
+  roleSchema,
+} from '@spur/domain';
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { invitation, membership, tenant } from '../../schema/index.ts';
 import type { Database } from '../client.ts';
 import type { TenantTx } from '../tenant.ts';
+import { normalizeScope } from './members.ts';
 
 // Invitations repository (WP-804, CR-089, REQ-SEC-014). Tenant reads and writes run in a
 // `withTenant` transaction under row-level security. Only the token's hash is stored; no read
@@ -15,6 +22,8 @@ export interface InvitationRow {
   tenantId: string;
   email: string;
   role: Role;
+  /** CR-090: copied to the membership on accept; null is the whole tenant. */
+  scope: MembershipScope | null;
   invitedBy: string;
   createdAt: Date;
   expiresAt: Date;
@@ -34,6 +43,8 @@ export interface NewInvitationRow {
   /** Lower-cased. */
   email: string;
   role: Role;
+  /** CR-090: stored normalised; null or absent is the whole tenant. */
+  scope?: MembershipScope | null;
   tokenHash: string;
   invitedBy: string;
   createdAt: Date;
@@ -45,6 +56,8 @@ export interface AcceptedInvitationRow {
   invitation: InvitationRow;
   /** The membership as it is now: the invited role, or an existing membership left unchanged. */
   role: Role;
+  /** The membership's scope as it is now (CR-090); null is the whole tenant. */
+  scope: MembershipScope | null;
   tenantSlug: string;
   tenantName: string;
 }
@@ -88,6 +101,7 @@ const columns = {
   tenantId: invitation.tenantId,
   email: invitation.email,
   role: invitation.role,
+  scope: invitation.scope,
   invitedBy: invitation.invitedBy,
   createdAt: invitation.createdAt,
   expiresAt: invitation.expiresAt,
@@ -102,6 +116,8 @@ const rowSchema = z.object({
   tenantId: z.string(),
   email: z.string(),
   role: roleSchema,
+  // Parsed strictly: a stored scope that cannot be read fails the read, never widens it.
+  scope: membershipScopeSchema.nullable(),
   invitedBy: z.string(),
   createdAt: date,
   expiresAt: date,
@@ -118,6 +134,7 @@ const tokenRowSchema = z
     tenant_id: z.string(),
     email: z.string(),
     role: roleSchema,
+    scope: membershipScopeSchema.nullable(),
     token_hash: z.string(),
     invited_by: z.string(),
     created_at: date,
@@ -132,6 +149,7 @@ const tokenRowSchema = z
       tenantId: r.tenant_id,
       email: r.email,
       role: r.role,
+      scope: r.scope,
       tokenHash: r.token_hash,
       invitedBy: r.invited_by,
       createdAt: r.created_at,
@@ -178,7 +196,13 @@ export function createInvitationsRepository(db: Database): InvitationsRepository
       return row === undefined ? null : toRow(row);
     },
     async insert(tx, row) {
-      return updated(await tx.insert(invitation).values(row).returning(columns));
+      const scope = row.scope == null ? null : normalizeScope(row.scope);
+      return updated(
+        await tx
+          .insert(invitation)
+          .values({ ...row, scope })
+          .returning(columns),
+      );
     },
     async renew(tx, id, tokenHash, expiresAt) {
       return updated(
@@ -212,13 +236,14 @@ export function createInvitationsRepository(db: Database): InvitationsRepository
       if (row === undefined) return null;
       const locked = toRow(row);
       if (locked.expiresAt <= now) return null;
-      // Q-965: an existing membership is left unchanged.
+      // Q-965: an existing membership is left unchanged. A new one gets the invitation's scope
+      // (CR-090, WP-807), stored as the invitation holds it.
       await tx
         .insert(membership)
-        .values({ tenantId: locked.tenantId, userId, role: locked.role })
+        .values({ tenantId: locked.tenantId, userId, role: locked.role, scope: locked.scope })
         .onConflictDoNothing({ target: [membership.tenantId, membership.userId] });
       const [current] = await tx
-        .select({ role: membership.role })
+        .select({ role: membership.role, scope: membership.scope })
         .from(membership)
         .where(and(eq(membership.tenantId, locked.tenantId), eq(membership.userId, userId)));
       const accepted = await updated(
@@ -232,6 +257,7 @@ export function createInvitationsRepository(db: Database): InvitationsRepository
       return {
         invitation: accepted,
         role: roleSchema.parse(current?.role),
+        scope: membershipScopeSchema.nullable().parse(current?.scope ?? null),
         tenantSlug: place?.slug ?? '',
         tenantName: place?.name ?? '',
       };

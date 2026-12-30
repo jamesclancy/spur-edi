@@ -56,8 +56,20 @@ afterAll(async () => {
 describe('WP-501 identity functions (migration 0002)', () => {
   it('Q-070 membershipsOfUser lists every tenant of the user, across RLS', async () => {
     expect(await repo.membershipsOfUser(U.viewer)).toEqual([
-      { tenantId: T.acme, tenantSlug: 'acme', tenantName: 'Acme Corporation', role: 'viewer' },
-      { tenantId: T.globex, tenantSlug: 'globex', tenantName: 'Globex', role: 'viewer' },
+      {
+        tenantId: T.acme,
+        tenantSlug: 'acme',
+        tenantName: 'Acme Corporation',
+        role: 'viewer',
+        scope: null,
+      },
+      {
+        tenantId: T.globex,
+        tenantSlug: 'globex',
+        tenantName: 'Globex',
+        role: 'viewer',
+        scope: null,
+      },
     ]);
     expect(await repo.membershipsOfUser(U.admin)).toHaveLength(1);
   });

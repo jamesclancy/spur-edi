@@ -35,10 +35,17 @@ export interface TenantRec {
   /** CR-094: the mock world's MCP payload access setting; absent means false. */
   mcpPayloadAccess?: boolean;
 }
+/** CR-090: the partners and partner groups a scoped membership names (REQ-SEC-015). */
+export interface MembershipScopeRec {
+  partnerIds?: Id[];
+  partnerGroupIds?: Id[];
+}
 export interface MembershipRec {
   tenantId: Id;
   userId: Id;
   role: Role;
+  /** CR-090: null or absent is the whole tenant. */
+  scope?: MembershipScopeRec | null;
 }
 /** A pending invitation (CR-089); never its token or the token's hash. */
 export interface InvitationRec {
@@ -47,6 +54,8 @@ export interface InvitationRec {
   /** Lower-cased. */
   email: string;
   role: Role;
+  /** CR-090: copied to the membership on accept; null or absent is the whole tenant. */
+  scope?: MembershipScopeRec | null;
   invitedById: Id;
   createdAt: string;
   expiresAt: string;

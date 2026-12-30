@@ -24,14 +24,14 @@ describe('WP-501 identity repository statements', () => {
   it('Q-070 ensureUser and membershipsOfUser call the controlled functions', async () => {
     const { db, statements } = fakeDb([
       [{ id: U, oidc_subject: 's', email: 'e@x.test', name: 'N' }],
-      [{ tenant_id: T, tenant_slug: 'acme', tenant_name: 'Acme', role: 'admin' }],
+      [{ tenant_id: T, tenant_slug: 'acme', tenant_name: 'Acme', role: 'admin', scope: null }],
     ]);
     const repo = createIdentityRepository(db);
     expect(
       await repo.ensureUser({ id: U, oidcSubject: 's', email: 'e@x.test', name: 'N' }),
     ).toEqual({ id: U, oidcSubject: 's', email: 'e@x.test', name: 'N' });
     expect(await repo.membershipsOfUser(U)).toEqual([
-      { tenantId: T, tenantSlug: 'acme', tenantName: 'Acme', role: 'admin' },
+      { tenantId: T, tenantSlug: 'acme', tenantName: 'Acme', role: 'admin', scope: null },
     ]);
     expect(statements.map((s) => s.sql)).toEqual([
       'SELECT * FROM spur_app_user_ensure($1::uuid, $2, $3, $4)',

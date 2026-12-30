@@ -471,8 +471,10 @@ builder.mutationFields((t) => ({
         return { affected: 0, errors: [{ field: ['reason'], code: 'CONFIG_INVALID', message }] };
       }
       if (ids.length === 0) return { affected: 0, errors: [noIds()] };
+      // Stored ids are lower case, and the run functions and the scope check read ids in lower
+      // case: discard does too, so it never acts on a spelling the scope did not check (WP-807).
       const { affected, discardedIds, errors } = await ctx.sources.actions.discardArtifacts(
-        ids,
+        ids.map((id) => id.toLowerCase()),
         text,
       );
       const first = discardedIds[0];

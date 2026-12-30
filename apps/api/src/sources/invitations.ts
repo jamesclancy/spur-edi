@@ -51,6 +51,7 @@ const toRec = (row: InvitationRow): InvitationRec => ({
   tenantId: row.tenantId,
   email: row.email,
   role: row.role,
+  scope: row.scope,
   invitedById: row.invitedBy,
   createdAt: row.createdAt.toISOString(),
   expiresAt: row.expiresAt.toISOString(),
@@ -127,7 +128,7 @@ export function databaseInvitationsSource(
 
   return {
     list: () => withTenant(db, tenant(), async (tx) => (await repo.listPending(tx)).map(toRec)),
-    async create({ email, role, invitedById, mail }, record) {
+    async create({ email, role, scope, invitedById, mail }, record) {
       const token = newInvitationToken();
       try {
         return await refusable(async (tx) => {
@@ -146,6 +147,7 @@ export function databaseInvitationsSource(
             tenantId: tenant(),
             email,
             role,
+            scope,
             tokenHash: hashInvitationToken(token),
             invitedBy: invitedById,
             createdAt: clock.now(),
@@ -197,7 +199,12 @@ export function databaseInvitationsSource(
         await record(invitationAcceptedAudit(invitation, user.id, done.role), row.tenantId, tx);
         return {
           invitation,
-          membership: { tenantId: row.tenantId, userId: user.id, role: done.role },
+          membership: {
+            tenantId: row.tenantId,
+            userId: user.id,
+            role: done.role,
+            scope: done.scope,
+          },
           tenant: { id: row.tenantId, slug: done.tenantSlug, name: done.tenantName },
         };
       });

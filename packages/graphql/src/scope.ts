@@ -1,8 +1,27 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Principal } from './builder.ts';
 import { forbidden } from './errors.ts';
-import type { ArtifactRec } from './records.ts';
-import type { ActionsSource, RunsSource, Sources, StatsSource } from './sources/index.ts';
+import type { ArtifactRec, PartnerGroupRec } from './records.ts';
+import type {
+  ActionsSource,
+  AdminSource,
+  AlertRulesSource,
+  BundlesSource,
+  ChannelsSource,
+  CodeListsSource,
+  CountersSource,
+  GrammarsSource,
+  InvitationsSource,
+  MappingsSource,
+  MappingTestsSource,
+  PartnersSource,
+  RoutesSource,
+  RulesSource,
+  RunsSource,
+  Sources,
+  StatsSource,
+  WebhooksSource,
+} from './sources/index.ts';
 
 // REQ-SEC-015, CR-090, Q-966 (WP-806): the one place that applies a principal's partner scope to
 // the monitoring sources. `createContext` wraps every request's sources here, so no resolver
@@ -30,6 +49,16 @@ export function inPartnerScope(
 
 /** The answer of a scoped principal for an action that names config outside its scope. */
 export const SCOPED_ACTION_MESSAGE = 'A partner-scoped member cannot run this action';
+
+/**
+ * The answer of a scoped principal for config, counters, audit and admin data (CR-090, WP-807):
+ * the schema refuses those fields (scope-fields.ts), and their sources refuse too.
+ */
+export const SCOPED_FIELD_MESSAGE = 'A partner-scoped member cannot read or change this';
+
+const refuseField = (): never => {
+  throw forbidden(SCOPED_FIELD_MESSAGE);
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -90,10 +119,14 @@ export function scopeRunsSource(runs: RunsSource, scope: readonly string[]): Run
   const allowed = async (id: string) =>
     visible((await runs.getArtifacts([id]))[0] ?? null) !== null;
   const scoped: Exhaustive<RunsSource> = {
+    // A server limit on trace size, the same for every principal; no tenant data.
     traceNodeCap: runs.traceNodeCap,
-    // Runs name no artifact; WP-807 classifies `runs`, `run` and `Run.route` for scoped members.
+    // A run is reached only as `Artifact.run` of an in-scope artifact or as the run of the
+    // caller's own action. Its tenant-wide fields (`Run.route`, `Run.counts`) and the `run`
+    // and `runs` queries are refused for scoped principals (scope-fields.ts, WP-807).
     getRuns: (ids) => runs.getRuns(ids),
-    listRuns: (filter, first, after) => runs.listRuns(filter, first, after),
+    // Runs carry no partner, so the tenant's run list is refused (WP-807).
+    listRuns: async () => refuseField(),
     getArtifacts: async (ids) => (await runs.getArtifacts(ids)).map(visible),
     // A trace from an in-scope root never reaches an out-of-scope node, nor the nodes below it.
     childrenOf: async (ids) =>
@@ -130,7 +163,11 @@ export function scopeActionsSource(
   runs: RunsSource,
   scope: readonly string[],
 ): ActionsSource {
-  /** The ids with every out-of-scope artifact id replaced; other ids are passed unchanged. */
+  /**
+   * The ids with every out-of-scope artifact id replaced. A UUID is passed in lower case, the
+   * spelling the check read, so an action never acts on another spelling than the one checked
+   * (WP-807); other ids are passed unchanged and never name an artifact.
+   */
   async function inScopeIds(ids: readonly string[]): Promise<string[]> {
     // Stored ids are lower case and the run functions lower-case their input, so the check
     // reads the lower-case id too: a changed case cannot slip past the scope.
@@ -143,8 +180,10 @@ export function scopeActionsSource(
     });
     const key = randomBytes(32);
     return ids.map((id, i) => {
-      const a = found.get(lookups[i] ?? '') ?? null;
-      return a !== null && !inPartnerScope(scope, a) ? standInId(id, key) : id;
+      const lower = lookups[i];
+      if (lower == null) return id;
+      const a = found.get(lower) ?? null;
+      return a !== null && !inPartnerScope(scope, a) ? standInId(lower, key) : lower;
     });
   }
   const refuse = (): never => {
@@ -183,21 +222,159 @@ export function scopeSources(
     // No artifacts here: the caller's own identity, and staged uploads of its tenant.
     identity: sources.identity,
     uploads: sources.uploads,
-    // Config, counters and admin data: WP-807 filters partners to the scope and refuses the rest.
-    partners: sources.partners,
-    channels: sources.channels,
-    routes: sources.routes,
-    rules: sources.rules,
-    grammars: sources.grammars,
-    mappings: sources.mappings,
-    mappingTests: sources.mappingTests,
-    codeLists: sources.codeLists,
-    counters: sources.counters,
-    admin: sources.admin,
-    invitations: sources.invitations,
-    bundles: sources.bundles,
-    alerts: sources.alerts,
-    webhooks: sources.webhooks,
+    // Config: partners filtered to the scope (WP-807); every other config, counter, audit and
+    // admin area is refused. The schema refuses their fields first (scope-fields.ts).
+    partners: scopePartnersSource(sources.partners, scope),
+    ...refusedConfigAreas(),
+    // Accepting an invitation acts for the signed-in user in the invitation's own tenant.
+    invitations: scopeInvitationsSource(sources.invitations),
   };
   return scoped;
+}
+
+/**
+ * Partners with the scope applied (CR-090: "reads only partners in scope, and their identifiers
+ * and envelope profiles"). Q-1041: a partner group is shown only when every member is in
+ * scope, so a group never names a partner outside it; writes are refused.
+ */
+export function scopePartnersSource(
+  partners: PartnersSource,
+  scope: readonly string[],
+): PartnersSource {
+  const ids = new Set(scope.map((id) => id.toLowerCase()));
+  const inScope = (id: string | null) => id !== null && ids.has(id.toLowerCase());
+  const group = (g: PartnerGroupRec | null) =>
+    g !== null && g.memberIds.length > 0 && g.memberIds.every(inScope) ? g : null;
+  const scoped: Exhaustive<PartnersSource> = {
+    getPartners: async (list) =>
+      (await partners.getPartners(list)).map((p) => (p !== null && inScope(p.id) ? p : null)),
+    getPartnerGroups: async (list) => (await partners.getPartnerGroups(list)).map(group),
+    getEnvelopeProfiles: async (list) =>
+      (await partners.getEnvelopeProfiles(list)).map((e) =>
+        e !== null && inScope(e.partnerId) ? e : null,
+      ),
+    groupsOfPartners: async (list) =>
+      (await partners.groupsOfPartners(list)).map((groups, i) =>
+        inScope(list[i] ?? null) ? groups.filter((g) => group(g) !== null) : [],
+      ),
+    envelopeProfilesOfPartners: async (list) =>
+      (await partners.envelopeProfilesOfPartners(list)).map((profiles, i) =>
+        inScope(list[i] ?? null) ? profiles : [],
+      ),
+    // Filtered in the query, so pages are pages of the scoped set.
+    listPartners: (filter, slice) =>
+      partners.listPartners(
+        {
+          ...filter,
+          partnerIds: [...ids].filter(
+            (id) => filter.partnerIds === undefined || filter.partnerIds.includes(id),
+          ),
+        },
+        slice,
+      ),
+    listPartnerGroups: async () => refuseField(),
+    upsertPartner: async () => refuseField(),
+    deletePartner: async () => refuseField(),
+    upsertPartnerGroup: async () => refuseField(),
+    upsertEnvelopeProfile: async () => refuseField(),
+  };
+  return scoped;
+}
+
+/** Invitations for a scoped principal: only the signed-in user's own preview and accept. */
+function scopeInvitationsSource(invitations: InvitationsSource): InvitationsSource {
+  const scoped: Exhaustive<InvitationsSource> = {
+    list: async () => refuseField(),
+    create: async () => refuseField(),
+    resend: async () => refuseField(),
+    revoke: async () => refuseField(),
+    preview: (token, email) => invitations.preview(token, email),
+    accept: (token, user, record) => invitations.accept(token, user, record),
+  };
+  return scoped;
+}
+
+/** The config, counter, audit and admin areas of a scoped principal: every member refuses. */
+export function refusedConfigAreas() {
+  const r = refuseField;
+  const channels: Exhaustive<ChannelsSource> = {
+    getChannels: r,
+    list: r,
+    upsert: r,
+    setSecret: r,
+    test: r,
+    egressAddresses: r,
+  };
+  const routes: Exhaustive<RoutesSource> = { getRoutes: r, list: r, upsert: r, dryRun: r };
+  const rules: Exhaustive<RulesSource> = { getRules: r, list: r, upsert: r, resolve: r };
+  const grammars: Exhaustive<GrammarsSource> = {
+    getGrammars: r,
+    list: r,
+    saveDraft: r,
+    publish: r,
+    parseSample: r,
+  };
+  const mappings: Exhaustive<MappingsSource> = {
+    getMappings: r,
+    getMappingVersions: r,
+    list: r,
+    saveDraft: r,
+    upsertTestCase: r,
+    publish: r,
+  };
+  const mappingTests: Exhaustive<MappingTestsSource> = { fileUrl: r, run: r };
+  const codeLists: Exhaustive<CodeListsSource> = {
+    getCodeLists: r,
+    list: r,
+    entriesOfLists: r,
+    upsert: r,
+    importCsv: r,
+  };
+  const counters: Exhaustive<CountersSource> = { list: r, get: r, reset: r };
+  const admin: Exhaustive<AdminSource> = {
+    getApiKeys: r,
+    members: r,
+    setMembership: r,
+    setMemberScope: r,
+    checkScope: r,
+    removeMember: r,
+    userIdsByEmail: r,
+    apiKeys: r,
+    createApiKey: r,
+    revokeApiKey: r,
+    setTenantMfaRequired: r,
+    setTenantMcpPayloadAccess: r,
+    auditEvents: r,
+  };
+  const bundles: Exhaustive<BundlesSource> = {
+    list: r,
+    exportConfig: r,
+    downloadUrl: r,
+    previewImport: r,
+    applyImport: r,
+  };
+  const alerts: Exhaustive<AlertRulesSource> = { list: r, set: r, setWebhook: r };
+  const webhooks: Exhaustive<WebhooksSource> = {
+    list: r,
+    upsert: r,
+    setUrl: r,
+    rotateSecret: r,
+    delete: r,
+    sendTest: r,
+    deliveries: r,
+  };
+  return {
+    channels,
+    routes,
+    rules,
+    grammars,
+    mappings,
+    mappingTests,
+    codeLists,
+    counters,
+    admin,
+    bundles,
+    alerts,
+    webhooks,
+  };
 }

@@ -1,8 +1,22 @@
-import { idSchema, type Role, roleSchema, SpurError } from '@spur/domain';
-import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import {
+  idSchema,
+  type MembershipScope,
+  membershipScopeSchema,
+  type Role,
+  roleSchema,
+  SpurError,
+} from '@spur/domain';
+import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { membership, SCOPED_ROLES } from '../../schema/index.ts';
+import {
+  membership,
+  partner,
+  partnerGroup,
+  partnerGroupMember,
+  SCOPED_ROLES,
+} from '../../schema/index.ts';
 import type { Database } from '../client.ts';
+import { MAX_SCOPE_PARTNERS } from '../identity.ts';
 import type { TenantTx } from '../tenant.ts';
 
 // Members repository (WP-505, REQ-API-002, REQ-SEC-001, Q-072). Every read and write runs in a
@@ -11,6 +25,17 @@ import type { TenantTx } from '../tenant.ts';
 export interface MemberRow {
   userId: string;
   role: Role;
+  /** CR-090: the stored scope; null is the whole tenant. Absent on a write: left unchanged. */
+  scope?: MembershipScope | null;
+}
+
+/** What a scope names, checked against the transaction's tenant before it is stored (CR-090). */
+export interface ScopeCheck {
+  /** Ids of the scope that name no partner, or no partner group, of the tenant. */
+  unknownPartnerIds: string[];
+  unknownGroupIds: string[];
+  /** Partners the scope resolves to with groups expanded, counted up to MAX_SCOPE_PARTNERS + 1. */
+  partners: number;
 }
 
 export interface MembersPage {
@@ -29,6 +54,20 @@ export interface MembersRepository {
    * Developer role for a member whose membership has a partner scope (CR-090).
    */
   upsert(tx: TenantTx, tenantId: string, row: MemberRow): Promise<void>;
+  /**
+   * Sets the scope of an existing membership (CR-090, WP-807) and returns the membership as it
+   * was, or null when the user is not a member. Refuses with CONFIG_INVALID, writing nothing, a
+   * scope for an Admin or Developer membership. The row is locked, so a concurrent role change
+   * runs before or after it.
+   */
+  setScope(
+    tx: TenantTx,
+    tenantId: string,
+    userId: string,
+    scope: MembershipScope | null,
+  ): Promise<MemberRow | null>;
+  /** Checks the ids of a scope against the transaction's tenant (CR-090 open point 3). */
+  checkScope(tx: TenantTx, scope: MembershipScope): Promise<ScopeCheck>;
   /**
    * Deletes the membership of `userId` and returns it as it was, or null when the user is not a
    * member of the transaction's tenant (WP-803, REQ-API-013). Refuses with CONFIG_INVALID,
@@ -63,9 +102,30 @@ export const LAST_ADMIN_MESSAGE = 'A tenant must keep at least one admin';
 export const SCOPED_ROLE_MESSAGE =
   'A member with a partner scope can only be an operator or viewer; clear the scope first';
 
+/** The message of the refusal to scope an Admin or Developer membership (CR-090). */
+export const SCOPE_ROLE_MESSAGE = 'Only an operator or viewer membership can have a partner scope';
+
+// Parsed strictly: a stored scope that cannot be read fails the read, never widens it.
 const memberRow = z
-  .object({ userId: z.string(), role: roleSchema })
-  .transform((r): MemberRow => ({ userId: r.userId, role: r.role }));
+  .object({ userId: z.string(), role: roleSchema, scope: membershipScopeSchema.nullable() })
+  .transform((r): MemberRow => ({ userId: r.userId, role: r.role, scope: r.scope }));
+const memberColumns = {
+  userId: membership.userId,
+  role: membership.role,
+  scope: membership.scope,
+};
+
+/** The scope as stored: ids lower-cased, each once, in order (CR-090). */
+export function normalizeScope(scope: MembershipScope): Required<MembershipScope> {
+  const ids = (list: readonly string[] | undefined) => [
+    ...new Set((list ?? []).map((id) => id.toLowerCase())),
+  ];
+  return { partnerIds: ids(scope.partnerIds), partnerGroupIds: ids(scope.partnerGroupIds) };
+}
+
+/** The column value of a scope: normalised, or null for the whole tenant. */
+const storedScope = (scope: MembershipScope | null) =>
+  scope === null ? null : normalizeScope(scope);
 
 /**
  * Locks the tenant's admin memberships to the end of the transaction and returns their user
@@ -97,7 +157,7 @@ export function createMembersRepository(db: Database): MembersRepository {
       const after =
         afterUserId !== null && idSchema.safeParse(afterUserId).success ? afterUserId : null;
       const rows = await tx
-        .select({ userId: membership.userId, role: membership.role })
+        .select(memberColumns)
         .from(membership)
         .where(after === null ? undefined : gt(membership.userId, after))
         .orderBy(asc(membership.userId))
@@ -110,7 +170,7 @@ export function createMembersRepository(db: Database): MembersRepository {
     async get(tx, userId) {
       if (!idSchema.safeParse(userId).success) return null;
       const [row] = await tx
-        .select({ userId: membership.userId, role: membership.role })
+        .select(memberColumns)
         .from(membership)
         .where(eq(membership.userId, userId));
       return row === undefined ? null : memberRow.parse(row);
@@ -137,13 +197,59 @@ export function createMembersRepository(db: Database): MembersRepository {
         // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused role change.
         if (scoped !== undefined) throw new SpurError('CONFIG_INVALID', SCOPED_ROLE_MESSAGE);
       }
+      // A scope given with the row (inviteUser) is stored with it; an absent one is unchanged.
+      const scope = row.scope === undefined ? {} : { scope: storedScope(row.scope) };
       await tx
         .insert(membership)
-        .values({ tenantId, userId: row.userId, role: row.role })
+        .values({ tenantId, userId: row.userId, role: row.role, ...scope })
         .onConflictDoUpdate({
           target: [membership.tenantId, membership.userId],
-          set: { role: row.role },
+          set: { role: row.role, ...scope },
         });
+    },
+    async setScope(tx, tenantId, userId, scope) {
+      if (!idSchema.safeParse(userId).success) return null;
+      const [row] = await tx
+        .select(memberColumns)
+        .from(membership)
+        .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)))
+        .for('update');
+      if (row === undefined) return null;
+      const before = memberRow.parse(row);
+      if (scope !== null && !(SCOPED_ROLES as readonly string[]).includes(before.role)) {
+        // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused membership change.
+        throw new SpurError('CONFIG_INVALID', SCOPE_ROLE_MESSAGE);
+      }
+      await tx
+        .update(membership)
+        .set({ scope: storedScope(scope) })
+        .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)));
+      return before;
+    },
+    async checkScope(tx, scope) {
+      const { partnerIds, partnerGroupIds } = normalizeScope(scope);
+      const known = async (ids: string[], table: typeof partner | typeof partnerGroup) => {
+        const valid = ids.filter((id) => idSchema.safeParse(id).success);
+        if (valid.length === 0) return new Set<string>();
+        const rows = await tx.select({ id: table.id }).from(table).where(inArray(table.id, valid));
+        return new Set(rows.map((r) => r.id));
+      };
+      const partners = await known(partnerIds, partner);
+      const groups = await known(partnerGroupIds, partnerGroup);
+      const members =
+        groups.size === 0
+          ? []
+          : await tx
+              .selectDistinct({ id: partnerGroupMember.partnerId })
+              .from(partnerGroupMember)
+              .where(inArray(partnerGroupMember.groupId, [...groups]))
+              .limit(MAX_SCOPE_PARTNERS + 1);
+      const all = new Set([...partners, ...members.map((m) => m.id)]);
+      return {
+        unknownPartnerIds: partnerIds.filter((id) => !partners.has(id)),
+        unknownGroupIds: partnerGroupIds.filter((id) => !groups.has(id)),
+        partners: Math.min(all.size, MAX_SCOPE_PARTNERS + 1),
+      };
     },
     async remove(tx, tenantId, userId) {
       if (!idSchema.safeParse(userId).success) return null;
@@ -151,7 +257,7 @@ export function createMembersRepository(db: Database): MembersRepository {
       // promotion or demotion of this member waits, so the role checked is the role deleted.
       const admins = await lockAdmins(tx, tenantId);
       const [row] = await tx
-        .select({ userId: membership.userId, role: membership.role })
+        .select(memberColumns)
         .from(membership)
         .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)))
         .for('update');
@@ -168,7 +274,7 @@ export function createMembersRepository(db: Database): MembersRepository {
         return null;
       }
       const [row] = await tx
-        .select({ userId: membership.userId, role: membership.role })
+        .select(memberColumns)
         .from(membership)
         .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)))
         .for('share');

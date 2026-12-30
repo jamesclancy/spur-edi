@@ -81,7 +81,13 @@ export const invitationEmailKey = (now: Date) => `emails:${now.toISOString().sli
 
 // -- audit (REQ-SEC-008): never the token or its hash.
 
-const image = (i: InvitationRec) => ({ email: i.email, role: i.role, expiresAt: i.expiresAt });
+// CR-090: a scoped invitation's audit images name its scope (REQ-SEC-008).
+const image = (i: InvitationRec) => ({
+  email: i.email,
+  role: i.role,
+  ...(i.scope == null ? {} : { scope: i.scope }),
+  expiresAt: i.expiresAt,
+});
 
 export function invitationCreatedAudit(i: InvitationRec): AuditEntry {
   return { action: 'inviteUser', entityType: 'invitation', entityId: i.id, after: image(i) };

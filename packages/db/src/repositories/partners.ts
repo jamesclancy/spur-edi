@@ -51,6 +51,8 @@ export interface PartnerListFilter {
   active?: boolean | null;
   isSelf?: boolean | null;
   groupId?: string | null;
+  /** CR-090: only these partners (a scoped principal's scope); an empty list matches none. */
+  partnerIds?: readonly string[];
 }
 export interface PageSlice {
   offset: number;
@@ -185,6 +187,8 @@ export function createPartnersRepository(): PartnersRepository {
   return {
     async list(tx, filter, { offset, limit }) {
       if (filter.groupId != null && uuids([filter.groupId]).length === 0) return [];
+      const only = filter.partnerIds === undefined ? undefined : uuids(filter.partnerIds);
+      if (only !== undefined && only.length === 0) return [];
       const inGroup = (groupId: string): SQL =>
         exists(
           tx
@@ -206,6 +210,7 @@ export function createPartnersRepository(): PartnersRepository {
             filter.active == null ? undefined : eq(partner.active, filter.active),
             filter.isSelf == null ? undefined : eq(partner.isSelf, filter.isSelf),
             filter.groupId == null ? undefined : inGroup(filter.groupId),
+            only === undefined ? undefined : inArray(partner.id, only),
           ),
         )
         .orderBy(...byCode(partner.code, partner.id))

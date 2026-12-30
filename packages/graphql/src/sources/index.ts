@@ -33,6 +33,7 @@ import type {
   MappingTestCaseRec,
   MappingVersionRec,
   MembershipRec,
+  MembershipScopeRec,
   PartnerGroupRec,
   PartnerRec,
   RouteInboundRec,
@@ -79,6 +80,8 @@ export interface PartnerListFilter {
   active?: boolean | null;
   isSelf?: boolean | null;
   groupId?: string | null;
+  /** CR-090: only these partners (a scoped principal's scope); an empty list matches none. */
+  partnerIds?: readonly string[];
 }
 /** The rows of one page; `limit` may ask for one more, to see whether a page follows. */
 export interface PageSlice {
@@ -637,6 +640,13 @@ export interface AuditEventFilter {
   to?: string | null;
 }
 
+/** What a scope names in the tenant (CR-090 open point 3); `partners` counts up to 501. */
+export interface ScopeCheckShape {
+  unknownPartnerIds: string[];
+  unknownGroupIds: string[];
+  partners: number;
+}
+
 /** A new API key as created: the record and its raw secret, shown once (REQ-SEC-005). */
 export interface CreatedApiKey {
   apiKey: ApiKeyRec;
@@ -660,9 +670,26 @@ export interface AdminSource {
   setMembership(
     userId: string,
     role: Role,
-    options: { requireMember: boolean; action: string },
+    options: {
+      requireMember: boolean;
+      action: string;
+      /** CR-090 (`inviteUser`): stored with the membership; absent leaves the scope unchanged. */
+      scope?: MembershipScopeRec | null;
+    },
     record: RecordAudit,
   ): Promise<MembershipRec | null>;
+  /**
+   * CR-090 (WP-807): sets or clears (null) the scope of an existing membership and audits it
+   * with before and after images, in one transaction. Null when the user is not a member.
+   * Throws CONFIG_INVALID, changing nothing, for an Admin or Developer membership.
+   */
+  setMemberScope(
+    userId: string,
+    scope: MembershipScopeRec | null,
+    record: RecordAudit,
+  ): Promise<MembershipRec | null>;
+  /** CR-090: the ids of a scope the tenant does not have, and how many partners it reaches. */
+  checkScope(scope: MembershipScopeRec): Promise<ScopeCheckShape>;
   /**
    * Deletes the membership of `userId` in the request's tenant and audits it with the before
    * image, in one transaction (WP-803, REQ-API-013). Returns the removed membership, or null
@@ -731,7 +758,14 @@ export interface InvitationsSource {
    * the email has a pending invitation or the daily limit is reached; nothing is stored or sent.
    */
   create(
-    input: { email: string; role: Role; invitedById: string; mail: InvitationMail },
+    input: {
+      email: string;
+      role: Role;
+      /** CR-090: copied to the membership on accept; null is the whole tenant. */
+      scope: MembershipScopeRec | null;
+      invitedById: string;
+      mail: InvitationMail;
+    },
     record: RecordAudit,
   ): Promise<SourceResult<InvitationRec>>;
   /** A new token and expiry, the old token void, and a new email; null when not pending. */

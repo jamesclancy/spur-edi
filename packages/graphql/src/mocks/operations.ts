@@ -131,6 +131,8 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
     expectedDiffHash: mockImportPreview(bundleKey).diffHash,
   },
   inviteUser: { email: 'otto@acme.example', role: 'VIEWER' },
+  // CR-090 (WP-807): cleared before setRole, which would refuse to promote a scoped member.
+  setMemberScope: { userId: I.user[1], scope: null },
   setRole: { userId: I.user[1], role: 'DEVELOPER' },
   createApiKey: { name: 'CLI', scopes: ['viewer'] },
   revokeApiKey: { id: I.apiKey[0] },

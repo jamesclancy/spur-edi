@@ -573,6 +573,86 @@ describe('AC10 section 15 admin-only against Postgres', () => {
   });
 });
 
+describe('REQ-SEC-015 WP-807 AC1 AC3 partner scopes against Postgres', () => {
+  const SET_SCOPE = `mutation ($id: ID!, $scope: MembershipScopeInput) {
+    setMemberScope(userId: $id, scope: $scope) {
+      membership { role scope { partners { id } } } errors { field code } } }`;
+  const PARTNERS = '{ partners(first: 50) { edges { node { id } } } }';
+  const partnerIds = (body: { data: { partners: { edges: { node: { id: string } }[] } } }) =>
+    body.data.partners.edges.map((e) => e.node.id).sort();
+  const P = SEED_IDS.partners.acme;
+  const viewerKeyId = randomUUID();
+  const viewerKey = generateApiKeyFor(viewerKeyId);
+
+  it('REQ-SEC-015 REQ-SEC-008 WP-807 AC1 AC3 the scope set by an admin applies to the next request of the member and of their key', async () => {
+    const admin = await asUser('admin');
+    const viewer = await asUser('viewer');
+    // A key the viewer created earlier; it stores no scope of its own (Q-1037).
+    await withTenant(owner.db, T.acme, (tx) =>
+      tx.insert(apiKey).values({
+        id: viewerKeyId,
+        tenantId: T.acme,
+        name: 'viewer key',
+        keyHash: hashApiKey(viewerKey),
+        scopes: ['viewer'],
+        createdBy: U.viewer,
+      }),
+    );
+    const key = { 'x-api-key': viewerKey };
+    const all = partnerIds((await gql(yoga, PARTNERS, viewer)).body);
+    expect(all).toEqual(expect.arrayContaining([P.self, P.retailco, P.bigbox]));
+    try {
+      const set = await gql(yoga, SET_SCOPE, admin, {
+        id: U.viewer,
+        scope: { partnerIds: [P.retailco] },
+      });
+      expect(set.body.data.setMemberScope).toEqual({
+        membership: { role: 'VIEWER', scope: { partners: [{ id: P.retailco }] } },
+        errors: [],
+      });
+      for (const headers of [viewer, key]) {
+        expect(partnerIds((await gql(yoga, PARTNERS, headers)).body)).toEqual([P.retailco]);
+        expect(codes((await gql(yoga, '{ channels { id } }', headers)).body)).toEqual([
+          'FORBIDDEN',
+        ]);
+      }
+      const me = await gql(yoga, '{ me { memberships { scope { partners { id } } } } }', viewer);
+      // The viewer is also an unscoped member of globex.
+      expect(me.body.data.me.memberships).toEqual(
+        expect.arrayContaining([{ scope: { partners: [{ id: P.retailco }] } }, { scope: null }]),
+      );
+      expect((await auditRows(T.acme, 'setMemberScope')).at(-1)).toMatchObject({
+        entity_type: 'membership',
+        entity_id: U.viewer,
+        actor_id: U.admin,
+        before: { userId: U.viewer, role: 'viewer', scope: null },
+        after: { scope: { partnerIds: [P.retailco], partnerGroupIds: [] } },
+      });
+      // Narrowing to another partner narrows the key at once.
+      await gql(yoga, SET_SCOPE, admin, { id: U.viewer, scope: { partnerIds: [P.bigbox] } });
+      expect(partnerIds((await gql(yoga, PARTNERS, key)).body)).toEqual([P.bigbox]);
+      // An admin cannot be scoped; another tenant's partner is unknown here.
+      const refused = await gql(yoga, SET_SCOPE, admin, {
+        id: U.admin,
+        scope: { partnerIds: [P.retailco] },
+      });
+      expect(refused.body.data.setMemberScope.errors).toEqual([
+        { field: ['scope'], code: 'CONFIG_INVALID' },
+      ]);
+      const foreign = await gql(yoga, SET_SCOPE, admin, {
+        id: U.viewer,
+        scope: { partnerIds: [SEED_IDS.partners.globex.retailco] },
+      });
+      expect(foreign.body.data.setMemberScope.errors).toEqual([
+        { field: ['scope', 'partnerIds'], code: 'NOT_FOUND' },
+      ]);
+    } finally {
+      await gql(yoga, SET_SCOPE, admin, { id: U.viewer, scope: null });
+    }
+    expect(partnerIds((await gql(yoga, PARTNERS, key)).body)).toEqual(all);
+  });
+});
+
 // Last: adds 260 members to acme, which the member-count assertions above do not expect.
 describe('AC1 REQ-API-002 members page sizes against Postgres', () => {
   it('REQ-API-002 members defaults to 50 and caps at 200', async () => {

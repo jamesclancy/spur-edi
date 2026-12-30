@@ -112,7 +112,13 @@ export class FakeRepo implements IdentityRepository {
     { id: U.ada, oidcSubject: 'sub-ada', email: 'ada@acme.test', name: 'Ada' },
     { id: U.bob, oidcSubject: 'sub-bob', email: 'bob@acme.test', name: 'Bob' },
   ];
-  memberships: { tenantId: string; userId: string; role: Role }[] = [
+  memberships: {
+    tenantId: string;
+    userId: string;
+    role: Role;
+    /** The stored scope `me` shows (CR-090); `scopes` holds the resolved partner ids. */
+    scope?: { partnerIds?: string[]; partnerGroupIds?: string[] } | null;
+  }[] = [
     { tenantId: T.acme, userId: U.ada, role: 'admin' },
     { tenantId: T.globex, userId: U.ada, role: 'viewer' },
     { tenantId: T.acme, userId: U.bob, role: 'operator' },
@@ -169,6 +175,7 @@ export class FakeRepo implements IdentityRepository {
         tenantSlug: m.tenantId === T.acme ? 'acme' : 'globex',
         tenantName: m.tenantId === T.acme ? 'Acme' : 'Globex',
         role: m.role,
+        scope: m.scope ?? null,
       }));
   }
   async apiKeyById(id: string) {

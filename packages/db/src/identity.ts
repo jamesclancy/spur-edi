@@ -1,4 +1,10 @@
-import { idSchema, type Role, roleSchema } from '@spur/domain';
+import {
+  idSchema,
+  type MembershipScope,
+  membershipScopeSchema,
+  type Role,
+  roleSchema,
+} from '@spur/domain';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from './client.ts';
@@ -20,6 +26,8 @@ export interface UserMembershipRow {
   tenantSlug: string;
   tenantName: string;
   role: Role;
+  /** CR-090: the membership's stored scope, ids as written; null is the whole tenant. */
+  scope: MembershipScope | null;
 }
 
 export interface ApiKeyAuthRow {
@@ -64,12 +72,15 @@ const membershipRow = z
     tenant_slug: z.string(),
     tenant_name: z.string(),
     role: roleSchema,
+    // Parsed strictly: a stored scope that cannot be read fails the read, never widens it.
+    scope: membershipScopeSchema.nullable(),
   })
   .transform((r) => ({
     tenantId: r.tenant_id,
     tenantSlug: r.tenant_slug,
     tenantName: r.tenant_name,
     role: r.role,
+    scope: r.scope,
   }));
 
 const scopeRow = z.object({ scoped: z.boolean(), partner_ids: z.array(z.string()) });

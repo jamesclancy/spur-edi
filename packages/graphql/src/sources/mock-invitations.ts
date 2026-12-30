@@ -1,4 +1,5 @@
 import { type ClockLike, newId } from '@spur/domain';
+import { normalizeScope } from '../admin-helpers.ts';
 import { forbidden } from '../errors.ts';
 import {
   hashInvitationToken,
@@ -48,7 +49,7 @@ export function mockInvitationsSource(
         .filter((i) => i.tenantId === tenantId && i.acceptedAt === null && i.revokedAt === null)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
         .map(toRec),
-    async create({ email, role, invitedById }, record) {
+    async create({ email, role, scope, invitedById }, record) {
       if (tenantId === null) throw forbidden('Choose a tenant first');
       const earlier = all().find(
         (i) =>
@@ -72,6 +73,7 @@ export function mockInvitationsSource(
         tenantId,
         email,
         role,
+        scope: scope === null ? null : normalizeScope(scope),
         invitedById,
         createdAt: clock.now().toISOString(),
         expiresAt: expiry(),
@@ -113,7 +115,13 @@ export function mockInvitationsSource(
         (m) => m.tenantId === row.tenantId && m.userId === user.id,
       );
       if (membership === undefined) {
-        membership = { tenantId: row.tenantId, userId: user.id, role: row.role };
+        // CR-090: a new membership gets the invitation's scope.
+        membership = {
+          tenantId: row.tenantId,
+          userId: user.id,
+          role: row.role,
+          scope: row.scope ?? null,
+        };
         world.memberships.push(membership);
       }
       row.acceptedAt = clock.now().toISOString();

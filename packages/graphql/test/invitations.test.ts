@@ -155,7 +155,12 @@ describe('WP-804 AC3 AC4 acceptInvitation and invitationPreview (REQ-SEC-014)', 
       membership: { role: 'OPERATOR', tenant: { name: 'Acme Corp' }, user: { id: NEWBIE } },
       errors: [],
     });
-    expect(world.memberships).toContainEqual({ tenantId: acme, userId: NEWBIE, role: 'operator' });
+    expect(world.memberships).toContainEqual({
+      tenantId: acme,
+      userId: NEWBIE,
+      role: 'operator',
+      scope: null,
+    });
     expect(world.data[acme]?.auditEvents.at(-1)).toMatchObject({
       action: 'acceptInvitation',
       actorId: NEWBIE,

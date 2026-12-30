@@ -141,6 +141,7 @@ const toMembership =
     tenantId: m.tenantId,
     userId,
     role: m.role,
+    scope: m.scope,
   });
 
 /** The identity area over the database, for one verified caller. */
@@ -254,8 +255,9 @@ export function createAuthenticator({
     const role = creatorRole === null ? null : effectiveKeyRole(row.scopes, creatorRole);
     // Q-071: a key whose creator left the tenant, or with no role scope, authenticates nobody.
     if (role === null) throw unauthenticated();
-    // Q-1037: a key acts with its creator's current scope, so it never sees more than its
-    // creator can (Q-071); WP-807 adds the rest of the scoped-key rules.
+    // Q-1037, WP-807 AC3: a key stores no scope of its own; it acts with its creator's scope as
+    // it is now, read on every request, so narrowing the creator's scope narrows the key at once
+    // and the key never sees more than its creator can (Q-071).
     const scope = await partnerScopeOf(repo, row.tenantId, row.createdBy);
     await repo.touchApiKey(row.tenantId, row.id, clock.now());
     const principal: Principal = {

@@ -17,6 +17,7 @@ import {
   forbidden,
   type MembershipRec,
   memberRemovedAudit,
+  memberScopeAudit,
   membershipAudit,
 } from '@spur/graphql';
 import type { Clock } from '@spur/ports';
@@ -55,11 +56,11 @@ export function databaseAdminSource(
   };
   const inTenant = async <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
     withTenant(db, tenant(), fn);
-  const membership = (userId: string, role: MembershipRec['role']): MembershipRec => ({
-    tenantId: tenant(),
-    userId,
-    role,
-  });
+  const membership = (
+    userId: string,
+    role: MembershipRec['role'],
+    scope: MembershipRec['scope'] = null,
+  ): MembershipRec => ({ tenantId: tenant(), userId, role, scope: scope ?? null });
 
   return {
     getApiKeys: (ids) =>
@@ -71,18 +72,35 @@ export function databaseAdminSource(
       inTenant(async (tx) => {
         const page = await members.list(tx, first, after);
         return {
-          items: page.items.map((m) => membership(m.userId, m.role)),
+          items: page.items.map((m) => membership(m.userId, m.role, m.scope)),
           hasNextPage: page.hasNextPage,
         };
       }),
-    setMembership: (userId, role, { requireMember, action }, record) =>
+    setMembership: (userId, role, { requireMember, action, scope }, record) =>
       inTenant(async (tx) => {
         const before = await members.get(tx, userId);
         if (before === null && requireMember) return null;
-        await members.upsert(tx, tenant(), { userId, role });
-        await record(membershipAudit(action, userId, before?.role ?? null, role), tx);
-        return membership(userId, role);
+        await members.upsert(tx, tenant(), {
+          userId,
+          role,
+          ...(scope === undefined ? {} : { scope }),
+        });
+        await record(membershipAudit(action, userId, before?.role ?? null, role, scope), tx);
+        return membership(userId, role, (await members.get(tx, userId))?.scope);
       }),
+    setMemberScope: (userId, scope, record) =>
+      inTenant(async (tx) => {
+        // CR-090: the row is locked and the role checked by the repository, which refuses an
+        // Admin or Developer membership with CONFIG_INVALID before writing.
+        const before = await members.setScope(tx, tenant(), userId, scope);
+        if (before === null) return null;
+        const after = await members.get(tx, userId);
+        if (after === null) return null;
+        const rec = membership(userId, after.role, after.scope);
+        await record(memberScopeAudit(membership(userId, before.role, before.scope), rec), tx);
+        return rec;
+      }),
+    checkScope: (scope) => inTenant((tx) => members.checkScope(tx, scope)),
     removeMember: (userId, record) =>
       inTenant(async (tx) => {
         // WP-803, WP-841: the delete, the key revocations and their audit rows commit together;

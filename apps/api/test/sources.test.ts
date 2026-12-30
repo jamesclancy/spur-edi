@@ -48,6 +48,14 @@ function repos() {
       return i < 0 ? null : (members.splice(i, 1)[0] ?? null);
     },
     lockMember: async (_, __, userId) => members.find((m) => m.userId === userId) ?? null,
+    setScope: async (_, __, userId, scope) => {
+      const found = members.find((m) => m.userId === userId);
+      if (!found) return null;
+      const before = { ...found };
+      found.scope = scope;
+      return before;
+    },
+    checkScope: async () => ({ unknownPartnerIds: [], unknownGroupIds: [], partners: 1 }),
     userIdsByEmail: async (email) => (email === 'bob@acme.test' ? [U.bob] : []),
     refreshProfile: async () => {},
   };
@@ -135,7 +143,7 @@ describe('WP-505 database admin source', () => {
         { requireMember: false, action: 'inviteUser' },
         record,
       ),
-    ).toEqual({ tenantId: T.acme, userId: U.bob, role: 'viewer' });
+    ).toEqual({ tenantId: T.acme, userId: U.bob, role: 'viewer', scope: null });
     expect(entries).toEqual([
       {
         entry: expect.objectContaining({ action: 'inviteUser', before: null }),
@@ -144,7 +152,7 @@ describe('WP-505 database admin source', () => {
     ]);
     const page = await source.members(1, null);
     expect(page).toEqual({
-      items: [{ tenantId: T.acme, userId: U.ada, role: 'admin' }],
+      items: [{ tenantId: T.acme, userId: U.ada, role: 'admin', scope: null }],
       hasNextPage: true,
     });
     expect(await source.userIdsByEmail('bob@acme.test')).toEqual([U.bob]);
@@ -162,6 +170,7 @@ describe('WP-505 database admin source', () => {
       tenantId: T.acme,
       userId: U.bob,
       role: 'operator',
+      scope: null,
     });
     expect(entries).toEqual([
       {

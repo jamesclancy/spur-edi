@@ -2,9 +2,22 @@ import { z } from 'zod';
 import { builder, type SpurContext } from '../builder.ts';
 import { apiError } from '../errors.ts';
 import { INVITATION_NOT_FOUND, invitationTokenSchema } from '../invitations.ts';
-import type { InvitationPreviewRec, InvitationRec, MembershipRec } from '../records.ts';
+import type {
+  InvitationPreviewRec,
+  InvitationRec,
+  MembershipRec,
+  MembershipScopeRec,
+} from '../records.ts';
 import { type InvitationMail, userOrNull } from '../sources/index.ts';
-import { auditIn, changeMembership, Membership, User } from './admin.ts';
+import {
+  auditIn,
+  changeMembership,
+  Membership,
+  MembershipScopeInput,
+  membershipScopeInput,
+  scopeErrors,
+  User,
+} from './admin.ts';
 import {
   DeletePayload,
   idSchema,
@@ -17,8 +30,8 @@ import {
 
 // Email invitations (WP-804, CR-089, REQ-API-017, REQ-SEC-014, Q-965).
 
-const Invitation = builder.objectRef<InvitationRec>('Invitation').implement({
-  // Q-1014 (point 1): no `scope` until CR-090's MembershipScope type exists (WP-806).
+export const Invitation = builder.objectRef<InvitationRec>('Invitation').implement({
+  // Q-1014 (point 1): `scope` is added with CR-090's MembershipScope type (member-scope.ts).
   fields: (t) => ({
     id: t.exposeID('id'),
     email: t.exposeString('email'),
@@ -121,10 +134,21 @@ builder.mutationFields((t) => ({
     args: {
       email: t.arg.string({ required: true }),
       role: t.arg({ type: RoleEnum, required: true }),
+      scope: t.arg({ type: MembershipScopeInput }),
     },
-    resolve: async (_, { email, role }, ctx) => {
+    resolve: async (_, { email, role, scope: scopeArg }, ctx) => {
       const v = validate(emailSchema, email.trim(), ['email']);
       if (!v.ok) return invitationFailed(v.errors);
+      // CR-090: a scope is checked before anything is written; absent or null is the whole
+      // tenant for a new membership, and leaves an existing member's scope unchanged (Q-1042).
+      let scope: MembershipScopeRec | undefined;
+      if (scopeArg != null) {
+        const s = validate(membershipScopeInput, scopeArg, ['scope']);
+        if (!s.ok) return invitationFailed(s.errors);
+        const errors = await scopeErrors(ctx, s.value, role);
+        if (errors.length > 0) return invitationFailed(errors);
+        scope = s.value;
+      }
       // REQ-SEC-013 (CR-039): stored emails are verified ones; a user without one is stored with
       // '' and never matched, because the input schema refuses ''.
       const ids = await ctx.sources.admin.userIdsByEmail(v.value);
@@ -143,6 +167,7 @@ builder.mutationFields((t) => ({
         const membership = await changeMembership(ctx, userId, role, {
           requireMember: false,
           action: 'inviteUser',
+          ...(scope === undefined ? {} : { scope }),
         });
         if ('errors' in membership) return invitationFailed(membership.errors);
         if (membership.value === null) throw notFound('User', userId);
@@ -150,7 +175,13 @@ builder.mutationFields((t) => ({
       }
       // CR-089: nobody with this verified email has signed in; invite them by email.
       const created = await ctx.sources.invitations.create(
-        { email: v.value, role, invitedById: ctx.principal.userId, mail: await mailOf(ctx) },
+        {
+          email: v.value,
+          role,
+          scope: scope ?? null,
+          invitedById: ctx.principal.userId,
+          mail: await mailOf(ctx),
+        },
         auditIn(ctx),
       );
       if ('errors' in created) return invitationFailed(created.errors);

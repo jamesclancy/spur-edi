@@ -8,6 +8,7 @@ import {
   MemorySecretStore,
   TestClock,
 } from '@spur/adapters-local';
+import { generateApiKeyFor, hashApiKey } from '@spur/db';
 import { CdxWriter, type EngineAdapters } from '@spur/engine';
 import type { AuditRow } from '@spur/graphql';
 import type {
@@ -288,7 +289,22 @@ export const MCP_ORIGINS: RequestOrigin[] = [
   { name: 'mcp client token', headers: {}, claims: { client_id: MCP_TEST_CLIENT } },
 ];
 
-export const REQUEST_ORIGINS: RequestOrigin[] = [{ name: 'console', headers: {} }, ...MCP_ORIGINS];
+/**
+ * WP-807 AC3 (Q-1037): an API key Bob created. It stores no scope; it acts with Bob's scope as
+ * it is now, so every path must answer through it exactly as through Bob's own token.
+ */
+export const SCOPED_KEY_ID = '01940000-0000-7000-8000-0000000013b0';
+export const SCOPED_KEY = generateApiKeyFor(SCOPED_KEY_ID);
+export const KEY_ORIGIN: RequestOrigin = {
+  name: 'api key of the scoped operator',
+  headers: { 'x-api-key': SCOPED_KEY },
+};
+
+export const REQUEST_ORIGINS: RequestOrigin[] = [
+  { name: 'console', headers: {} },
+  ...MCP_ORIGINS,
+  KEY_ORIGIN,
+];
 
 /** A monitoring query or action path that names one artifact. */
 export interface CrossScopePath {
@@ -453,6 +469,15 @@ export async function crossScopeStack() {
   }
   const repo = new FakeRepo();
   repo.scopes.set(`${T.acme}:${U.bob}`, [P]);
+  repo.keys.push({
+    id: SCOPED_KEY_ID,
+    tenantId: T.acme,
+    keyHash: hashApiKey(SCOPED_KEY),
+    scopes: ['operator'],
+    createdBy: U.bob,
+    revokedAt: null,
+    lastUsedAt: null,
+  });
   // WP-839: MCP payload access is on for acme, so MCP-origin payload paths resolve in scope.
   repo.mcpTenants.add(T.acme);
   const audits: AuditRow[] = [];

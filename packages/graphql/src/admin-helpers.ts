@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type Role, SPUR_ID_NAMESPACE } from '@spur/domain';
 import type { AuditEntry } from './audit.ts';
-import type { ApiKeyRec } from './records.ts';
+import type { ApiKeyRec, MembershipRec, MembershipScopeRec } from './records.ts';
 import type { KeysetPage } from './sources/index.ts';
 
 // Shared by the admin resolvers and every AdminSource implementation (WP-505), so the mock and
@@ -39,13 +39,45 @@ export function membershipAudit(
   userId: string,
   before: Role | null,
   after: Role,
+  /** CR-090 (`inviteUser`): the scope stored with the membership, when one was given. */
+  scope?: MembershipScopeRec | null,
 ): AuditEntry {
   return {
     action,
     entityType: 'membership',
     entityId: userId,
     before: before === null ? null : { userId, role: before },
-    after: { userId, role: after },
+    after: {
+      userId,
+      role: after,
+      ...(scope === undefined ? {} : { scope: scope === null ? null : normalizeScope(scope) }),
+    },
+  };
+}
+
+/** CR-090: the roles a membership scope may restrict; Admins and Developers see every partner. */
+export const isScopedRole = (role: Role) => role === 'operator' || role === 'viewer';
+
+/** CR-090: the refusal of a scope for an Admin or Developer membership (`packages/db` too). */
+export const SCOPE_ROLE_MESSAGE = 'Only an operator or viewer membership can have a partner scope';
+
+/** A scope as stored: ids lower-cased, each once, in order, both lists present (CR-090). */
+export function normalizeScope(scope: MembershipScopeRec): Required<MembershipScopeRec> {
+  const ids = (list: readonly string[] | undefined) => [
+    ...new Set((list ?? []).map((id) => id.toLowerCase())),
+  ];
+  return { partnerIds: ids(scope.partnerIds), partnerGroupIds: ids(scope.partnerGroupIds) };
+}
+
+/** `setMemberScope` (CR-090, REQ-SEC-008): the membership's role and scope before and after. */
+export function memberScopeAudit(before: MembershipRec, after: MembershipRec): AuditEntry {
+  const image = (m: MembershipRec) => ({ userId: m.userId, role: m.role, scope: m.scope ?? null });
+  return {
+    action: 'setMemberScope',
+    entityType: 'membership',
+    entityId: after.userId,
+    before: image(before),
+    after: image(after),
   };
 }
 

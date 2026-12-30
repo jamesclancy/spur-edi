@@ -253,6 +253,33 @@ describe('WP-804 AC1 AC3 AC4 invite, preview and accept', () => {
     ).toBeUndefined();
   });
 
+  it('REQ-SEC-015 WP-807 AC4 an invitation with a scope produces a scoped membership on accept', async () => {
+    const retailco = SEED_IDS.partners.acme.retailco;
+    const SCOPED_INVITE = `mutation ($email: String!, $scope: MembershipScopeInput) {
+      inviteUser(email: $email, role: OPERATOR, scope: $scope) {
+        invitation { id scope { partners { id } } } errors { field code } } }`;
+    const created = await gql(yoga, SCOPED_INVITE, await admin(), {
+      email: 'scoped.one@x.test',
+      scope: { partnerIds: [retailco] },
+    });
+    expect(created.body.data.inviteUser).toMatchObject({
+      invitation: { scope: { partners: [{ id: retailco }] } },
+      errors: [],
+    });
+    const me = await person('sub-scoped-one', 'scoped.one@x.test');
+    const accepted = await gql(yoga, ACCEPT, me, { token: lastToken() });
+    expect(accepted.body.data.acceptInvitation.membership).toMatchObject({ role: 'OPERATOR' });
+    const inAcme = await as(
+      'sub-scoped-one',
+      { email: 'scoped.one@x.test', email_verified: true },
+      'acme',
+    );
+    const partners = await gql(yoga, '{ partners { edges { node { id } } } }', inAcme);
+    expect(partners.body.data.partners.edges).toEqual([{ node: { id: retailco } }]);
+    const channels = await gql(yoga, '{ channels { id } }', inAcme);
+    expect(channels.body.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+  });
+
   it('WP-804 AC3 AC4 wrong, revoked and expired tokens, no verified email and another email get one NOT_FOUND', async () => {
     const cases: Record<string, () => Promise<{ token: string; headers: Record<string, string> }>> =
       {

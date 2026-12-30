@@ -302,6 +302,11 @@ input ConfigScopeInput {
   codeListIds: [ID!]
 }
 
+input MembershipScopeInput {
+  partnerIds: [ID!]
+  partnerGroupIds: [ID!]
+}
+
 input RuleFilter {
   fromEditype: Editype
   fromMessageType: String
@@ -765,6 +770,9 @@ type Membership {
   tenant: Tenant!
   user: User!
   role: Role!
+
+  """Null for the whole tenant (REQ-SEC-015)."""
+  scope: MembershipScope
 }
 
 type Me {
@@ -851,6 +859,7 @@ type Invitation {
   invitedBy: User
   createdAt: DateTime!
   expiresAt: DateTime!
+  scope: MembershipScope
 }
 
 type InvitationPayload {
@@ -1074,6 +1083,11 @@ type WebhookSecretPayload {
   errors: [UserError!]!
 }
 
+type MembershipScope {
+  partners: [Partner!]!
+  partnerGroups: [PartnerGroup!]!
+}
+
 type ArtifactEdge {
   node: Artifact!
   cursor: String!
@@ -1231,7 +1245,7 @@ type Mutation {
   """
   Admin. Changed: for an email no verified user has, creates an invitation and emails a link.
   """
-  inviteUser(email: String!, role: Role!): InvitationPayload!
+  inviteUser(email: String!, role: Role!, scope: MembershipScopeInput): InvitationPayload!
 
   """Admin. Sends a new link and voids the old one."""
   resendInvitation(id: ID!): InvitationPayload!
@@ -1277,4 +1291,9 @@ type Mutation {
 
   """Queues one test event to the subscription."""
   sendTestWebhook(id: ID!): WebhookSubscriptionPayload!
+
+  """
+  Admin. Null scope = whole tenant. Refused for Admin and Developer roles.
+  """
+  setMemberScope(userId: ID!, scope: MembershipScopeInput): MembershipPayload!
 }
