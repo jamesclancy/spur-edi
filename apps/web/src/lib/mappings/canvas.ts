@@ -1,8 +1,10 @@
-// The visual canvas's data (WP-833, REQ-WEB-015), from the WP-710 spike's `src/flow.ts`: a
-// mapping graph (WP-830) as read, variable, loop and target nodes, each numbered with the step it
-// belongs to, edges meaning "feeds", and a layout computed by kind (nothing is stored). Function,
-// guard and code nodes are part 2 (WP-834); until then an edge runs from a read straight to the
-// field its value feeds. Edits go through the graph library's operations, never through text.
+// The visual canvas's data (WP-833, WP-834, REQ-WEB-015), from the WP-710 spike's `src/flow.ts`:
+// a mapping graph (WP-830) as read, context, function, variable, loop, guard, action, return,
+// code and target nodes, each numbered with the step it belongs to, edges meaning "feeds", and a
+// layout computed by kind (nothing is stored). Partly representable constructs show as nodes in
+// their common form and as read-only code nodes otherwise (the spike's coverage table); a code
+// node knows its line, for "Edit in code". Order-bound calls (counters, state, setBusinessRef,
+// emit) are marked. Edits go through the graph library's operations, never through text.
 // Pure data; components/mappings/mapping-canvas.tsx only renders it.
 import {
   addWrite,
@@ -14,6 +16,8 @@ import {
   isEditFailure,
   listSteps,
   type MappingGraph,
+  movesOff,
+  orderLabel,
   printStep,
   READ_METHODS,
   readField,
@@ -26,7 +30,17 @@ import { z } from 'zod';
 import type { StudioGrammars } from './docs';
 import { allHandles, type HandleData } from './handles';
 
-export type CanvasKind = 'read' | 'variable' | 'loop' | 'target';
+export type CanvasKind =
+  | 'read'
+  | 'context'
+  | 'function'
+  | 'variable'
+  | 'loop'
+  | 'guard'
+  | 'action'
+  | 'return'
+  | 'code'
+  | 'target';
 
 export interface CanvasNode {
   /** Deterministic: kind, step path and place within the step. */
@@ -43,6 +57,10 @@ export interface CanvasNode {
   loop?: string;
   /** For a read, the absolute input path and field; for a target, the output path and field. */
   address?: { path: string; field?: string };
+  /** What the node does that depends on its step order (`counter orders-msgref`), if anything. */
+  order?: string;
+  /** A code node's first lines and the line of its step in the printed script. */
+  code?: { lines: string[]; line: number };
   position: { x: number; y: number };
 }
 
@@ -63,12 +81,21 @@ export interface CanvasStep {
   up: boolean;
   down: boolean;
   remove: boolean;
+  /** What the step does that depends on its order, if anything (deliverable 3). */
+  order?: string;
+  /** For a code step, its line in the printed script ("Edit in code"). */
+  codeLine?: number;
 }
 
 export interface Canvas {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   steps: CanvasStep[];
+  /**
+   * Why no step may move: the script has code, a call the canvas cannot follow or a name bound
+   * again (the spec owner's rule, WP-834); the step list shows it and its move buttons stay off.
+   */
+  movesOff?: string;
 }
 
 /** The fixed node size the layout assumes, so React Flow needs no measuring before it shows. */
@@ -76,8 +103,21 @@ export const NODE_WIDTH = 240;
 export const NODE_HEIGHT = 56;
 const COLUMN_GAP = 280;
 const ROW_GAP = 72;
-/** The spike's columns; column 1 is kept for part 2's function nodes. */
-const COLUMN: Record<CanvasKind, number> = { read: 0, variable: 2, loop: 2, target: 3 };
+/** The spike's columns: sources, functions, steps, output fields. */
+const COLUMN: Record<CanvasKind, number> = {
+  read: 0,
+  context: 0,
+  function: 1,
+  variable: 2,
+  loop: 2,
+  guard: 2,
+  action: 2,
+  return: 2,
+  code: 2,
+  target: 3,
+};
+/** How many lines of its source a code node shows. */
+const CODE_LINES = 3;
 
 /** What a name stands for: its node, the input path it selects and the output path it holds. */
 interface Binding {
@@ -94,6 +134,29 @@ const firstLine = (s: Step): string => {
   const [first, ...rest] = printStep(s).split('\n');
   return rest.length === 0 ? (first ?? '') : `${first} …`;
 };
+const lineCount = (s: Step) => printStep(s).split('\n').length;
+
+/**
+ * The line of each step's statement in `printMapping(graph)`, by step path: the printer writes the
+ * preamble, four lines of module head, then each step's note and statement in order.
+ */
+export function stepLines(graph: MappingGraph): Map<string, number> {
+  const lines = new Map<string, number>();
+  const walk = (body: readonly Step[], at: readonly number[], first: number) => {
+    let line = first;
+    body.forEach((s, i) => {
+      const statement = line + (s.note === undefined ? 0 : s.note.split('\n').length);
+      lines.set([...at, i].join('.'), statement);
+      if (s.kind === 'loop') {
+        const head = lineCount({ kind: 'loop', item: s.item, over: s.over, body: [] }) - 1;
+        walk(s.body, [...at, i], statement + head);
+      }
+      line += lineCount(s);
+    });
+  };
+  walk(graph.body, [], graph.preamble.split('\n').length + 4);
+  return lines;
+}
 
 /** The canvas for a graph: nodes in step order, edges and the step list. */
 export function graphToCanvas(graph: MappingGraph): Canvas {
@@ -110,7 +173,12 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     count: 0,
   };
 
-  const node = (kind: CanvasKind, label: string, address?: CanvasNode['address']): string => {
+  const node = (
+    kind: CanvasKind,
+    label: string,
+    address?: CanvasNode['address'],
+    extra: Pick<CanvasNode, 'order' | 'code'> = {},
+  ): string => {
     const id = `${kind}-${current.at.join('.')}-${current.count++}`;
     const column = COLUMN[kind];
     const row = rows[column] ?? 0;
@@ -124,9 +192,33 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
       scope: current.scope,
       ...(current.loop === undefined ? {} : { loop: current.loop }),
       ...(address === undefined ? {} : { address }),
+      ...extra,
       position: { x: column * COLUMN_GAP, y: row * ROW_GAP },
     });
     return id;
+  };
+  const lines = stepLines(graph);
+  /** A read-only code node for verbatim text, at its step's line. */
+  const code = (text: string): string => {
+    const order = orderLabel({ kind: 'code', text }, ctx);
+    const shown = text.split('\n');
+    return node('code', shown[0] ?? '', undefined, {
+      code: { lines: shown.slice(0, CODE_LINES), line: lines.get(current.at.join('.')) ?? 1 },
+      ...(order ? { order } : {}),
+    });
+  };
+  /** A function or action node for a call, marked when the call is order-bound. */
+  const callNode = (kind: 'function' | 'action', label: string, e: Expr): string => {
+    const order = orderLabel({ kind: 'effect', expr: e }, ctx);
+    return node(kind, label, undefined, order ? { order } : {});
+  };
+  /** `fmt.date` for `ctx.fmt.date(…)`, `helper` for `helper(…)`, `.push` for `x.push(…)`. */
+  const callLabel = (e: Extract<Expr, { kind: 'call' }>): string => {
+    if (e.target === null) return e.method;
+    if (e.target.kind === 'ref' && e.target.path[0] === ctx) {
+      return [...e.target.path.slice(1), e.method].join('.');
+    }
+    return e.target.kind === 'ref' ? `${e.target.path.join('.')}.${e.method}` : `.${e.method}`;
   };
   const edge = (source: string, target: string) => {
     edges.push({ id: `e-${source}-${target}-${edges.length}`, source, target });
@@ -160,8 +252,18 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
 
   /** The read, variable and loop nodes that feed a value; reads get a node each. */
   const sources = (e: Expr, env: Map<string, Binding>): string[] => {
+    if (e.kind === 'code') return [code(e.text)];
     if (e.kind === 'ref') {
-      const bound = e.path.length === 1 ? env.get(e.path[0] as string) : undefined;
+      const [name, prop] = e.path as [string, string | undefined];
+      const bound = env.get(name);
+      // `sg.rec`: the record id of a selected input node (DocNode.rec).
+      if (prop === 'rec' && e.path.length === 2 && bound?.input != null) {
+        return [node('read', `${bound.input} · rec`)];
+      }
+      if (e.path.length === 1) return bound ? [bound.node] : [];
+      // Context values: `ctx.partners.from.code`, `inn.editype`, `inn.messageType`.
+      if (name === ctx) return [node('context', e.path.slice(1).join('.'))];
+      if (name === inn && e.path.length === 2) return [node('context', prop as string)];
       return bound ? [bound.node] : [];
     }
     if (e.kind === 'call' && e.target && READ_METHODS.has(e.method)) {
@@ -178,6 +280,18 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
         const address = field === undefined ? { path } : { path, field };
         return [node('read', label, known ? address : undefined)];
       }
+    }
+    if (e.kind === 'call') {
+      const isCtx = e.target?.kind === 'ref' && e.target.path[0] === ctx;
+      if (isCtx && e.target?.kind === 'ref' && e.target.path.length === 1) {
+        if (e.method === 'now') return [node('context', 'now')];
+        if (e.method === 'newDoc') return [];
+      }
+      // A call is a function node fed by its arguments (and its receiver, unless that is ctx).
+      const id = callNode('function', callLabel(e), e);
+      const fed = isCtx ? e.args : subExprs(e);
+      for (const src of fed.flatMap((x) => sources(x, env))) edge(src, id);
+      return [id];
     }
     return subExprs(e).flatMap((x) => sources(x, env));
   };
@@ -206,6 +320,42 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     if (obj) fields(outputOf(call, env), obj, env);
   };
 
+  /** A statement-level expression: a write, an action node, or a code node. */
+  const effect = (e: Expr, env: Map<string, Binding>) => {
+    if (e.kind === 'code') {
+      code(e.text);
+      return;
+    }
+    if (e.kind !== 'call') {
+      sources(e, env);
+      return;
+    }
+    const receiver =
+      e.target?.kind === 'ref' && e.target.path.length === 1
+        ? env.get(e.target.path[0] as string)
+        : undefined;
+    if (e.method === 'set' && receiver && receiver.output !== null && receiver.output !== '') {
+      // DocNode.set(field, value) on an output record: a target field. It takes no drop: the
+      // library joins only path writes (WP-833).
+      const id = node('target', `${receiver.output} · ${literal(e.args[0]) ?? '…'}`);
+      for (const src of e.args[1] ? sources(e.args[1], env) : []) edge(src, id);
+      return;
+    }
+    if (e.method === 'set' && receiver?.input != null) {
+      // DocNode.set on an input node mutates the input: code (the coverage table).
+      code(printStep({ kind: 'effect', expr: e }));
+      return;
+    }
+    const isCtx = e.target?.kind === 'ref' && e.target.path[0] === ctx;
+    if (WRITE_METHODS.has(e.method) && !isCtx) {
+      write(e, env);
+      return;
+    }
+    const id = callNode('action', callLabel(e), e);
+    const fed = isCtx ? e.args : subExprs(e);
+    for (const src of fed.flatMap((x) => sources(x, env))) edge(src, id);
+  };
+
   const walk = (
     body: readonly Step[],
     env: Map<string, Binding>,
@@ -232,18 +382,49 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
           walk(s.body, inner, current.at, label);
           break;
         }
-        case 'guard':
-          sources(s.when, env);
-          if (s.stop.kind === 'return' && s.stop.value) sources(s.stop.value, env);
+        case 'guard': {
+          // `if (cond) return ctx.skip(…)`, `ctx.fail(code, …)`, `continue` or `return`.
+          const stop = s.stop.kind === 'return' ? s.stop.value : null;
+          const isStop = stop?.kind === 'call' && stop.target?.kind === 'ref';
+          const code = isStop && stop.method === 'fail' ? literal(stop.args[0]) : undefined;
+          const label =
+            s.stop.kind === 'continue'
+              ? 'skip item'
+              : isStop && stop.method === 'skip'
+                ? 'skip'
+                : isStop && stop.method === 'fail'
+                  ? `fail ${code ?? '…'}`
+                  : s.stop.kind === 'code'
+                    ? 'stop'
+                    : 'return';
+          const id = node('guard', label);
+          const inputs = [s.when, ...(stop?.kind === 'call' ? stop.args : stop ? [stop] : [])];
+          for (const src of inputs.flatMap((x) => sources(x, env))) edge(src, id);
           break;
+        }
         case 'effect':
-          if (s.expr.kind === 'call' && WRITE_METHODS.has(s.expr.method)) write(s.expr, env);
-          else sources(s.expr, env);
+          effect(s.expr, env);
           break;
-        case 'return':
-          if (s.value) sources(s.value, env);
+        case 'return': {
+          // `return out`, `return [a, b]` and `return` are return nodes; computed returns are code.
+          const v = s.value;
+          const plain =
+            v === null ||
+            v.kind === 'ref' ||
+            (v.kind === 'array' && v.items.every((x) => x.kind === 'ref'));
+          if (!plain) {
+            code(printStep(s));
+            break;
+          }
+          const id = node('return', firstLine(s).replace(/;$/, ''));
+          for (const src of v ? sources(v, env) : []) edge(src, id);
           break;
-        default:
+        }
+        case 'continue':
+          node('return', 'continue');
+          break;
+        case 'code':
+          code(s.text);
           break;
       }
     });
@@ -252,6 +433,7 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
 
   const steps = listed.map(({ at, number, step }): CanvasStep => {
     const i = at.at(-1) as number;
+    const order = step.kind === 'loop' ? null : orderLabel(step, ctx);
     return {
       at,
       number,
@@ -260,9 +442,12 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
       up: canMoveStep(graph, at, i - 1),
       down: canMoveStep(graph, at, i + 1),
       remove: canRemoveStep(graph, at),
+      ...(order ? { order } : {}),
+      ...(step.kind === 'code' ? { codeLine: lines.get(at.join('.')) ?? 1 } : {}),
     };
   });
-  return { nodes, edges, steps };
+  const off = movesOff(graph);
+  return { nodes, edges, steps, ...(off ? { movesOff: off } : {}) };
 }
 
 const fail = (reason: string): EditResult => ({ kind: 'failure', reason });

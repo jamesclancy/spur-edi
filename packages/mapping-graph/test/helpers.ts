@@ -7,7 +7,16 @@ import { DEFAULT_SCRIPT_LIMITS, fakeScriptHost, scriptInput } from '@spur/ports/
 import { compileMapping, createQuickJsRuntime } from '@spur/script-runtime';
 import type { MappingTestCase, MessageRef } from '@spur/script-runtime/test-bench';
 import { expect } from 'vitest';
-import { isParseFailure, type MappingGraph, printMapping, type Step } from '../src/index.ts';
+import {
+  type Expr,
+  isParseFailure,
+  listSteps,
+  type MappingGraph,
+  printMapping,
+  printStep,
+  type Step,
+  subExprs,
+} from '../src/index.ts';
 import { parseMapping } from '../src/parse.ts';
 
 // Tests only: the sandbox comparison runs through @spur/script-runtime (WP-830 test plan).
@@ -150,4 +159,48 @@ export async function sameBehaviour(source: string, input?: ScriptInput): Promis
   expect(before.compiled, 'the script as written compiles').toBe(true);
   expect(await behaviour(printed, input)).toEqual(before);
   return printed;
+}
+
+/**
+ * Names used where they are not declared: every reference, bare call or code-step word naming a
+ * variable or loop item of the script must come after its declaration, in the same or an
+ * enclosing scope (`before`, the graph the edits started from, adds the names an edit removed).
+ * `compileMapping` only bundles, so it cannot see a use before declaration or a
+ * use of a removed variable; this check can (review round 1).
+ */
+export function scopeErrors(graph: MappingGraph, before: MappingGraph = graph): string[] {
+  const declared = new Set(
+    [...listSteps(graph), ...listSteps(before)].flatMap(({ step }) =>
+      step.kind === 'bind' ? [step.name] : step.kind === 'loop' ? [step.item] : [],
+    ),
+  );
+  const errors: string[] = [];
+  const words = (text: string) => text.match(/[A-Za-z_$][\w$]*/g) ?? [];
+  const names = (e: Expr): string[] => [
+    ...(e.kind === 'ref' ? [e.path[0] as string] : []),
+    ...(e.kind === 'call' && e.target === null ? [e.method] : []),
+    ...(e.kind === 'code' ? words(e.text) : []),
+    ...subExprs(e).flatMap(names),
+  ];
+  const check = (used: string[], visible: ReadonlySet<string>, where: string) => {
+    for (const n of used) if (declared.has(n) && !visible.has(n)) errors.push(`${n} in ${where}`);
+  };
+  const walk = (body: readonly Step[], outer: ReadonlySet<string>) => {
+    const visible = new Set(outer);
+    for (const s of body) {
+      const where = printStep(s).split('\n')[0] as string;
+      if (s.kind === 'bind') check(names(s.value), visible, where);
+      if (s.kind === 'loop') check(names(s.over), visible, where);
+      if (s.kind === 'guard') check(names(s.when), visible, where);
+      if (s.kind === 'effect') check(names(s.expr), visible, where);
+      if (s.kind === 'return' && s.value) check(names(s.value), visible, where);
+      if (s.kind === 'code') check(words(s.text), visible, where);
+      if (s.kind === 'loop') walk(s.body, new Set([...visible, s.item]));
+      if (s.kind === 'guard') walk([s.stop], visible);
+      if (s.kind === 'bind') visible.add(s.name);
+      if (s.kind === 'code') for (const w of words(s.text)) if (declared.has(w)) visible.add(w);
+    }
+  };
+  walk(graph.body, new Set());
+  return errors;
 }

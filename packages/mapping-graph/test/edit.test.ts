@@ -14,6 +14,7 @@ import {
   listSteps,
   type MappingGraph,
   moveStep,
+  movesOff,
   printMapping,
   printStep,
   readField,
@@ -21,7 +22,6 @@ import {
   type Step,
   type StepPath,
   stepsIn,
-  subExprs,
 } from '../src/index.ts';
 import { parseMapping } from '../src/parse.ts';
 import {
@@ -32,6 +32,7 @@ import {
   loadSample,
   mapping,
   SAMPLES,
+  scopeErrors,
   withoutSpans,
 } from './helpers.ts';
 
@@ -222,6 +223,79 @@ describe('WP-833 Q-1011 joining an existing write never drops a field the user d
         buyer: { id: 'A', name: 'N', code: 'NEW' },
       });
     }
+  });
+
+  // #429 review follow-up (WP-834): the separate set goes straight after the targeted write. At
+  // the end of the scope it was skipped by an early return between them, and overrode a later
+  // step that sets the same sub-field.
+  const BUYER_CODE = { path: 'header', field: 'buyer.code' };
+  it('WP-834 Q-1011 the separate set goes straight after the targeted write, so an early return still has the field', async () => {
+    const before = graphOf(
+      mapping(
+        [
+          "    const b = { id: 'A', name: 'N' };",
+          '    const out = ctx.newDoc();',
+          "    out.set('header', { orderNumber: 'X', buyer: b });",
+          "    if (inn.value('BGM', '1004') !== 'never') return out;",
+          "    out.set('trailer', { done: 'yes' });",
+          '    return out;',
+        ].join('\n'),
+      ),
+    );
+    const after = ok(addWrite(before, { scope: [], to: BUYER_CODE, value: NEW, write: [2] }));
+    // Run in the sandbox: the input's BGM 1004 is not 'never', so the early return is taken.
+    expect(await header(after)).toEqual({
+      orderNumber: 'X',
+      buyer: { id: 'A', name: 'N', code: 'NEW' },
+    });
+    expect(printStep(after.body[3] as never)).toBe(
+      "out.set('header', {\n  buyer: {\n    code: 'NEW',\n  },\n});",
+    );
+    expect(withoutSpans(after).body.filter((_, i) => i !== 3)).toEqual(withoutSpans(before).body);
+  });
+
+  it('WP-834 Q-1011 the separate set sees only the names visible right after its write', async () => {
+    const lines = (late: string) =>
+      [
+        "    const b = { id: 'A' };",
+        '    const out = ctx.newDoc();',
+        "    out.set('header', { orderNumber: 'X', buyer: b });",
+        late,
+        '    return out;',
+      ].join('\n');
+    const value = { kind: 'ref' as const, path: ['late'] };
+    const g = graphOf(mapping(lines("    const late = inn.value('BGM', '1004');")));
+    const r = addWrite(g, { scope: [], to: BUYER_CODE, value, write: [2] });
+    expect(isEditFailure(r) && r.reason).toMatch(/late/);
+    // The same drop where `late` comes first is accepted and runs.
+    const early = graphOf(
+      mapping(
+        lines('').replace('    const b', "    const late = inn.value('BGM', '1004');\n    const b"),
+      ),
+    );
+    const after = ok(addWrite(early, { scope: [], to: BUYER_CODE, value, write: [3] }));
+    expect(await header(after)).toEqual({ orderNumber: 'X', buyer: { id: 'A', code: 'PO-1' } });
+  });
+
+  it('WP-834 Q-1011 the separate set never overrides a later step that sets the same sub-field', async () => {
+    const before = graphOf(
+      mapping(
+        [
+          "    const b = { id: 'A', name: 'N' };",
+          '    const out = ctx.newDoc();',
+          "    out.set('header', { orderNumber: 'X', buyer: b });",
+          "    out.set('header', { buyer: { code: 'LATER' } });",
+          '    return out;',
+        ].join('\n'),
+      ),
+    );
+    const after = ok(addWrite(before, { scope: [], to: BUYER_CODE, value: NEW, write: [2] }));
+    expect(await header(after)).toEqual({
+      orderNumber: 'X',
+      buyer: { id: 'A', name: 'N', code: 'LATER' },
+    });
+    expect(printStep(after.body[3] as never)).toContain("code: 'NEW'");
+    expect(printStep(after.body[4] as never)).toContain("code: 'LATER'");
   });
 
   it('WP-833 Q-1011 a dropped field never replaces an object or array literal that holds other fields; it is refused', () => {
@@ -428,13 +502,14 @@ describe('WP-833 Q-1011 joining an existing write never drops a field the user d
             body: [...(stepsIn(result, scope) as Step[])],
           }).body;
           if (is.length > was.length) {
-            // A new write at the end of the scope: the first write of the record, or a separate
-            // set after a document set in map's body (never in a loop). Nothing else changes.
+            // A new write at the end of the scope (the first write of the record), or a separate
+            // set straight after the targeted document set in map's body (never in a loop).
+            // Nothing else changes.
             if (joined !== undefined) {
               expect(inLoop).toBe(false);
               expect(writes[joined - offset]?.method).toBe('set');
             }
-            const end = inLoop ? was.length : was.length - 1;
+            const end = joined !== undefined ? joined + 1 : inLoop ? was.length : was.length - 1;
             expect([...is.slice(0, end), ...is.slice(end + 1)]).toEqual(was);
             if (joined !== undefined) seen.separateSet += 1;
             const added = argsOf(is[end] as Step);
@@ -589,7 +664,7 @@ describe('WP-833 Q-1011 a drop joins the write of the node it lands on, never an
       [4, 'out2'],
     ] as const) {
       const after = ok(addWrite(g, { scope: [], to, value: NEW, write: [write] }));
-      expect(printStep(after.body.at(-2) as never)).toBe(
+      expect(printStep(after.body[write + 1] as never)).toBe(
         `${doc}.set('header', {\n  buyer: {\n    code: 'NEW',\n  },\n});`,
       );
     }
@@ -598,19 +673,25 @@ describe('WP-833 Q-1011 a drop joins the write of the node it lands on, never an
     expect(isEditFailure(none) && none.reason).toMatch(/more than one output document/);
   });
 
-  it('WP-833 Q-1011 no separate set after a step that removes records, since set would create one', () => {
+  it('WP-834 Q-1011 the separate set goes before a later step that removes the record, which stays removed', async () => {
     const g = graphOf(
       mapping(
         "    const b = { id: 'A' };\n    const out = ctx.newDoc();\n    out.set('header', { buyer: b });\n    out.remove('header');\n    return out;",
       ),
     );
-    const refused = addWrite(g, {
-      scope: [],
-      to: { path: 'header', field: 'buyer.code' },
-      value: NEW,
-      write: [2],
-    });
-    expect(isEditFailure(refused) && refused.reason).toMatch(/removes/);
+    const after = ok(
+      addWrite(g, {
+        scope: [],
+        to: { path: 'header', field: 'buyer.code' },
+        value: NEW,
+        write: [2],
+      }),
+    );
+    expect(printStep(after.body[3] as never)).toContain("code: 'NEW'");
+    expect(printStep(after.body[4] as never)).toBe("out.remove('header');");
+    const result = await behaviour(printMapping(after));
+    const tree = JSON.parse(JSON.stringify((result as { outputs: unknown }).outputs));
+    expect(tree[0].tree.c.filter((n: { rec: string }) => n.rec === 'header')).toEqual([]);
   });
 });
 
@@ -779,7 +860,10 @@ describe('WP-833 AC4 moving a step changes the printed order, never past a depen
       mapping('    let n = 1;\n    n += 2;\n    const out = ctx.newDoc();\n    return out;'),
     );
     expect(canMoveStep(graph, [1], 0)).toBe(false);
-    expect(canMoveStep(graph, [1], 2)).toBe(true);
+    // WP-834 review round 4: a code step never moves at all, and code that assigns a name a
+    // step binds turns every move off.
+    expect(canMoveStep(graph, [1], 2)).toBe(false);
+    expect(canMoveStep(graph, [2], 0)).toBe(false);
   });
 });
 
@@ -928,59 +1012,28 @@ const removeOp = fc.nat().map(
     (g) =>
       removeStep(g, pick(listSteps(g), n).at),
 );
+// The first allowed move from a random step and place, so the move property applies a move in
+// every case (review round 4: the floor used to depend on random picks); the samples whose
+// moves are all off are checked on their own below.
 const moveOp = fc.tuple(fc.nat(), fc.nat()).map(
   ([n, to]): Op =>
     (g) => {
-      const { at } = pick(listSteps(g), n);
-      return moveStep(g, at, to % (stepsIn(g, at.slice(0, -1))?.length ?? 1));
+      const steps = listSteps(g);
+      for (let k = 0; k < steps.length; k++) {
+        const { at } = pick(steps, n + k);
+        const length = stepsIn(g, at.slice(0, -1))?.length ?? 1;
+        for (let t = 0; t < length; t++) {
+          if (canMoveStep(g, at, (to + t) % length)) return moveStep(g, at, (to + t) % length);
+        }
+      }
+      return moveStep(g, pick(steps, n).at, to % (stepsIn(g, [])?.length ?? 1));
     },
 );
 
 const sample = fc.constantFrom(...SAMPLES).map((name) => graphOf(loadSample(name).source));
-
-/**
- * Names used where they are not declared: every reference, bare call or code-step word naming a
- * variable or loop item of the script must come after its declaration, in the same or an
- * enclosing scope (`before`, the graph the edits started from, adds the names an edit removed).
- * `compileMapping` only bundles, so it cannot see a use before declaration or a
- * use of a removed variable; this check can (review round 1).
- */
-function scopeErrors(graph: MappingGraph, before: MappingGraph = graph): string[] {
-  const declared = new Set(
-    [...listSteps(graph), ...listSteps(before)].flatMap(({ step }) =>
-      step.kind === 'bind' ? [step.name] : step.kind === 'loop' ? [step.item] : [],
-    ),
-  );
-  const errors: string[] = [];
-  const words = (text: string) => text.match(/[A-Za-z_$][\w$]*/g) ?? [];
-  const names = (e: Expr): string[] => [
-    ...(e.kind === 'ref' ? [e.path[0] as string] : []),
-    ...(e.kind === 'call' && e.target === null ? [e.method] : []),
-    ...(e.kind === 'code' ? words(e.text) : []),
-    ...subExprs(e).flatMap(names),
-  ];
-  const check = (used: string[], visible: ReadonlySet<string>, where: string) => {
-    for (const n of used) if (declared.has(n) && !visible.has(n)) errors.push(`${n} in ${where}`);
-  };
-  const walk = (body: readonly Step[], outer: ReadonlySet<string>) => {
-    const visible = new Set(outer);
-    for (const s of body) {
-      const where = printStep(s).split('\n')[0] as string;
-      if (s.kind === 'bind') check(names(s.value), visible, where);
-      if (s.kind === 'loop') check(names(s.over), visible, where);
-      if (s.kind === 'guard') check(names(s.when), visible, where);
-      if (s.kind === 'effect') check(names(s.expr), visible, where);
-      if (s.kind === 'return' && s.value) check(names(s.value), visible, where);
-      if (s.kind === 'code') check(words(s.text), visible, where);
-      if (s.kind === 'loop') walk(s.body, new Set([...visible, s.item]));
-      if (s.kind === 'guard') walk([s.stop], visible);
-      if (s.kind === 'bind') visible.add(s.name);
-      if (s.kind === 'code') for (const w of words(s.text)) if (declared.has(w)) visible.add(w);
-    }
-  };
-  walk(graph.body, new Set());
-  return errors;
-}
+/** The samples made only of canvas steps, which allow moves (WP-834). */
+const MOVABLE = SAMPLES.filter((name) => movesOff(graphOf(loadSample(name).source)) === null);
+const movable = fc.constantFrom(...MOVABLE).map((name) => graphOf(loadSample(name).source));
 
 /** Edits applied and refused in the current property, so a test proves it exercised both. */
 const tally = { applied: 0, refused: 0 };
@@ -1017,15 +1070,31 @@ describe('WP-833 AC5 every edit operation is property-tested', () => {
       Object.assign(tally, { applied: 0, refused: 0 });
       await fc.assert(
         fc.asyncProperty(
-          sample,
+          name === 'move step' ? movable : sample,
           fc.array(op, { minLength: 1, maxLength: 3 }),
           editsKeepTheScriptValid,
         ),
         { numRuns: runs },
       );
-      expect(tally.applied).toBeGreaterThan(runs / 4);
+      // WP-834: the move op picks an allowed move, so every case applies at least one.
+      if (name === 'move step') expect(tally.applied).toBeGreaterThanOrEqual(runs);
+      else expect(tally.applied).toBeGreaterThan(runs / 4);
     }, 120_000);
   }
+
+  it('WP-834 move step: the samples with code or calls the canvas cannot follow refuse every move', () => {
+    expect(MOVABLE).toEqual(['edifact-orders-to-json', 'orders-skip-and-fail']);
+    for (const name of SAMPLES.filter((n) => !MOVABLE.includes(n))) {
+      const g = graphOf(loadSample(name).source);
+      for (const { at } of listSteps(g)) {
+        const length = stepsIn(g, at.slice(0, -1))?.length ?? 1;
+        for (let to = 0; to < length; to++) {
+          const result = moveStep(g, at, to);
+          expect(isEditFailure(result), `${name} ${at.join('.')} to ${to}`).toBe(true);
+        }
+      }
+    }
+  });
 
   it('WP-833 AC5 the scope check sees a use before its declaration and a removed declaration', () => {
     for (const name of SAMPLES)

@@ -66,8 +66,19 @@ describe('WP-833 AC1 the canvas shows the section 10 graph', () => {
     const expected = graphToCanvas(graph).nodes;
     const shown = cards().map((c) => `${c.dataset.step} ${c.dataset.kind} ${c.dataset.label}`);
     expect(shown).toEqual(expected.map((n) => `${n.step} ${n.kind} ${n.label}`));
+    // WP-834 adds function, context, action, guard and return nodes to part 1's four kinds.
     expect(new Set(cards().map((c) => c.dataset.kind))).toEqual(
-      new Set(['read', 'variable', 'loop', 'target']),
+      new Set([
+        'read',
+        'variable',
+        'loop',
+        'target',
+        'function',
+        'context',
+        'action',
+        'guard',
+        'return',
+      ]),
     );
     const bgm = card('BGM · 1004');
     expect(bgm.textContent).toContain('2');
@@ -181,7 +192,8 @@ describe('WP-833 AC4 moving and removing steps', () => {
     }
     render(<Stateful />);
     await user.click(screen.getByRole('button', { name: 'Move step 3 down' }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move step 4 down' }));
+    // WP-834: setBusinessRef does not cross the loop (it may stop the run), so focus goes to Up.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move step 4 up' }));
     expect(screen.getByRole('status').textContent).toContain('Moved step 3 down');
     // qty becomes the loop's first step: Up is no longer offered, so focus goes to Down.
     await user.click(screen.getByRole('button', { name: 'Move step 7 up' }));

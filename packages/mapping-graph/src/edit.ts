@@ -8,6 +8,7 @@
 // source, so a loop keeps its head too.
 // No runtime dependency (Q-970).
 import { type Expr, type MappingGraph, type Step, WRITE_METHODS } from './model.ts';
+import { moveConflict, movesOff, namesOf } from './order.ts';
 
 /**
  * Where a step is: its index in `map`'s body, then its index in each enclosing loop's body.
@@ -39,10 +40,11 @@ export interface ListedStep {
   step: Step;
 }
 
-const fail = (reason: string): EditFailure => ({ kind: 'failure', reason });
-const lit = (value: string): Expr => ({ kind: 'lit', value });
+// Internal to the package (nodes.ts builds on them); index.ts does not export them.
+export const fail = (reason: string): EditFailure => ({ kind: 'failure', reason });
+export const lit = (value: string): Expr => ({ kind: 'lit', value });
 const ref = (name: string): Expr => ({ kind: 'ref', path: [name] });
-const call = (target: Expr, method: string, args: Expr[], optional = false): Expr => ({
+export const call = (target: Expr, method: string, args: Expr[], optional = false): Expr => ({
   kind: 'call',
   target,
   method,
@@ -81,7 +83,7 @@ export function stepAt(graph: MappingGraph, at: StepPath): Step | undefined {
 }
 
 /** The graph with the body of `scope` replaced; every enclosing loop loses its span. */
-function withBody(
+export function withBody(
   graph: MappingGraph,
   scope: StepPath,
   change: (body: Step[]) => Step[],
@@ -155,7 +157,7 @@ const nestedSteps = (s: Step): readonly Step[] =>
   s.kind === 'loop' ? s.body : s.kind === 'guard' ? [s.stop] : [];
 
 /** Whether an expression refers to `name` (a reference, a bare call, or code text). */
-function exprUses(e: Expr, name: string): boolean {
+export function exprUses(e: Expr, name: string): boolean {
   if (e.kind === 'ref' && e.path[0] === name) return true;
   if (e.kind === 'call' && e.target === null && e.method === name) return true;
   if (e.kind === 'code') return mentions(e.text, name);
@@ -200,7 +202,7 @@ function usedNames(graph: MappingGraph): Set<string> {
   return names;
 }
 
-function checkName(graph: MappingGraph, name: string): EditFailure | null {
+export function checkName(graph: MappingGraph, name: string): EditFailure | null {
   if (!IDENTIFIER.test(name) || RESERVED.has(name)) {
     return fail(`"${name}" is not a valid variable name`);
   }
@@ -209,7 +211,7 @@ function checkName(graph: MappingGraph, name: string): EditFailure | null {
 }
 
 /** Names bound anywhere in the script (variables and loop items). */
-function boundNames(graph: MappingGraph): Set<string> {
+export function boundNames(graph: MappingGraph): Set<string> {
   const names = new Set<string>();
   for (const { step } of listSteps(graph)) {
     if (step.kind === 'bind') names.add(step.name);
@@ -224,13 +226,13 @@ function boundNames(graph: MappingGraph): Set<string> {
  * What a visible name holds: the input path it selects, the output path it writes to (`''` for
  * an output document), and whether it is the output document (`ctx.newDoc()`).
  */
-interface Binding {
+export interface Binding {
   input: string | null;
   output: string | null;
   outputDoc: boolean;
 }
 
-interface Scope {
+export interface Scope {
   env: Map<string, Binding>;
   /** The enclosing loops, outermost first, with the input path each one iterates. */
   loops: Array<{ item: string; input: string | null }>;
@@ -298,7 +300,7 @@ function bindStep(s: Step, env: Map<string, Binding>, ctx: string): void {
 }
 
 /** The names visible before index `index` of `scope`, or null when the scope does not exist. */
-function scopeAt(graph: MappingGraph, scope: StepPath, index: number): Scope | null {
+export function scopeAt(graph: MappingGraph, scope: StepPath, index: number): Scope | null {
   const [inn, ctx] = graph.params;
   const env = new Map<string, Binding>([[inn, { input: '', output: null, outputDoc: false }]]);
   const loops: Scope['loops'] = [];
@@ -320,7 +322,7 @@ function scopeAt(graph: MappingGraph, scope: StepPath, index: number): Scope | n
 const isTerminal = (s: Step | undefined): boolean => s?.kind === 'return' || s?.kind === 'continue';
 
 /** Where a new step goes in a body: at the end, before a final `return` or `continue`. */
-const insertAt = (body: readonly Step[]): number =>
+export const insertAt = (body: readonly Step[]): number =>
   isTerminal(body.at(-1)) ? body.length - 1 : body.length;
 
 /**
@@ -331,7 +333,7 @@ const insertAt = (body: readonly Step[]): number =>
  * of a loop over `NAD[3035=BY]` is not an `NAD[3035=SU]`, and the items of a loop over `NAD` are
  * not all `NAD[3035=BY]`, so such a path is read from the input with its filters.
  */
-function select(
+export function select(
   graph: MappingGraph,
   scope: StepPath,
   path: string,
@@ -375,11 +377,17 @@ export const readField = (
   from: FieldAddress,
 ): Expr | EditFailure => select(graph, scope, from.path, 'one', from.field);
 
-function insert(graph: MappingGraph, scope: StepPath, step: Step): EditResult {
+/** `step` at index `index` of `scope` (default: the end, before a final `return` or `continue`). */
+export function insert(
+  graph: MappingGraph,
+  scope: StepPath,
+  step: Step,
+  index?: number,
+): EditResult {
   const body = stepsIn(graph, scope);
   if (!body) return fail('That scope is not a loop of this mapping');
-  const index = insertAt(body);
-  return withBody(graph, scope, (b) => [...b.slice(0, index), step, ...b.slice(index)]);
+  const at = index ?? insertAt(body);
+  return withBody(graph, scope, (b) => [...b.slice(0, at), step, ...b.slice(at)]);
 }
 
 // ---- operations ----
@@ -476,16 +484,6 @@ function joinWrite(
   return withField(fields, field, value);
 }
 
-/** Whether a step, or a step inside it, may remove output records (`remove`, or code). */
-function removes(s: Step): boolean {
-  const expr = (e: Expr): boolean =>
-    (e.kind === 'call' && e.method === 'remove') ||
-    (e.kind === 'code' && mentions(e.text, 'remove')) ||
-    subExprs(e).some(expr);
-  if (s.kind === 'code') return mentions(s.text, 'remove');
-  return stepExprs(s).some(expr) || nestedSteps(s).some(removes);
-}
-
 /**
  * Adds a mapping line: a write of `value` to the output field `to` in `scope` (Q-1011, decided
  * 2026-12-29). When a step of that scope already writes the field's record, the field joins that
@@ -502,11 +500,13 @@ function removes(s: Step): boolean {
  *
  * When joining would replace a value that holds other fields (review round 2), the existing write
  * is left alone. In `map`'s body, if that write is a document's `set` of the record, a separate
- * `set` on the same document writes the field afterwards: `set` updates the same first match and
- * writes only the fields it names, so nothing is lost. Anywhere else (a loop, where a second `add`
- * would add a record per item, or an `add`) the edit is refused with the reason. So is a separate
- * set after a step that may remove records, and a drop onto a field whose own value holds other
- * fields (a composite or repeats), which a single value cannot replace.
+ * `set` on the same document writes the field straight after it: `set` updates the same first
+ * match and writes only the fields it names, so nothing is lost. It goes immediately after the
+ * targeted write (#429 review), so a `return` or a removal of the record between them cannot skip
+ * it, and a later step that sets the same field still has the last word. Anywhere else (a loop,
+ * where a second `add` would add a record per item, or an `add`) the edit is refused with the
+ * reason. So is a drop onto a field whose own value holds other fields (a composite or repeats),
+ * which a single value cannot replace.
  */
 export function addWrite(
   graph: MappingGraph,
@@ -567,12 +567,12 @@ export function addWrite(
     if (scope.length > 0 || existing.receiver === null || merged.own) {
       return fail(`${cannot}. Change that step in the code view`);
     }
-    if (body.slice(index + 1, end).some(removes)) {
-      return fail(`${cannot}, and a later step removes records. Change it in the code view`);
-    }
     receiver = existing.receiver;
   }
-  const hidden = hiddenIn(at.env);
+  // A separate set sees what the targeted write's step binds, and nothing after it.
+  const env = existing ? new Map(existing.env) : at.env;
+  if (existing) bindStep(body[existing.index] as Step, env, ctx);
+  const hidden = hiddenIn(env);
   if (hidden !== undefined) return fail(`"${hidden}" is not visible where the write goes`);
   if (receiver === undefined) {
     const docs = [...at.env].filter(([, b]) => b.outputDoc);
@@ -587,10 +587,8 @@ export function addWrite(
   }
   const method = scope.length === 0 ? 'set' : 'add';
   const fields = withField({ kind: 'object', fields: [] }, to.field, value) as ObjectExpr;
-  return insert(graph, scope, {
-    kind: 'effect',
-    expr: call(receiver, method, [lit(to.path), fields]),
-  });
+  const step: Step = { kind: 'effect', expr: call(receiver, method, [lit(to.path), fields]) };
+  return insert(graph, scope, step, existing ? existing.index + 1 : undefined);
 }
 
 /** Adds `const name = …` reading a field, or selecting a node when `field` is absent. */
@@ -646,7 +644,8 @@ export function removeStep(graph: MappingGraph, at: StepPath): EditResult {
 /**
  * Why a step cannot move to index `to` of its body, or null. It never crosses a step it depends
  * on (a variable before its use, AC4), never passes a `return` or `continue`, and a `return` or
- * `continue` never moves, so no step becomes unreachable.
+ * `continue` never moves, so no step becomes unreachable. WP-834: it never crosses a step it
+ * cannot swap with without changing what a run does (`moveConflict` in order.ts).
  */
 function moveBlocker(graph: MappingGraph, at: StepPath, to: number): string | null {
   const step = stepAt(graph, at);
@@ -657,12 +656,20 @@ function moveBlocker(graph: MappingGraph, at: StepPath, to: number): string | nu
     return 'The step cannot move there';
   }
   if (isTerminal(step)) return 'A return or continue step does not move';
+  // The spec owner's rule (WP-834): only scripts made entirely of canvas steps allow moves.
+  const off = movesOff(graph);
+  if (off) return off;
   const passed = to < from ? body.slice(to, from) : body.slice(from + 1, to + 1);
+  const names = namesOf(graph);
   for (const other of passed) {
     if (to > from && isTerminal(other)) return 'A step cannot move past a return or continue';
     const [first, second] = to < from ? [other, step] : [step, other];
     const name = stepBinds(first).find((n) => stepUses(second, n));
     if (name !== undefined) return `The step would cross the use of ${name}`;
+    // WP-834 deliverable 3: a move never changes what a run does (order-bound calls, guards,
+    // steps that may fail, code).
+    const bound = moveConflict(step, other, names);
+    if (bound) return `The step would swap places with ${bound}. Reorder them in the code view`;
   }
   return null;
 }

@@ -37,4 +37,19 @@ export {
   type StepLayout,
   WRITE_METHODS,
 } from './model.ts';
+export {
+  type ActionSpec,
+  addAction,
+  addBinding,
+  addGuard,
+  buildValue,
+  CONTEXT_VALUES,
+  type Condition,
+  type ContextValue,
+  type FunctionSpec,
+  type GuardStop,
+  templateRaw,
+  type ValueSpec,
+} from './nodes.ts';
+export { MOVES_OFF, movesOff, type OrderUse, orderLabel, orderUses } from './order.ts';
 export { type PrintOptions, printMapping, printStep } from './print.ts';

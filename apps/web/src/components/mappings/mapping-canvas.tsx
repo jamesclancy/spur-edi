@@ -1,6 +1,6 @@
 'use client';
 import '@xyflow/react/dist/style.css';
-import type { EditResult, MappingGraph } from '@spur/mapping-graph';
+import type { EditResult, MappingGraph, StepPath } from '@spur/mapping-graph';
 import { isEditFailure, moveStep, removeStep } from '@spur/mapping-graph';
 import { Button, cn, focusRing } from '@spur/ui';
 import {
@@ -39,27 +39,43 @@ import {
   scopeOptions,
   writeField,
 } from '../../lib/mappings/canvas';
+import type { CodeListOption } from '../../lib/mappings/canvas-forms';
 import type { StudioGrammars } from '../../lib/mappings/docs';
 import { HANDLE_MIME } from '../../lib/mappings/handles';
+import { CanvasStepForm } from './canvas-step-form';
 
 // Type aliases, not interfaces: React Flow node data must be assignable to Record<string, unknown>.
 type CardData = {
   node: CanvasNode;
   editable: boolean;
   onDropField: (node: CanvasNode, event: DragEvent<HTMLElement>) => void;
+  onEditInCode: (node: CanvasNode) => void;
 };
 type CardNode = Node<CardData, 'card'>;
 
 const KIND_NAME: Record<CanvasKind, string> = {
   read: 'read',
+  context: 'context value',
+  function: 'function',
   variable: 'variable',
   loop: 'loop',
+  guard: 'guard',
+  action: 'action',
+  return: 'return',
+  code: 'code, read-only',
   target: 'output field',
 };
 const KIND_STYLE: Record<CanvasKind, string> = {
   read: 'border-l-4 border-l-accent',
+  context: 'border-l-4 border-l-accent border-dotted',
+  function: 'border-l-4 border-l-fg rounded-xl',
   variable: 'border-l-4 border-l-fg-muted',
   loop: 'border-l-4 border-l-fg border-dashed',
+  guard: 'border-l-4 border-l-danger',
+  action: 'border-l-4 border-l-fg border-double',
+  return: 'border-l-4 border-l-fg',
+  // Grey and read-only (deliverable 2): only the Code tab edits it.
+  code: 'border-dashed bg-muted text-fg-muted',
   target: 'border-r-4 border-r-accent',
 };
 const select = cn(
@@ -71,7 +87,7 @@ const droppable = (node: CanvasNode) => node.kind === 'target' && node.address?.
 const fieldSource = (node: CanvasNode) => node.kind === 'read' && node.address?.field !== undefined;
 
 function Card({ data }: NodeProps<CardNode>) {
-  const { node, editable, onDropField } = data;
+  const { node, editable, onDropField, onEditInCode } = data;
   const accepts = editable && droppable(node);
   return (
     <article
@@ -79,7 +95,7 @@ function Card({ data }: NodeProps<CardNode>) {
       data-kind={node.kind}
       data-step={node.step}
       data-label={node.label}
-      aria-label={`Step ${node.step}, ${KIND_NAME[node.kind]}: ${node.label}`}
+      aria-label={`Step ${node.step}, ${KIND_NAME[node.kind]}: ${node.label}${node.order ? `, order-bound (${node.order})` : ''}`}
       onDragOver={(e) => {
         if (!accepts || !Array.from(e.dataTransfer.types).includes(HANDLE_MIME)) return;
         e.preventDefault();
@@ -101,9 +117,34 @@ function Card({ data }: NodeProps<CardNode>) {
         <span className="rounded bg-muted px-1 font-semibold tabular-nums">{node.step}</span>
         <span className="text-fg-muted">{KIND_NAME[node.kind]}</span>
       </span>
-      <span className="truncate font-mono" title={node.label}>
-        {node.label}
-      </span>
+      {node.code ? (
+        <pre className="overflow-hidden whitespace-pre font-mono text-[11px] leading-tight">
+          {node.code.lines.join('\n')}
+        </pre>
+      ) : (
+        <span className="truncate font-mono" title={node.label}>
+          {node.label}
+        </span>
+      )}
+      {node.order && <span className="truncate font-semibold">Order-bound: {node.order}</span>}
+      {node.code && (
+        <button
+          type="button"
+          className={cn(
+            'nodrag nopan self-start rounded border border-border px-1 text-fg',
+            focusRing,
+          )}
+          // A name of its own per node (the visible text starts it, WCAG 2.5.3).
+          aria-label={`Edit in code: step ${node.step}, ${node.label.length > 40 ? `${node.label.slice(0, 40)}…` : node.label}`}
+          onClick={(e) => {
+            // The node's own click opens the code too; once is enough.
+            e.stopPropagation();
+            onEditInCode(node);
+          }}
+        >
+          Edit in code
+        </button>
+      )}
       {node.loop && node.kind !== 'loop' && (
         <span className="truncate text-fg-muted">in {node.loop}</span>
       )}
@@ -126,6 +167,13 @@ export interface MappingCanvasProps {
   onChange?: (graph: MappingGraph) => void;
   /** The input and output grammars, so the keyboard form offers every field. */
   grammars?: StudioGrammars;
+  /** The tenant's code lists, for the code-list picker. */
+  codeLists?: readonly CodeListOption[];
+  /**
+   * Opens the Code tab at a code node's line. A stub until WP-835 adds the tabs: without it the
+   * canvas says which line to open.
+   */
+  onEditInCode?: (target: { line: number; at: StepPath }) => void;
 }
 
 /**
@@ -136,7 +184,13 @@ export interface MappingCanvasProps {
  * that keep every variable before its use; it and the "Add a mapping line" form are the keyboard
  * alternatives to dragging (REQ-WEB-007). Every edit goes through the graph library.
  */
-export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps) {
+export function MappingCanvas({
+  graph,
+  onChange,
+  grammars,
+  codeLists = [],
+  onEditInCode,
+}: MappingCanvasProps) {
   const canvas = useMemo(() => graphToCanvas(graph), [graph]);
   const [message, setMessage] = useState('');
   const editable = onChange !== undefined;
@@ -193,6 +247,20 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
     [graph, apply],
   );
 
+  const editInCode = useCallback(
+    (line: number, at: StepPath) => {
+      if (onEditInCode) onEditInCode({ line, at });
+      else setMessage(`This is code: edit it in the Code tab at line ${line}.`);
+    },
+    [onEditInCode],
+  );
+  const onEditNode = useCallback(
+    (node: CanvasNode) => {
+      if (node.code) editInCode(node.code.line, node.at);
+    },
+    [editInCode],
+  );
+
   const nodes = useMemo(
     (): CardNode[] =>
       canvas.nodes.map((node) => ({
@@ -201,9 +269,9 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
         position: node.position,
         initialWidth: NODE_WIDTH,
         initialHeight: NODE_HEIGHT,
-        data: { node, editable, onDropField },
+        data: { node, editable, onDropField, onEditInCode: onEditNode },
       })),
-    [canvas, editable, onDropField],
+    [canvas, editable, onDropField, onEditNode],
   );
   const edges = useMemo(
     (): Edge[] => canvas.edges.map((e) => ({ ...e, markerEnd: { type: MarkerType.ArrowClosed } })),
@@ -242,9 +310,11 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
   return (
     <section aria-label="Mapping canvas" className="flex flex-col gap-3">
       <p id={`${ids}-hint`} className="text-xs text-fg-muted">
-        Inputs on the left, variables and loops in the middle, output fields on the right; each node
-        shows its step number. Drag an input field onto an output field to add a mapping line. From
-        the keyboard, use the step list and the form below the canvas.
+        Inputs and context values on the left, then functions, then steps (variables, loops, guards,
+        actions and grey read-only code), output fields on the right; each node shows its step
+        number, and order-bound steps say so. Drag an input field onto an output field to add a
+        mapping line. From the keyboard, use the step list and the forms below the canvas. Steps
+        move only in scripts with no code and no calls the canvas can't check.
       </p>
       <div
         data-testid="mapping-canvas"
@@ -262,6 +332,9 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
           elementsSelectable={false}
           isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
           onConnect={onConnect}
+          // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
+          // clicking a code node opens its code, like its button.
+          onNodeClick={(_event, n: CardNode) => onEditNode(n.data.node)}
           fitView
           minZoom={0.1}
         >
@@ -318,11 +391,25 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
           <Button type="submit">Add mapping line</Button>
         </form>
       )}
+      {editable && (
+        <CanvasStepForm
+          graph={graph}
+          canvas={canvas}
+          {...(grammars ? { grammars } : {})}
+          codeLists={codeLists}
+          onApply={apply}
+        />
+      )}
 
       <div className="flex flex-col gap-1 text-sm">
         <h3 id={`${ids}-steps`} className="font-semibold">
           Step order
         </h3>
+        {canvas.movesOff && (
+          <p id={`${ids}-moves-off`} className="text-xs text-fg-muted">
+            {canvas.movesOff}
+          </p>
+        )}
         <ol ref={list} aria-labelledby={`${ids}-steps`} className="flex flex-col gap-1">
           {canvas.steps.map((s) => {
             const i = s.at.at(-1) as number;
@@ -338,6 +425,17 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
                 <span className="font-mono text-xs">
                   {s.number}. {s.text}
                 </span>
+                {s.order && <span className="text-xs font-semibold">Order-bound: {s.order}</span>}
+                {s.codeLine !== undefined && (
+                  <Button
+                    variant="secondary"
+                    className="px-2 py-0.5"
+                    aria-label={`Edit step ${s.number} in code`}
+                    onClick={() => editInCode(s.codeLine as number, s.at)}
+                  >
+                    Edit in code
+                  </Button>
+                )}
                 {editable && (
                   <span className="flex gap-1">
                     {(
@@ -358,6 +456,9 @@ export function MappingCanvas({ graph, onChange, grammars }: MappingCanvasProps)
                           variant="secondary"
                           className="px-2 py-0.5"
                           aria-label={name}
+                          {...(verb === 'Move' && canvas.movesOff
+                            ? { 'aria-describedby': `${ids}-moves-off` }
+                            : {})}
                           data-action={where || 'remove'}
                           disabled={!offered}
                           onClick={() => {

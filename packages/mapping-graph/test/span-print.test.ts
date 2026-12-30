@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { withBody } from '../src/edit.ts';
 import {
   addLoop,
   addVariable,
@@ -195,12 +196,13 @@ describe('WP-831 AC2 an edit changes only the edited step', () => {
   });
 
   it('WP-831 AC2 a step moved out of a shared line gets a line of its own', () => {
+    // WP-834: two log lines no longer swap (that changes the run log), so this moves two reads.
     const source = mapping(`    const out = ctx.newDoc();
-    ctx.log.info('a'); ctx.log.info('b'); // after b
+    const a = inn.value('BGM', '1004'); const b = inn.value('BGM', '1225'); // after b
     return out;`);
     const printed = reprint(ok(moveStep(graphOf(source), [2], 1)), source);
     expect(printed).toContain(
-      "    const out = ctx.newDoc();\n    ctx.log.info('b'); // after b\n    ctx.log.info('a');\n    return out;",
+      "    const out = ctx.newDoc();\n    const b = inn.value('BGM', '1225'); // after b\n    const a = inn.value('BGM', '1004');\n    return out;",
     );
   });
 
@@ -217,27 +219,33 @@ describe('WP-831 AC2 an edit changes only the edited step', () => {
   });
 
   it('WP-831 AC2 a statement ended without `;` gets one only before a step that would continue it', async () => {
-    const source = mapping(`    let v = 1
-    const out = ctx.newDoc();
+    // WP-834: `[v].join()` and `String(v)` are calls the canvas cannot follow, so the canvas
+    // allows no move here; how a moved step prints does not depend on that, so the move is made
+    // unchecked, as test/edits.ts does for the WP-831 properties.
+    const source = mapping(`    const out = ctx.newDoc();
+    const w = inn.value('BGM', '1225')
+    const v = inn.value('BGM', '1004');
     [v].join()
-    v = 2
-    out.set('header', { orderNumber: String(v) })
+    out.set('header', { orderNumber: String(v), orderDate: String(w) })
     return out`);
     const graph = graphOf(source);
-    // `v = 2` is a code step; with its `;` written it parses as the code `v = 2;`.
-    const printed = printMapping(ok(moveStep(graph, [2], 3)), { original: source });
-    expect((graphOf(printed).body[2] as Step & { kind: 'code' }).text).toBe('v = 2;');
-    expect(printed).toContain('    v = 2;\n    [v].join()\n');
-    expect(printed).toContain('    let v = 1\n    const out = ctx.newDoc();\n');
-    expect(await behaviour(printed)).toEqual(
-      await behaviour(printMapping(ok(moveStep(graph, [2], 3)))),
+    expect(isEditFailure(moveStep(graph, [1], 2))).toBe(true);
+    const moved = withBody(graph, [], (b) => [b[0], b[2], b[1], ...b.slice(3)] as Step[]);
+    const printed = printMapping(moved, { original: source });
+    expect(printed).toContain("    const w = inn.value('BGM', '1225');\n    [v].join()\n");
+    expect(printed).toContain(
+      "    const out = ctx.newDoc();\n    const v = inn.value('BGM', '1004');\n",
     );
+    expect(withoutSpans(graphOf(printed))).toEqual(withoutSpans(moved));
+    expect(await behaviour(printed)).toEqual(await behaviour(printMapping(moved)));
     // A safe neighbour leaves the statement as written.
     const added = reprint(
       ok(addVariable(graph, { scope: [], name: 'bgm', from: { path: 'BGM', field: '1004' } })),
       source,
     );
-    expect(added).toContain("    out.set('header', { orderNumber: String(v) })\n    const bgm");
+    expect(added).toContain(
+      "    out.set('header', { orderNumber: String(v), orderDate: String(w) })\n    const bgm",
+    );
   });
   it('WP-831 AC2 REQ-WEB-015 with Windows line endings, every edit keeps one line ending (review round 1)', () => {
     const crlf = SECTION_10.replace(/\n/g, '\r\n');

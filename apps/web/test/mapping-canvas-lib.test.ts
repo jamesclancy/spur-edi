@@ -71,10 +71,10 @@ describe('WP-833 AC1 the section 10 example as canvas nodes', () => {
       canvas.edges.some((e) => e.source === from.id && e.target === to.id);
     expect(has(node('read', 'BGM · 1004'), node('variable', 'po'))).toBe(true);
     expect(has(node('variable', 'po'), node('target', 'header · orderNumber'))).toBe(true);
-    // ctx.fmt.date is a function node in part 2 (WP-834); part 1 draws the read straight through.
-    expect(
-      has(node('read', 'DTM[C507.2005=137] · C507.2380'), node('target', 'header · orderDate')),
-    ).toBe(true);
+    // WP-834: ctx.fmt.date is a function node between the read and the output field.
+    const date = node('function', 'fmt.date');
+    expect(has(node('read', 'DTM[C507.2005=137] · C507.2380'), date)).toBe(true);
+    expect(has(date, node('target', 'header · orderDate'))).toBe(true);
     expect(has(node('read', 'SG25/LIN'), node('variable', 'lin'))).toBe(true);
     const ids = new Set(canvas.nodes.map((n) => n.id));
     expect(canvas.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
@@ -118,7 +118,7 @@ describe('WP-833 AC1 the section 10 example as canvas nodes', () => {
     ]);
   });
 
-  it('WP-833 AC1 code steps, guards and effects keep their numbers but are not part 1 nodes', () => {
+  it('WP-833 WP-834 AC1 code steps, returns and effects keep their numbers; part 2 shows them', () => {
     const g = graphOf(`import { defineMapping } from '@spur/mapping-sdk';
 export default defineMapping({
   from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
@@ -140,6 +140,7 @@ export default defineMapping({
     const c = graphToCanvas(g);
     expect(c.nodes.map((n) => `${n.step} ${n.kind} ${n.label}`)).toEqual([
       '1 variable n',
+      '2 code n += 1;',
       '3 variable out',
       '4 variable doc',
       '5 read BGM · 1004',
@@ -147,6 +148,8 @@ export default defineMapping({
       '6 read … · 1004',
       '6 target ? · note',
       '7 loop for each …',
+      '8 return continue',
+      '9 return return out',
     ]);
     expect(c.steps).toHaveLength(9);
     // Paths computed at run time, and writes to an unknown document, cannot be dragged or dropped.
@@ -281,9 +284,11 @@ describe('WP-833 AC4 the step list offers only safe moves', () => {
     expect(row(1)).toMatchObject({ up: false, down: true, remove: false });
     expect(row(2)).toMatchObject({ up: true, down: false, remove: false });
     expect(row(3)).toMatchObject({ up: false, down: true, remove: true });
-    expect(row(5)).toMatchObject({ up: true, down: false, remove: true });
+    // WP-834: the loop may stop the run (its fail guard), so it no longer crosses the header write.
+    expect(row(5)).toMatchObject({ up: false, down: false, remove: true });
     expect(row(7)).toMatchObject({ up: true, down: false });
-    expect(row(8)).toMatchObject({ up: false, down: true });
+    // WP-834: the guard never swaps with the line write after it (a guard decides what runs).
+    expect(row(8)).toMatchObject({ up: false, down: false });
     expect(row(10)).toMatchObject({ up: false, down: false, remove: false });
   });
 });

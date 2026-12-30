@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { withBody } from '../src/edit.ts';
 import {
   addLoop,
   addVariable,
@@ -82,6 +83,24 @@ export function applyEdit(graph: MappingGraph, choice: EditChoice): GeneratedEdi
       if (!canMoveStep(graph, at, to)) continue;
       const edited = done(moveStep(graph, at, to));
       if (edited) return { graph: edited, kind: 'move', from: at, to: [...at.slice(0, -1), to] };
+    }
+    // WP-834 round 4: code nodes are fixed anchors, and code that rebinds a name a step uses turns
+    // every move off; the generated scripts declare `r` and `v` in code, so they allow no move.
+    // How a moved step prints does not depend on whether the move is safe, so these printing
+    // properties then move it unchecked, as a hand edit in the code view would. Return and
+    // continue steps still stay last.
+    const body = stepsIn(graph, at.slice(0, -1)) as readonly Step[];
+    const from = at.at(-1) as number;
+    const to = choice.to % length;
+    const last = body.at(-1)?.kind === 'return' || body.at(-1)?.kind === 'continue';
+    const end = last ? length - 1 : length;
+    if (to !== from && from < end && to < end) {
+      const edited = withBody(graph, at.slice(0, -1), (b) => {
+        const [moved] = b.splice(from, 1);
+        b.splice(to, 0, moved as Step);
+        return b;
+      });
+      return { graph: edited, kind: 'move', from: at, to: [...at.slice(0, -1), to] };
     }
   }
   switch (choice.op) {
