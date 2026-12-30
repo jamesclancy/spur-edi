@@ -214,14 +214,16 @@ function CreateKeyDialog({
   );
 }
 
-/** Shows a new key's secret once, with a copy control (REQ-SEC-005). */
+/** Shows a new secret once, with a copy control (REQ-SEC-005); `title` names what it is for. */
 export function SecretDialog({
   name,
   secret,
+  title = `API key ${name} created`,
   onClose,
 }: {
   name: string;
   secret: string;
+  title?: string;
   onClose(): void;
 }) {
   const id = useId();
@@ -236,7 +238,7 @@ export function SecretDialog({
   };
   return (
     <ConfigDialog
-      title={`API key ${name} created`}
+      title={title}
       description="Copy the secret now. It will not be shown again."
       open
       onOpenChange={onClose}

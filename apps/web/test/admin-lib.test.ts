@@ -237,7 +237,7 @@ describe('REQ-WEB-004 admin navigation', () => {
     },
   );
 
-  it('REQ-WEB-004 AC6 an admin sees the six admin screens (CR-042 alert rules, WP-810 sign-in)', () => {
+  it('REQ-WEB-004 AC6 WP-814 AC2 WP-810 an admin sees the seven admin screens (CR-042, CR-092, CR-091)', () => {
     expect(
       visibleScreens('ADMIN')
         .filter((s) => s.group === 'Admin')
@@ -248,6 +248,7 @@ describe('REQ-WEB-004 admin navigation', () => {
       'admin/bundles',
       'admin/audit',
       'admin/alert-rules',
+      'admin/webhooks',
       'admin/sign-in',
     ]);
   });

@@ -38,6 +38,8 @@ export const SCREENS: readonly Screen[] = [
   { title: 'Audit log', path: 'admin/audit', minRole: 'ADMIN', group: 'Admin' },
   // CR-042: section 16 tenant alert rules; admins set them.
   { title: 'Alert rules', path: 'admin/alert-rules', minRole: 'ADMIN', group: 'Admin' },
+  // CR-092 (WP-814): event webhook subscriptions and their delivery log.
+  { title: 'Webhooks', path: 'admin/webhooks', minRole: 'ADMIN', group: 'Admin' },
   // WP-810 (REQ-SEC-016): the tenant's own identity provider and email domains.
   { title: 'Sign-in', path: 'admin/sign-in', minRole: 'ADMIN', group: 'Admin' },
 ];
