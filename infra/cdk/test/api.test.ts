@@ -63,7 +63,7 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
   const withAction = (name: string, prefix: string) =>
     statements(name).filter((s) => asArray(s.Action).some((a) => a.startsWith(prefix)));
 
-  it('REQ-API-010 AC1 the HTTP API routes /graphql, /healthz and /readyz to api and POST /inbound/{tenant}/{channel} to inbound-http', () => {
+  it('REQ-API-010 AC1 WP-821 the HTTP API routes /graphql, /healthz, /readyz and POST /sync/... to api and POST /inbound/{tenant}/{channel} to inbound-http', () => {
     const t = template();
     const [api] = resources(t, 'AWS::ApiGatewayV2::Api');
     expect(api?.[1].Properties).toMatchObject({ ProtocolType: 'HTTP', Name: `spur-${env}-api` });
@@ -86,11 +86,22 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
       expect(target(key)).toContain(apiId);
     }
     expect(target('POST /inbound/{tenant}/{channel}')).toContain(inboundId);
+    // WP-821 (REQ-API-015): the synchronous endpoints run in the API function.
+    for (const key of ['POST /sync/{tenant}/validate', 'POST /sync/{tenant}/translate']) {
+      expect(target(key)).toContain(apiId);
+    }
     expect(
       resources(t, 'AWS::ApiGatewayV2::Route')
         .map(([, r]) => r.Properties.RouteKey)
         .sort(),
-    ).toEqual(['ANY /graphql', 'GET /healthz', 'GET /readyz', 'POST /inbound/{tenant}/{channel}']);
+    ).toEqual([
+      'ANY /graphql',
+      'GET /healthz',
+      'GET /readyz',
+      'POST /inbound/{tenant}/{channel}',
+      'POST /sync/{tenant}/translate',
+      'POST /sync/{tenant}/validate',
+    ]);
   });
 
   it('REQ-CON-008 AC1 access logs go to CloudWatch as JSON without bodies or credential headers', () => {
