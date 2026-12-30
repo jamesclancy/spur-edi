@@ -168,6 +168,8 @@ const PAGES = [
   '/t/acme/admin/audit',
   // CR-042: the alert rules screen under Admin.
   '/t/acme/admin/alert-rules',
+  // CR-092 (WP-814): the webhooks screen under Admin.
+  '/t/acme/admin/webhooks',
   '/',
   '/t/initech/',
 ];
@@ -193,8 +195,8 @@ test('REQ-WEB-007 every navigation entry and the tenant switcher work by keyboar
   await signIn(page);
   const nav = page.getByRole('navigation', { name: 'Main' });
   const titles = await nav.getByRole('link').allTextContents();
-  // Section 14 screens, two entries for Users and keys, and Alert rules (CR-042).
-  expect(titles).toHaveLength(20);
+  // Section 14 screens, two entries for Users and keys, Alert rules (CR-042), Webhooks (CR-092).
+  expect(titles).toHaveLength(21);
   const reached = new Set<string>();
   let switcher = false;
   for (let i = 0; i < 40 && reached.size < titles.length; i++) {

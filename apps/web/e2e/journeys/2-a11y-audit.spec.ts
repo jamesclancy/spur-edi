@@ -55,6 +55,7 @@ const SCREENS: Screen[] = [
   { screen: 'Config bundles', path: 'admin/bundles' },
   { screen: 'Audit log', path: 'admin/audit' },
   { screen: 'Alert rules', path: 'admin/alert-rules' },
+  { screen: 'Webhooks', path: 'admin/webhooks' },
 ];
 
 interface Finding {
