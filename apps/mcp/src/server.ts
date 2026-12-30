@@ -5,6 +5,8 @@ import {
   isJSONRPCNotification,
   isJSONRPCRequest,
   type JSONRPCMessage,
+  type JSONRPCRequest,
+  type MessageExtraInfo,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { Clock } from '@spur/ports';
@@ -26,9 +28,10 @@ import {
   short,
   toolRunner,
 } from './tool-kit.ts';
+import { checkWriteAccess, registerWriteTools, WRITE_TOOL_NAMES } from './write-tools.ts';
 
-// The Spur MCP server (WP-816, WP-817, ADR-013): read tools and resources over the GraphQL API, and
-// two local tools on stdio. Every API tool is a thin client of one persisted operation, made with
+// The Spur MCP server (WP-816, WP-817, WP-818, ADR-013): read tools and resources over the GraphQL
+// API, write tools confirmed by the human for Operator and above, and two local tools on stdio. Every API tool is a thin client of one persisted operation, made with
 // the caller's own key, so the API applies the tenant, role and scope checks (REQ-MCP-003). No tool
 // takes a tenant id or a credential.
 
@@ -40,7 +43,7 @@ if (!SUPPORTED_PROTOCOL_VERSIONS.includes(PINNED_PROTOCOL_VERSION)) {
 
 /** The tools of every server, hosted or stdio: each calls the API. */
 export const TOOL_NAMES = ['search_documents', 'get_document', 'get_trace', ...READ_TOOL_NAMES];
-export { LOCAL_TOOL_NAMES };
+export { LOCAL_TOOL_NAMES, WRITE_TOOL_NAMES };
 
 /**
  * Wraps a transport so the session is served only after the client has negotiated the pinned
@@ -130,6 +133,58 @@ export function pinProtocolVersion(inner: Transport): Transport {
     }
   };
   return outer;
+}
+
+/**
+ * Wraps a transport so a request for which `pending` is true waits for `settle` (WP-818): the
+ * request and every message after it are held, in order, until it ends. The server wraps the transport it is given, so this sees
+ * only what pinProtocolVersion lets through: no API request is made before the session is
+ * initialised.
+ */
+export function holdToolRequests(
+  inner: Transport,
+  pending: (request: JSONRPCRequest) => boolean,
+  settle: () => Promise<void>,
+): Transport {
+  let held: [JSONRPCMessage, MessageExtraInfo | undefined][] | null = null;
+  const outer: Transport = {
+    start: () => inner.start(),
+    send: (message, options) => inner.send(message, options),
+    close: () => inner.close(),
+    get sessionId() {
+      return inner.sessionId;
+    },
+  };
+  if (inner.setProtocolVersion) outer.setProtocolVersion = (v) => inner.setProtocolVersion?.(v);
+  inner.onclose = () => outer.onclose?.();
+  inner.onerror = (error) => outer.onerror?.(error);
+  inner.onmessage = (message: JSONRPCMessage, extra) => {
+    if (held !== null) {
+      held.push([message, extra]);
+      return;
+    }
+    if (!isJSONRPCRequest(message) || !pending(message)) {
+      outer.onmessage?.(message, extra);
+      return;
+    }
+    const queue: [JSONRPCMessage, MessageExtraInfo | undefined][] = [[message, extra]];
+    held = queue;
+    void settle()
+      .catch((error: unknown) => outer.onerror?.(error as Error))
+      .finally(() => {
+        held = null;
+        for (const [m, e] of queue) outer.onmessage?.(m, e);
+      });
+  };
+  return outer;
+}
+
+/** The server, with its transport wrapped by holdToolRequests. */
+class SpurMcpServer extends McpServer {
+  hold: (transport: Transport) => Transport = (transport) => transport;
+  override connect(transport: Transport): Promise<void> {
+    return super.connect(this.hold(transport));
+  }
 }
 
 const kind = z.enum(['FILE', 'DOCUMENT']);
@@ -253,12 +308,12 @@ export interface SpurMcpDeps {
 }
 
 /**
- * The MCP server with the read tools and resources, plus the local tools on stdio with a root;
- * connect it to a transport wrapped by pinProtocolVersion.
+ * The MCP server with the read tools, the write tools for Operator and above, and resources, plus
+ * the local tools on stdio with a root; connect it to a transport wrapped by pinProtocolVersion.
  */
 export function createSpurMcpServer(deps: SpurMcpDeps): McpServer {
   const { client, clock } = deps;
-  const server = new McpServer(
+  const server = new SpurMcpServer(
     { name: 'spur-mcp', version: '0.1.0' },
     {
       capabilities: {
@@ -342,6 +397,27 @@ export function createSpurMcpServer(deps: SpurMcpDeps): McpServer {
 
   registerReadTools(server, { client, clock, run });
   registerResources(server, { client });
+
+  // WP-818: the write tools are listed, and run, only once the API has said the caller may write;
+  // a viewer never sees them (REQ-MCP-007). The first tools/list, or call of a write tool, asks
+  // the API; a definite answer holds for the session, and when the API could not tell the next one
+  // asks again. Read tools never wait for it. The API still checks each write.
+  const writeTools = registerWriteTools(server, { client });
+  let writeAccess: boolean | undefined;
+  server.hold = (transport) =>
+    holdToolRequests(
+      transport,
+      (request) =>
+        writeAccess === undefined &&
+        (request.method === 'tools/list' ||
+          (request.method === 'tools/call' &&
+            WRITE_TOOL_NAMES.includes(String(request.params?.name)))),
+      async () => {
+        const answer = await checkWriteAccess(client);
+        if (answer !== 'unknown') writeAccess = answer === 'yes';
+        for (const tool of writeTools) tool.enabled = answer === 'yes';
+      },
+    );
   if ((deps.mode ?? 'stdio') === 'stdio' && deps.root !== undefined) {
     registerLocalTools(server, { root: deps.root, secret: client.secret, log: deps.log });
   }

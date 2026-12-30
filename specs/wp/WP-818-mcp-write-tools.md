@@ -1,5 +1,5 @@
 # WP-818: MCP server: write tools with human confirmation
-Phase: P8 · Packages: apps/mcp · Depends on: WP-817, WP-504b, WP-801, WP-815
+Phase: P8 · Packages: apps/mcp, packages/graphql, apps/api (schema only, CR-115) · Depends on: WP-817, WP-504b, WP-801, WP-815
 Requirements: REQ-MCP-007, REQ-MCP-008, REQ-API-009, REQ-SEC-018; section 15 role matrix ("Retry, reprocess, resend"); Q-955; P8 backlog entry 8 ("Read-only first", "Prompt injection")
 
 ## Goal
@@ -12,7 +12,7 @@ Q-955 as answered; `retryArtifacts`, `reprocessArtifacts`, `resendArtifacts`; `g
 the MCP elicitation capability of the pinned protocol version.
 
 ## Deliverables
-1. Three tools (at most 200 ids per call), listed only when `me` shows Operator or above.
+1. Three tools (at most 200 ids per call), listed only when `me { role }` (CR-115) shows Operator or above.
 2. Confirmation: before each call the server sends an elicitation naming the tool, the number of
    documents, the first ids and, for resend, the target channel; only an explicit accept runs the
    mutation. Any confirmation-looking field in tool input is ignored.
@@ -37,7 +37,7 @@ MCP client harness with an elicitation-capable fake client and one without; mani
 Discard and run route (never tools, Q-955).
 
 ## Frozen contracts
-None.
+`apps/api/schema.graphql`: `Me.role`, as CR-115 (approved 2026-12-30) says, and nothing else.
 
 ## Size
 About 600 to 900 changed lines.

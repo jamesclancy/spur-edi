@@ -97,6 +97,17 @@ const Me = builder.objectRef<{ userId: string }>('Me').implement({
       // Q-070: every tenant of the caller, read before a tenant is chosen.
       resolve: (m, _, ctx) => ctx.sources.identity.membershipsOfUser(m.userId),
     }),
+    // CR-115: from the request's own principal only, never a source or an argument.
+    role: t.field({
+      type: RoleEnum,
+      nullable: true,
+      description:
+        "The caller's effective role in the tenant of this request: the role the API checks it " +
+        "against (section 15). For an API key, the key's own role, the lower of its highest role " +
+        "scope and its creator's role (Q-071), which can be lower than its creator's role in " +
+        '`memberships`. Null until a tenant is chosen (Q-070).',
+      resolve: (_, __, ctx) => (ctx.principal.tenantId === null ? null : ctx.principal.role),
+    }),
   }),
 });
 

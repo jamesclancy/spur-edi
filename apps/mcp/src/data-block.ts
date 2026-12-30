@@ -73,3 +73,12 @@ export function toolError(code: string, message: string, key: string): TextResul
   const cut = clean.length > MAX_MESSAGE ? `${clean.slice(0, MAX_MESSAGE)}...` : clean;
   return { content: [{ type: 'text', text: `${code}: ${cut}` }], isError: true };
 }
+
+/**
+ * A tool error whose details may hold partner text (WP-818): the code on the first line, then the
+ * preamble and `data` in the fenced block, as in a successful result.
+ */
+export function dataError(code: string, data: unknown, key: string): TextResult {
+  const [block] = dataResult(data, key).content;
+  return { content: [{ type: 'text', text: `${code}\n\n${block?.text ?? ''}` }], isError: true };
+}

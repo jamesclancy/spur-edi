@@ -1,9 +1,10 @@
 # @spur/mcp: the Spur MCP server
 
-`spur-mcp` lets an AI assistant read Spur for one tenant over the Model Context Protocol
-(REQ-MCP-001 to REQ-MCP-010, ADR-013). This package has the local stdio server (WP-816, WP-817). It is a
-GraphQL client of the Spur API and has no business logic of its own: each tool makes requests
-with your API key, so the API applies the same tenant, role and scope checks as the console.
+`spur-mcp` lets an AI assistant work with Spur for one tenant over the Model Context Protocol
+(REQ-MCP-001 to REQ-MCP-010, ADR-013): read it, and retry, reprocess or resend documents once you
+confirm each call. This package has the local stdio server (WP-816 to WP-818). It is a GraphQL
+client of the Spur API and has no business logic of its own: each tool makes requests with your API
+key, so the API applies the same tenant, role and scope checks as the console.
 
 ## Configuration
 
@@ -47,7 +48,8 @@ which the MFA policy applies.
 
 ## Tools
 
-Every tool only reads. Lists return 50 items by default and at most 200 (REQ-MCP-005); pass a
+The read tools below only read. The write tools (next section) are offered to Operator keys and
+above. Lists return 50 items by default and at most 200 (REQ-MCP-005); pass a
 result's `endCursor` as `after` for the next page.
 
 | Tool                     | API operation              | Returns                                                       |
@@ -71,6 +73,44 @@ cursor of their own.
 No tool returns payload content (artifact trees, file contents, parse results, test outputs and
 diffs, previews or download URLs). Payload tools come in WP-840, only for tenants that turn on MCP
 payload access (Q-957, CR-094).
+
+### Write tools (REQ-MCP-007, Q-955)
+
+| Tool                  | API mutation         | Does                                                       |
+| --------------------- | -------------------- | ---------------------------------------------------------- |
+| `retry_documents`     | `retryArtifacts`     | Retries failed files and documents from the failed step.   |
+| `reprocess_documents` | `reprocessArtifacts` | Reprocesses inbound files with the current configuration.  |
+| `resend_documents`    | `resendArtifacts`    | Sends outbound files again, through their original channel or the outbound `channelId` given. |
+
+Each takes 1 to 200 artifact ids and returns the run to poll with `get_run` (REQ-API-009) and the
+API's error for each id it refused, in the data block.
+
+- **Who sees them.** On the first `tools/list` (or the first call of a write tool) the server reads
+  the caller's own role with `me { role }` (CR-115): for a key, the key's role, not its creator's.
+  Below Operator, or with no role, the tool list has no write tools, and calling one by name is
+  refused without an API request. The API still checks the role on every write.
+  The role is read once per session: a key downgraded mid-session keeps seeing the write tools,
+  and the user may be asked before the API refuses the write. Each API request times out after
+  30 seconds (`UNAVAILABLE`), so a hung API cannot stall the session.
+- **Human confirmation.** Before each call the server asks the user, through MCP form
+  elicitation, to confirm the exact call: the tool, the number of documents, the first ten ids and,
+  for resend, the target channel. Only an accept with the confirm box ticked runs the mutation, once;
+  decline, cancel, a timeout (10 minutes) or an unticked box runs nothing (`NOT_CONFIRMED`). The
+  confirmation never shows partner text, only ids, counts and a plain channel code.
+- **No elicitation, no writes.** A client that did not declare form elicitation gets `FORBIDDEN`
+  for every write tool.
+- **Nothing in the arguments confirms.** Fields other than `ids` and `channelId`, such as
+  `"confirmed": true`, are dropped unread.
+- **One at a time.** A write called while another waits for the user is refused (`CONFLICT`).
+- **Errors.** A write tool's error from the API is the code on the first line and the message in the
+  data block, as it may echo partner text.
+- **Outcome unknown.** When a write was sent but its answer was lost (timeout, a cut-off answer, a
+  gateway error, an internal error), the tool returns `OUTCOME_UNKNOWN` with the ids it sent, never
+  "could not be reached": the run may have started. Check `list_runs` or `get_run` before calling
+  again. The server never retries a write. `UNAVAILABLE` means the request never left (for example,
+  connection refused).
+
+Discard, run route, configuration, secrets, users and API keys are never tools.
 
 ### Local tools (stdio only)
 
@@ -131,3 +171,6 @@ selects one of the ten payload fields REQ-MCP-004 lists (`PAYLOAD_FIELDS` in
 Every request a tool call makes carries `Spur-Mcp-Tool` (the tool name) and `Spur-Mcp-Call` (a new
 UUID per call). The API writes the call's audit entry, action `mcp.tool_call` (REQ-MCP-008, Q-959).
 Tool calls count against the API's rate limit per key (REQ-API-014).
+The role read (`me { role }`) is not a tool call and carries no tool-call headers. A resend also
+writes the mutation's own entry (`resendArtifacts`); the API writes none for retry and reprocess yet
+(Q-1038, a P7 follow-up).

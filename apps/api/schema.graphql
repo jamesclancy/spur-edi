@@ -770,6 +770,11 @@ type Membership {
 type Me {
   user: User!
   memberships: [Membership!]!
+
+  """
+  The caller's effective role in the tenant of this request: the role the API checks it against (section 15). For an API key, the key's own role, the lower of its highest role scope and its creator's role (Q-071), which can be lower than its creator's role in `memberships`. Null until a tenant is chosen (Q-070).
+  """
+  role: Role
 }
 
 type ApiKey {

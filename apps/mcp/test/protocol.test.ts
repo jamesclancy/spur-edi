@@ -133,7 +133,8 @@ describe('WP-816 protocol pin', () => {
     const tools = await s.request(...listTools);
     expect((tools.result as { tools: unknown[] }).tools).toHaveLength(TOOL_NAMES.length);
     expect(await s.request(...callTool)).toMatchObject({ result: { isError: true } });
-    expect(s.h.sent).toHaveLength(1);
+    // WP-818, CR-115: tools/list first reads the key's role (`me { role }`), then the call.
+    expect(s.h.sent.map((r) => r.body.operationName)).toEqual(['McpMe', 'McpGetTrace']);
     expect(await s.request('initialize', init(PINNED_PROTOCOL_VERSION))).toMatchObject({
       error: { code: -32600, message: 'The session is already initialised' },
     });

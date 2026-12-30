@@ -34,8 +34,9 @@ export type Fetch = (input: URL, init: RequestInit) => Promise<Response>;
 export interface SpurApiClient {
   /** The key, so tool results can be redacted of it (REQ-SEC-005). */
   readonly secret: string;
+  /** `call` null: a request that is not part of a tool call, sent without the tool-call headers. */
   request<R, V, T>(
-    call: ToolCall,
+    call: ToolCall | null,
     document: TypedDocumentString<R, V>,
     variables: V,
     schema: z.ZodType<T>,
@@ -68,6 +69,35 @@ const codeOf = (code: string | undefined) =>
 /** The operation name of a document, for the request body. */
 const operationName = (text: string) => /\b(?:query|mutation)\s+(\w+)/.exec(text)?.[1];
 
+/** True for a document whose operation is a mutation. */
+const isMutation = (text: string) => /\bmutation\s+\w+/.test(text) && !/\bquery\s+\w+/.test(text);
+
+/**
+ * WP-818: a mutation whose answer was lost after it was sent may have run. Saying "could not be
+ * reached" would invite a retry, and for a resend the files would go to partners twice.
+ */
+export const OUTCOME_UNKNOWN_MESSAGE =
+  'The request may have run. Check the run with list_runs or get_run before calling again.';
+
+/** Connection errors raised before any byte of the request reached the API. */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+const neverSent = (error: unknown): boolean => {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return typeof cause?.code === 'string' && NOT_SENT.has(cause.code);
+};
+
+/** Codes that state the API refused a request without running it. */
+const REFUSED = new Set([
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'BAD_USER_INPUT',
+  'RATE_LIMITED',
+  'PERSISTED_QUERY_NOT_FOUND',
+  'GRAPHQL_VALIDATION_FAILED',
+  'NOT_FOUND',
+  'CONFIG_INVALID',
+]);
+
 /** The persisted-document request body: operation name, variables and hash, never the text. */
 export function persistedBody(document: TypedDocumentString<unknown, unknown>, variables: unknown) {
   const hash: unknown = document.__meta__?.hash;
@@ -78,16 +108,27 @@ export function persistedBody(document: TypedDocumentString<unknown, unknown>, v
   return { operationName: name, variables, documentId: hash };
 }
 
+/** Longest wait for one API request; a hung API then gives UNAVAILABLE, not a stuck session. */
+export const API_TIMEOUT_MS = 30_000;
+
 export function createSpurApiClient(options: {
   endpoint: URL;
   apiKey: string;
   fetch?: Fetch;
+  /** Default API_TIMEOUT_MS. */
+  timeoutMs?: number;
 }): SpurApiClient {
   const fetch: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   return {
     secret: options.apiKey,
     async request(call, document, variables, schema) {
       const body = persistedBody(document as TypedDocumentString<unknown, unknown>, variables);
+      // Once a mutation is sent, any failure but a stated refusal leaves its outcome unknown.
+      const mutation = isMutation(document.toString());
+      const lost = (code: string, message: string) =>
+        mutation
+          ? new ToolFailure('OUTCOME_UNKNOWN', OUTCOME_UNKNOWN_MESSAGE)
+          : new ToolFailure(code, message);
       let response: Response;
       try {
         response = await fetch(options.endpoint, {
@@ -96,19 +137,24 @@ export function createSpurApiClient(options: {
             authorization: `Bearer ${options.apiKey}`,
             'content-type': 'application/json',
             accept: 'application/graphql-response+json, application/json',
-            [MCP_TOOL_HEADER]: call.tool,
-            [MCP_CALL_HEADER]: call.callId,
+            ...(call === null
+              ? {}
+              : { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.callId }),
           },
           body: JSON.stringify(body),
           redirect: 'error',
+          signal: AbortSignal.timeout(options.timeoutMs ?? API_TIMEOUT_MS),
         });
-      } catch {
-        throw new ToolFailure('UNAVAILABLE', 'The Spur API could not be reached');
+      } catch (error) {
+        if (neverSent(error)) {
+          throw new ToolFailure('UNAVAILABLE', 'The Spur API could not be reached');
+        }
+        throw lost('UNAVAILABLE', 'The Spur API could not be reached');
       }
       const json: unknown = await response.json().catch(() => undefined);
       const envelope = envelopeSchema.safeParse(json);
       if (!envelope.success) {
-        throw new ToolFailure(
+        throw lost(
           'INTERNAL',
           `The Spur API answered with status ${response.status} and no GraphQL result`,
         );
@@ -121,11 +167,11 @@ export function createSpurApiClient(options: {
           code === 'RATE_LIMITED' && retry !== undefined
             ? `${error.message}; retry after ${retry} seconds`
             : error.message;
-        throw new ToolFailure(code, message);
+        throw REFUSED.has(code) ? new ToolFailure(code, message) : lost(code, message);
       }
       const data = schema.safeParse(envelope.data.data);
       if (!data.success) {
-        throw new ToolFailure('INTERNAL', 'The Spur API result is not as expected');
+        throw lost('INTERNAL', 'The Spur API result is not as expected');
       }
       return data.data;
     },

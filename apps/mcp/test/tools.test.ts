@@ -110,7 +110,8 @@ describe('WP-816 read tools', () => {
       arguments: { id: DOC_ID, tenantId: T.globex },
     });
     expect(smuggled.isError).toBe(true);
-    expect(h.sent).toHaveLength(0);
+    // WP-818, CR-115: only tools/list's role read reached the API, not the smuggled call.
+    expect(h.sent.map((r) => r.body.operationName)).toEqual(['McpMe']);
   });
 
   it('REQ-MCP-003 REQ-SEC-001 AC4 a key of tenant A cannot read an artifact of tenant B through any tool', async () => {

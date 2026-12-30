@@ -277,3 +277,34 @@ export const MappingSourceQuery = graphql(`
     }
   }
 `);
+
+// WP-818: the write tools (REQ-MCP-007, Q-955). Only these three mutations are ever sent, each
+// after the human confirmed the exact call; the manifest contract test fails the build when any
+// other mutation field appears. McpMe reads the caller's own effective role (CR-115), which decides
+// whether the write tools are offered.
+
+export const MeRoleQuery = graphql(`
+  query McpMe { me { role } }
+`);
+
+export const RetryDocumentsMutation = graphql(`
+  mutation McpRetryDocuments($ids: [ID!]!) {
+    retryArtifacts(ids: $ids) { ...McpRunPayload }
+  }
+  fragment McpRunPayload on RunPayload {
+    run { ...McpRun }
+    errors { field code message }
+  }
+`);
+
+export const ReprocessDocumentsMutation = graphql(`
+  mutation McpReprocessDocuments($ids: [ID!]!) {
+    reprocessArtifacts(ids: $ids) { ...McpRunPayload }
+  }
+`);
+
+export const ResendDocumentsMutation = graphql(`
+  mutation McpResendDocuments($ids: [ID!]!, $channelId: ID) {
+    resendArtifacts(ids: $ids, channelId: $channelId) { ...McpRunPayload }
+  }
+`);

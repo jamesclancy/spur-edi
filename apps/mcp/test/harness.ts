@@ -1,9 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import {
+  type ElicitRequest,
+  ElicitRequestSchema,
+  type ElicitResult,
+} from '@modelcontextprotocol/sdk/types.js';
 import type { ToolCallAuditWriter } from '@spur/graphql';
 import type { RateLimiter } from '../../api/src/rate-limit.ts';
-import { NOW, T, testServer } from '../../api/test/fakes.ts';
+import { KEY_IDS, NOW, T, testServer } from '../../api/test/fakes.ts';
 import { createSpurApiClient, type Fetch } from '../src/client.ts';
 import { createSpurMcpServer, pinProtocolVersion, type SpurMcpDeps } from '../src/server.ts';
 
@@ -45,20 +50,47 @@ export function apiHarness(options: { rateLimiter?: RateLimiter } = {}) {
   return { ...api, audit, sent, fetch, keys: api.repo.rawKeys };
 }
 
+/** WP-818: the harness's viewer key turned into an `operator` key (Ada is admin, Q-071). */
+export function operatorKey(h: ReturnType<typeof apiHarness>): string {
+  const key = h.repo.keys.find((k) => k.id === KEY_IDS.viewerByAdmin);
+  if (key === undefined) throw new Error('fixture key missing');
+  key.scopes = ['operator'];
+  return h.keys.viewerByAdmin;
+}
+
+/** The operation names of the requests sent, in order. */
+export const operations = (sent: readonly SentRequest[]) => sent.map((r) => r.body.operationName);
+
+/** A client's answer to each elicitation; with one, the client declares form elicitation. */
+export type Elicit = (params: ElicitRequest['params']) => Promise<ElicitResult>;
+
 /** An MCP client connected in process to a server whose API client uses `fetch` and `apiKey`. */
 export async function connect(
   fetch: Fetch,
   apiKey: string,
-  options: Pick<SpurMcpDeps, 'mode' | 'root' | 'log'> = {},
+  options: Pick<SpurMcpDeps, 'mode' | 'root' | 'log'> & {
+    elicit?: Elicit;
+    timeoutMs?: number;
+  } = {},
 ) {
+  const { elicit, timeoutMs, ...deps } = options;
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const server = createSpurMcpServer({
-    client: createSpurApiClient({ endpoint: API_URL, apiKey, fetch }),
+    client: createSpurApiClient({
+      endpoint: API_URL,
+      apiKey,
+      fetch,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    }),
     clock: { now: () => NOW },
-    ...options,
+    ...deps,
   });
   await server.connect(pinProtocolVersion(serverSide));
-  const client = new Client({ name: 'spur-test', version: '1.0.0' });
+  const client = new Client(
+    { name: 'spur-test', version: '1.0.0' },
+    elicit ? { capabilities: { elicitation: { form: {} } } } : {},
+  );
+  if (elicit) client.setRequestHandler(ElicitRequestSchema, (request) => elicit(request.params));
   await client.connect(clientSide);
   return client;
 }

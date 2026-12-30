@@ -14,7 +14,7 @@ enum Severity { ERROR WARNING }
 enum ConfigChangeAction { CREATE UPDATE DELETE }
 
 # ---- identity ----
-type Me { user: User!, memberships: [Membership!]! }
+type Me { user: User!, memberships: [Membership!]!, role: Role }   # role: CR-115
 type User { id: ID!, email: String!, name: String }
 type Tenant { id: ID!, slug: String!, name: String!, mfaRequired: Boolean!, mcpPayloadAccess: Boolean! }
 type Membership { tenant: Tenant!, user: User!, role: Role! }
