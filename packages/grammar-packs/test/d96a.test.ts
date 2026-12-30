@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseEdifactInterchange } from '@spur/edi-core';
 import {
   type Field,
@@ -11,11 +10,18 @@ import {
   parseGrammar,
   type StructureNode,
 } from '@spur/grammar';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { d96aPack, releasePack } from './local-pack.ts';
 
 // The generated UN/EDIFACT D.96A pack (WP-111). Expected values in the spot checks are read
 // from the UNECE D.96A directory text (message segment tables, TRSD, TRCD and TRED).
-const PACK = fileURLToPath(new URL('../edifact/D96A/', import.meta.url));
+// Q-1095: the pack is not committed; these tests run on a locally generated pack or sources.
+const pack = d96aPack();
+afterAll(() => releasePack(pack));
+if (pack.dir === undefined) console.info(`D96A pack tests skipped: ${pack.reason}`);
+else console.info(`D96A pack tests run on ${pack.origin}`);
+const PACK = pack.dir ?? '';
+const packDescribe = describe.skipIf(pack.dir === undefined);
 
 interface Manifest {
   release: string;
@@ -25,7 +31,10 @@ interface Manifest {
   source: { files: { name: string; sha256: string }[] };
 }
 
-const manifest = JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')) as Manifest;
+const manifest: Manifest =
+  pack.dir === undefined
+    ? { release: '', messages: [], codeLists: [], cut: [], source: { files: [] } }
+    : (JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')) as Manifest);
 const docs = new Map<string, GrammarDocument>(
   manifest.messages.map((type) => [
     type,
@@ -70,7 +79,7 @@ const allFields = (d: GrammarDocument): Field[] =>
     (r.fields ?? []).flatMap((f) => [f, ...(f.composite ?? [])]),
   );
 
-describe('D96A pack, AC1 every message', () => {
+packDescribe('D96A pack, AC1 every message', () => {
   it('WP-111 AC1 REQ-GRM-011 REQ-GRM-001 all 125 D.96A messages have a grammar that passes parseGrammar and loads', () => {
     expect(manifest.release).toBe('D96A');
     expect(docs.size).toBe(125);
@@ -112,7 +121,7 @@ describe('D96A pack, AC1 every message', () => {
   });
 });
 
-describe('D96A pack, AC2 spot checks against the directory text', () => {
+packDescribe('D96A pack, AC2 spot checks against the directory text', () => {
   it('WP-111 AC2 1 ORDERS segment group 2: C 99, trigger NAD', () => {
     expect(group('ORDERS', 'SG2')).toEqual({ min: 0, max: 99, trigger: 'NAD' });
   });
@@ -189,7 +198,7 @@ describe('D96A pack, AC2 spot checks against the directory text', () => {
   });
 });
 
-describe('D96A pack, AC3 code lists', () => {
+packDescribe('D96A pack, AC3 code lists', () => {
   it('WP-111 AC3 REQ-CL-002 code lists have a meaning per code and every codes reference exists', () => {
     const lists = new Set(manifest.codeLists);
     expect(lists.size).toBeGreaterThan(200);
@@ -210,7 +219,7 @@ describe('D96A pack, AC3 code lists', () => {
   });
 });
 
-describe('D96A pack, AC6 ORDERS through the EDIFACT codec', () => {
+packDescribe('D96A pack, AC6 ORDERS through the EDIFACT codec', () => {
   it('WP-111 AC6 REQ-GRM-011 a hand-written ORDERS interchange parses without structure issues', () => {
     const compiled = loadGrammar('edifact/ORDERS_D96A', grammarSource([doc('ORDERS')])).compiled;
     // Invented content: parties, article numbers and references are made up.
@@ -242,7 +251,7 @@ describe('D96A pack, AC6 ORDERS through the EDIFACT codec', () => {
   });
 });
 
-describe('D96A pack, AC7 description length', () => {
+packDescribe('D96A pack, AC7 description length', () => {
   it('WP-111 AC7 REQ-GRM-015 no description exceeds 4,000 characters; the manifest lists cuts', () => {
     const lengths: number[] = [];
     const visit = (nodes: readonly StructureNode[]): void => {

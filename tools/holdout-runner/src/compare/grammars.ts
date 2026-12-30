@@ -56,12 +56,32 @@ interface SampleEntry {
   format: GrammarFormat;
 }
 
+/** The variable naming a folder of generated directory packs, one subfolder per release. */
+export const EDIFACT_PACKS_ENV = 'SPUR_EDIFACT_PACKS';
+
+/** A message type of a UN/EDIFACT directory release, such as `ORDERS_D96A`; group 1 the release. */
+const DIRECTORY_TYPE = /^[A-Z0-9]{6}_(D\d{2}[A-Z])$/;
+
+/**
+ * Folders that may hold generated directory packs, in lookup order (as apps/cli): the importer's
+ * default output in @spur/grammar-packs (git-ignored), then the folder SPUR_EDIFACT_PACKS names.
+ * Q-1095: directory packs are not shipped; users generate them with tools/edifact-importer.
+ */
+export function generatedPackRoots(env: NodeJS.ProcessEnv = process.env): string[] {
+  const roots = [join(packDir('samples/manifest.json'), '..', 'edifact')];
+  const configured = env[EDIFACT_PACKS_ENV];
+  if (configured !== undefined && configured !== '') roots.push(configured);
+  return roots;
+}
+
 // SPEC-Q-415 point 5: the shared packs are the @spur/grammar-packs files.
 /**
- * The shared packs as a grammar source, read on first lookup of a message type: the UN/EDIFACT
- * D.96A pack and CONTRL, then the sample grammars (the order apps/cli uses, SPEC-Q-242).
+ * The shared packs as a grammar source, read on first lookup of a message type: a generated
+ * UN/EDIFACT directory pack (found in `roots`, Q-1095) and CONTRL, then the sample grammars (the
+ * order apps/cli uses, SPEC-Q-242). A directory message type with no generated pack is missing.
  */
-export function packSource(): GrammarSource {
+export function packSource(roots: readonly string[] = generatedPackRoots()): GrammarSource {
+  const contrl = packDir('edifact/CONTRL/manifest.json');
   const cache = new Map<string, GrammarDocument[]>();
   let samples: { dir: string; list: SampleEntry[] } | undefined;
   const load = (editype: Editype, messageType: string): GrammarDocument[] => {
@@ -70,8 +90,13 @@ export function packSource(): GrammarSource {
     if (cached !== undefined) return cached;
     const docs: GrammarDocument[] = [];
     if (editype === 'edifact' && /^[A-Za-z0-9_]+$/.test(messageType)) {
-      for (const pack of ['edifact/D96A', 'edifact/CONTRL']) {
-        const file = join(packDir(`${pack}/manifest.json`), `${messageType}.json`);
+      const release = DIRECTORY_TYPE.exec(messageType)?.[1];
+      const generated =
+        release === undefined
+          ? undefined
+          : roots.map((r) => join(r, release)).find((d) => existsSync(join(d, 'manifest.json')));
+      for (const dir of generated === undefined ? [contrl] : [generated, contrl]) {
+        const file = join(dir, `${messageType}.json`);
         if (existsSync(file)) docs.push(parseGrammar(readFileSync(file, 'utf8'), 'json'));
       }
     }

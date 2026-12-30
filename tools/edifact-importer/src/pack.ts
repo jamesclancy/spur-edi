@@ -1,4 +1,5 @@
-// The committed pack: generated files plus manifest.json, and the checks run against it.
+// A generated pack: grammar files plus manifest.json, and the checks run against it. Packs are
+// generated locally from the user's own UNECE download and never committed (Q-1095).
 import {
   existsSync,
   mkdirSync,
@@ -111,16 +112,21 @@ export interface ImportOptions {
   sourceDir: string;
   outDir: string;
   config: ReleaseConfig;
-  /** Accept source files whose checksums differ from the existing manifest (a new download). */
+  /**
+   * Accept source files whose checksums differ from the existing manifest, or from the release's
+   * known checksums on a first import (a new download).
+   */
   acceptSources?: boolean;
 }
 
-/** Reads and checks the sources, then replaces the pack in `outDir`. */
+/**
+ * Reads and checks the sources, then replaces the pack in `outDir`. The sources are checked
+ * against the pack's existing manifest, or, on a first import, the release's known checksums.
+ */
 export function importPack(options: ImportOptions): { files: number; manifest: Manifest } {
   const sources = readSourceFiles(options.sourceDir, options.config);
-  const previous = readManifest(options.outDir);
-  if (previous !== undefined && options.acceptSources !== true)
-    verifySources(sources, expectedSources(previous));
+  const expected = readManifest(options.outDir)?.source.files ?? options.config.sources;
+  if (expected !== undefined && options.acceptSources !== true) verifySources(sources, expected);
   const pack = buildPack(sources, options.config);
   for (const old of listFiles(options.outDir)) {
     if (!pack.has(old)) rmSync(join(options.outDir, old));
@@ -135,7 +141,7 @@ export function importPack(options: ImportOptions): { files: number; manifest: M
   };
 }
 
-/** Problems with the committed pack: checksum mismatches, missing or unlisted files. */
+/** Problems with a generated pack: checksum mismatches, missing or unlisted files. */
 export function verifyPack(packDir: string): string[] {
   const manifest = readManifest(packDir);
   if (manifest === undefined) return [`${join(packDir, MANIFEST)} is missing`];
@@ -166,18 +172,8 @@ export function regenerateAndCompare(
   config: ReleaseConfig,
   options: { requireSources?: boolean } = {},
 ): RegenerationResult {
-  const present = existsSync(sourceDir) ? readdirSync(sourceDir).map((n) => n.toUpperCase()) : [];
-  if (!config.required.some((name) => present.includes(name.toUpperCase()))) {
-    // A folder named on purpose (not the default cache) must hold the sources, so a mistyped
-    // path can never pass as a verified regeneration.
-    if (options.requireSources === true) {
-      throw new SpurError(
-        'NOT_FOUND',
-        `source folder ${sourceDir} holds none of the ${config.id} files`,
-      );
-    }
-    return { status: 'skipped', reason: `no cached sources at ${sourceDir}` };
-  }
+  const skipped = missingSources(sourceDir, config, options);
+  if (skipped !== undefined) return skipped;
   const manifest = readManifest(packDir);
   if (manifest === undefined)
     return { status: 'compared', differences: [`${MANIFEST} is missing`] };
@@ -204,4 +200,50 @@ export function regenerateAndCompare(
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+/** A skip result when `sourceDir` holds none of the release's files; undefined when it does. */
+function missingSources(
+  sourceDir: string,
+  config: ReleaseConfig,
+  options: { requireSources?: boolean },
+): RegenerationResult | undefined {
+  const present = existsSync(sourceDir) ? readdirSync(sourceDir).map((n) => n.toUpperCase()) : [];
+  if (config.required.some((name) => present.includes(name.toUpperCase()))) return undefined;
+  // A folder named on purpose (not the default cache) must hold the sources, so a mistyped
+  // path can never pass as a verified regeneration.
+  if (options.requireSources === true) {
+    throw new SpurError(
+      'NOT_FOUND',
+      `source folder ${sourceDir} holds none of the ${config.id} files`,
+    );
+  }
+  return { status: 'skipped', reason: `no cached sources at ${sourceDir}` };
+}
+
+/**
+ * Regenerates the pack from `sourceDir` in memory and compares its manifest with the release's
+ * known manifest SHA-256 (Q-1095: no pack is committed to compare with). The manifest holds the
+ * checksum of every generated file, so a match means a byte-identical pack. Skipped, with the
+ * reason, when the sources are absent; sources are checked against the release's checksums.
+ */
+export function regenerateAndFingerprint(
+  sourceDir: string,
+  config: ReleaseConfig,
+  options: { requireSources?: boolean } = {},
+): RegenerationResult {
+  const skipped = missingSources(sourceDir, config, options);
+  if (skipped !== undefined) return skipped;
+  if (config.manifestSha256 === undefined)
+    return { status: 'skipped', reason: `${config.id} has no known manifest checksum` };
+  const sources = readSourceFiles(sourceDir, config);
+  if (config.sources !== undefined) verifySources(sources, config.sources);
+  const actual = sha256(Buffer.from(buildPack(sources, config).get(MANIFEST) as string, 'utf8'));
+  return {
+    status: 'compared',
+    differences:
+      actual === config.manifestSha256
+        ? []
+        : [`${MANIFEST} has SHA-256 ${actual}, the release expects ${config.manifestSha256}`],
+  };
 }

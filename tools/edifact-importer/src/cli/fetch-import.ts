@@ -6,7 +6,8 @@ import { cliArgs } from './args.ts';
 
 // Usage: fetch-import --release D96A [--out <dir>]
 // Downloads the directory into tools/edifact-importer/.cache/<release> (git-ignored), checks
-// every file against the committed manifest, then regenerates the pack.
+// every file against the pack's manifest or the release's known checksums, then generates the
+// pack, by default into the git-ignored packages/grammar-packs/edifact/<release> (Q-1095).
 const args = z
   .object({ release: z.string().min(1), out: z.string().optional() })
   .parse(cliArgs({ release: { type: 'string' }, out: { type: 'string' } }));
@@ -19,7 +20,11 @@ const outDir = args.out
 const cacheDir = resolve(root, 'tools/edifact-importer/.cache', config.id);
 
 try {
-  await fetchSources({ config, cacheDir, expected: readManifest(outDir)?.source.files });
+  await fetchSources({
+    config,
+    cacheDir,
+    expected: readManifest(outDir)?.source.files ?? config.sources,
+  });
   const result = importPack({ config, sourceDir: cacheDir, outDir });
   console.log(`wrote ${result.files} files to ${outDir}`);
 } catch (error) {

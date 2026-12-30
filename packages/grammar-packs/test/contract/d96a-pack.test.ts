@@ -1,34 +1,43 @@
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { regenerateAndCompare, releaseConfig, verifyPack } from '@spur/edifact-importer';
 import { describe, expect, it } from 'vitest';
+import { generatedPacks, hasSources, sourceDir } from '../local-pack.ts';
 
-// WP-111 deliverable: the committed D96A pack always matches its manifest; where the UNECE
-// sources are present (the fetch script's cache, or SPUR_EDIFACT_SOURCE_D96A pointing at a
-// folder of hand-downloaded files) the pack is regenerated and compared byte for byte (Q-031).
-const PACK = fileURLToPath(new URL('../../edifact/D96A/', import.meta.url));
-const CACHE = fileURLToPath(
-  new URL('../../../../tools/edifact-importer/.cache/D96A/', import.meta.url),
-);
-const EXPLICIT = process.env.SPUR_EDIFACT_SOURCE_D96A;
-const SOURCES = EXPLICIT ?? CACHE;
+// WP-111 contract check, reworked for Q-1095: the D.96A pack is no longer committed, so there
+// are no committed files to verify. Always: no pack is committed and a generated one would be
+// git-ignored. The importer's own test:contract runs the pack checks on invented fixtures and,
+// where the UNECE sources are present, checks a regeneration against the release's recorded
+// manifest checksum. Here a locally generated pack is checked against its own manifest and,
+// where the sources are present (the fetch script's cache, or SPUR_EDIFACT_SOURCE_D96A), against
+// a byte-for-byte regeneration.
+const SOURCES = sourceDir();
+const ROOT = join(import.meta.dirname, '../../../..');
+const git = (...args: string[]): string =>
+  execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
 
-describe('D96A pack contract (WP-111, Q-031)', () => {
-  it('WP-111 AC4 AC5 REQ-GRM-011 every committed file matches the manifest checksums', () => {
-    expect(existsSync(PACK)).toBe(true);
-    expect(verifyPack(PACK)).toEqual([]);
+describe('D96A pack contract (WP-111, Q-031, Q-1095)', () => {
+  it('Q-1095 no directory pack is committed and a generated one is git-ignored', () => {
+    const tracked = git('ls-files', 'packages/grammar-packs/edifact').split('\n');
+    expect(tracked.filter((p) => /\/edifact\/D\d\d[A-Z]\//.test(p))).toEqual([]);
+    for (const path of [
+      'packages/grammar-packs/edifact/D96A/manifest.json',
+      'packages/grammar-packs/edifact/D01B/codes/edifact_1001.json',
+    ]) {
+      expect(git('check-ignore', '--no-index', path).trim()).toBe(path);
+    }
   });
 
-  it('WP-111 AC4 REQ-GRM-011 regenerating from the cached sources gives byte-identical files', () => {
-    const result = regenerateAndCompare(PACK, SOURCES, releaseConfig('D96A'), {
-      // Only the default cache may be absent; a folder named in the variable must hold the files.
-      requireSources: EXPLICIT !== undefined,
-    });
-    if (result.status === 'skipped') {
-      console.info(`D96A regeneration skipped: ${result.reason}`);
-      return;
+  it('WP-111 AC4 Q-1095 a locally generated pack matches its manifest and the sources', () => {
+    const packs = generatedPacks();
+    if (packs.length === 0) console.info('D96A local pack check skipped: no generated pack');
+    for (const pack of packs) {
+      expect(verifyPack(pack), pack).toEqual([]);
+      if (!hasSources(SOURCES)) continue;
+      expect(regenerateAndCompare(pack, SOURCES, releaseConfig('D96A')), pack).toEqual({
+        status: 'compared',
+        differences: [],
+      });
     }
-    console.info(`D96A regeneration compared against ${SOURCES}`);
-    expect(result.differences).toEqual([]);
   });
 });
