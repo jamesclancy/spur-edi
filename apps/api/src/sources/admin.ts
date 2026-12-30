@@ -20,7 +20,7 @@ import {
   membershipAudit,
 } from '@spur/graphql';
 import type { Clock } from '@spur/ports';
-import { setTenantMfaRequired } from './tenant-settings.ts';
+import { setTenantMcpPayloadAccess, setTenantMfaRequired } from './tenant-settings.ts';
 
 export interface AdminRepositories {
   db: Database;
@@ -136,6 +136,8 @@ export function databaseAdminSource(
       }),
     setTenantMfaRequired: (required, record) =>
       setTenantMfaRequired(db, tenant(), required, record),
+    setTenantMcpPayloadAccess: (enabled, record) =>
+      setTenantMcpPayloadAccess(db, tenant(), enabled, record),
     async auditEvents(filter, first, after) {
       const page = await audit.list(
         tenant(),

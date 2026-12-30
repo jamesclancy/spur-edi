@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { schema as apiSchema, MCP_PAYLOAD_FIELDS } from '@spur/graphql';
 import {
   buildSchema,
   type GraphQLSchema,
@@ -71,6 +72,28 @@ export function payloadViolations(
   return violations;
 }
 
+/**
+ * WP-839 (REQ-MCP-004, CR-094): how the MCP server's payload list and the API's guard differ.
+ * `unguarded`: listed here but not guarded by the API on MCP requests. `unlisted`: guarded by the
+ * API but missing here, so the allowlist check above would not see it.
+ */
+export function guardMismatch(payloadFields: readonly string[], graphqlSchema: GraphQLSchema) {
+  const guarded = new Set<string>();
+  for (const type of Object.values(graphqlSchema.getTypeMap())) {
+    if (type.name.startsWith('__') || !('getFields' in type)) continue;
+    for (const field of Object.values(type.getFields())) {
+      const mark = (field as { extensions?: { mcpPayloadField?: unknown } }).extensions
+        ?.mcpPayloadField;
+      if (mark === `${type.name}.${field.name}`) guarded.add(mark);
+    }
+  }
+  const listed = new Set(payloadFields);
+  return {
+    unguarded: [...listed].filter((c) => !guarded.has(c)).sort(),
+    unlisted: [...guarded].filter((c) => !listed.has(c)).sort(),
+  };
+}
+
 const hash = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 
 describe('WP-816 MCP manifest', () => {
@@ -105,6 +128,24 @@ describe('WP-816 MCP manifest', () => {
         named && 'getFields' in named ? named.getFields()[field ?? ''] : undefined,
       ).toBeDefined();
     }
+  });
+
+  it('REQ-MCP-004 WP-839 every payload field of the MCP server is guarded by the API, and no other', () => {
+    expect(guardMismatch(PAYLOAD_FIELDS, apiSchema)).toEqual({ unguarded: [], unlisted: [] });
+    expect([...MCP_PAYLOAD_FIELDS].sort()).toEqual([...PAYLOAD_FIELDS].sort());
+  });
+
+  it('REQ-MCP-004 WP-839 the guard check fails on a field added to either list alone', () => {
+    expect(guardMismatch([...PAYLOAD_FIELDS, 'Artifact.events'], apiSchema)).toEqual({
+      unguarded: ['Artifact.events'],
+      unlisted: [],
+    });
+    expect(
+      guardMismatch(
+        PAYLOAD_FIELDS.filter((c) => c !== 'PresignedUpload.url'),
+        apiSchema,
+      ),
+    ).toEqual({ unguarded: [], unlisted: ['PresignedUpload.url'] });
   });
 
   it('REQ-MCP-004 AC5 the contract test fails on an operation that selects tree', () => {

@@ -9,10 +9,13 @@ import {
   createMockSources,
   createMockWorld,
   DEFAULT_INTROSPECTION_LIMITS,
+  type McpRequest,
+  type McpRule,
   maskError,
   memoryToolCallWriter,
   type OperationLimits,
   type Principal,
+  parseMcpCallHeaders,
   rateLimited,
   type Sources,
   type SpurContext,
@@ -24,7 +27,7 @@ import {
 import type { BlobStore, Clock } from '@spur/ports';
 import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
 import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
-import type { Authenticator } from './auth.ts';
+import type { Authenticator, Session } from './auth.ts';
 import { createMcpCallAudit } from './mcp-audit.ts';
 import { type PersistedDocuments, persistedDocumentKey } from './persisted-documents.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -41,9 +44,14 @@ export interface ApiServerDeps {
   persistedDocuments?: PersistedDocuments;
   /**
    * The hashes of `persistedDocuments` that came from the MCP manifest (WP-816): a request for one
-   * is an MCP request whatever headers it sends (CR-094); WP-839 guards payload fields on it.
+   * is an MCP request whatever headers it sends (CR-094), and its payload fields are guarded.
    */
   mcpDocuments?: ReadonlySet<string>;
+  /**
+   * OAuth client ids whose access tokens are MCP requests (CR-094, `SPUR_MCP_CLIENT_IDS`): the
+   * hosted MCP server's tokens always come from such a client (WP-819).
+   */
+  mcpClientIds?: ReadonlySet<string>;
   /** Postgres reachable and adapters constructed (`/readyz`); a throw counts as not ready. */
   ready: () => Promise<boolean>;
   logger: Logger;
@@ -166,6 +174,28 @@ function useTrustedDocuments(production: boolean, documents: PersistedDocuments)
 }
 
 /**
+ * Whether a request is an MCP request, and its tool-call id (CR-094). Any one rule is enough: the
+ * `Spur-Mcp-Tool` or `Spur-Mcp-Call` header (malformed or half-present headers were refused with
+ * 400 as the request was parsed, WP-815); the document to run is one of the MCP manifest's,
+ * however the client named it (by hash, as an APQ hash or as text); or the verified token was
+ * issued to an MCP app client. The last two do not depend on anything the client chooses to send,
+ * so leaving headers out never turns an MCP request into a console one.
+ */
+export function mcpRequestOf(
+  request: Request,
+  query: unknown,
+  session: Pick<Session, 'clientId'>,
+  mcp: { texts: ReadonlySet<string>; clientIds: ReadonlySet<string> },
+): McpRequest | null {
+  const rules: McpRule[] = [];
+  const call = parseMcpCallHeaders(request.headers);
+  if (call !== null) rules.push('headers');
+  if (typeof query === 'string' && mcp.texts.has(query)) rules.push('manifest');
+  if (session.clientId !== undefined && mcp.clientIds.has(session.clientId)) rules.push('client');
+  return rules.length === 0 ? null : { rules, callId: call?.callId ?? null };
+}
+
+/**
  * Upload staging over the BlobStore port (REQ-API-005, Q-073). The metadata goes to the store,
  * which signs it into the presigned PUT (CR-025), with `headers` when it signs more (Q-716).
  */
@@ -187,6 +217,18 @@ export function blobUploadsSource(
 export function createApiServer(deps: ApiServerDeps) {
   const world = deps.world ?? createMockWorld();
   const uploads = blobUploadsSource(deps.blobs, deps.uploadHeaders);
+  const documents = deps.persistedDocuments ?? new Map<string, string>();
+  // CR-094: the trusted persisted-documents plugin replaces a hash with its text before the
+  // context is built, so the MCP manifest is matched by the text that will run.
+  const mcp = {
+    texts: new Set(
+      [...(deps.mcpDocuments ?? [])].flatMap((hash) => {
+        const text = documents.get(hash);
+        return text === undefined ? [] : [text];
+      }),
+    ),
+    clientIds: deps.mcpClientIds ?? new Set<string>(),
+  };
   const mcpAudit = createMcpCallAudit({
     writer: deps.toolCallWriter ?? memoryToolCallWriter(world, deps.clock),
     clock: deps.clock,
@@ -227,11 +269,12 @@ export function createApiServer(deps: ApiServerDeps) {
         world,
         logger: deps.logger,
         operationName: params.operationName ?? null,
+        mcp: mcpRequestOf(request, params.query, session, mcp),
         ...(deps.auditWriter ? { auditWriter: deps.auditWriter } : {}),
       });
     },
     plugins: [
-      useTrustedDocuments(deps.production, deps.persistedDocuments ?? new Map()),
+      useTrustedDocuments(deps.production, documents),
       useOperationLimits(deps.limits ?? {}, deps.production),
       useReadinessCheck({
         endpoint: '/readyz',

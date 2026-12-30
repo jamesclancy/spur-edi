@@ -34,8 +34,27 @@ export interface Principal {
   partnerScope?: string[];
 }
 
+/** How the API recognised an MCP request (CR-094); each rule is enough on its own. */
+export type McpRule = 'headers' | 'manifest' | 'client';
+
+/**
+ * An MCP request as the API recognised it (CR-094): its `Spur-Mcp-Tool` and `Spur-Mcp-Call`
+ * headers, a persisted document from the MCP manifest, or a token of an MCP OAuth app client.
+ * Built by the API from the request, never from anything a resolver reads.
+ */
+export interface McpRequest {
+  rules: readonly McpRule[];
+  /** The tool-call id of `Spur-Mcp-Call`; null when the request was recognised otherwise. */
+  callId: string | null;
+}
+
 export interface SpurContext {
   principal: Principal;
+  /**
+   * Set when the request is an MCP request (CR-094); payload fields are guarded on it
+   * (REQ-MCP-010). Null for every other request.
+   */
+  mcp: McpRequest | null;
   clock: ClockLike;
   /** The data-source seam: one sub-interface per area (WP-501, WP-513). */
   sources: Sources;

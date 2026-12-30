@@ -1,6 +1,6 @@
 import type { ClockLike } from '@spur/domain';
 import { type AuditWriter, createAuditLog, memoryAuditWriter } from './audit.ts';
-import type { Principal, SpurContext } from './builder.ts';
+import type { McpRequest, Principal, SpurContext } from './builder.ts';
 import { forbidden } from './errors.ts';
 import { type BaseLogger, createContextLogger, silentLogger } from './log.ts';
 import type { TenantData, World } from './records.ts';
@@ -19,6 +19,8 @@ export interface ContextInput {
   logger?: BaseLogger;
   /** Operation name the client sent, for `ctx.log` until the document is parsed. */
   operationName?: string | null;
+  /** CR-094: the request is an MCP request; absent or null for any other. */
+  mcp?: McpRequest | null;
 }
 
 /** A tenant with no records, for a tenant the mock world does not know. */
@@ -68,6 +70,7 @@ export function createContext(input: ContextInput): SpurContext {
   if (tenantId !== null) world.data[tenantId] ??= emptyTenantData();
   return {
     principal,
+    mcp: input.mcp ?? null,
     clock,
     sources,
     loaders: createLoaders(sources),

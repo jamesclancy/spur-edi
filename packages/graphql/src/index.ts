@@ -3,6 +3,7 @@ export {
   apiKeyRevokedAudit,
   memberRemovedAudit,
   membershipAudit,
+  tenantMcpPayloadAudit,
   tenantMfaAudit,
 } from './admin-helpers.ts';
 export * from './alert-rules.ts';
@@ -11,6 +12,8 @@ export {
   type AuthScopes,
   builder,
   hasRole,
+  type McpRequest,
+  type McpRule,
   type Principal,
   ROLE_RANK,
   type SpurContext,
@@ -22,6 +25,7 @@ export * from './errors.ts';
 export * from './invitations.ts';
 export * from './limits.ts';
 export * from './log.ts';
+export * from './mcp-payload.ts';
 export {
   createMockWorld,
   FIXTURE_IDS,

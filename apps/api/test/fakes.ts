@@ -122,6 +122,8 @@ export class FakeRepo implements IdentityRepository {
   pingFails = false;
   /** Tenants whose `mfaRequired` setting is on (CR-041); none by default. */
   mfaTenants = new Set<string>();
+  /** Tenants whose `mcpPayloadAccess` setting is on (CR-094); none by default. */
+  mcpTenants = new Set<string>();
   /** Resolved partner scopes by `<tenantId>:<userId>` (REQ-SEC-015); none by default. */
   scopes = new Map<string, string[]>();
   /** Every `partnerScopeOf` call, as `<tenantId>:<userId>`. */
@@ -194,6 +196,9 @@ export class FakeRepo implements IdentityRepository {
   }
   async mfaRequired(tenantId: string) {
     return this.mfaTenants.has(tenantId);
+  }
+  async mcpPayloadAccess(tenantId: string) {
+    return this.mcpTenants.has(tenantId);
   }
   async ping() {
     if (this.pingFails) throw new Error('connection refused to 10.0.0.1 password=x');
@@ -271,6 +276,10 @@ export function testServer(
     manifests?: readonly string[];
     /** WP-801: counts each authenticated request; none when absent. */
     rateLimiter?: RateLimiter;
+    /** Documents of the MCP server's manifest (CR-094), trusted and recorded as MCP. */
+    mcpDocuments?: readonly string[];
+    /** OAuth client ids whose tokens are MCP requests (CR-094, `SPUR_MCP_CLIENT_IDS`). */
+    mcpClientIds?: readonly string[];
   } = {},
 ) {
   const repo = options.repo ?? new FakeRepo();
@@ -285,6 +294,11 @@ export function testServer(
     loadPersistedDocuments([MANIFEST, ...(options.manifests ?? [])]),
   );
   for (const text of options.documents ?? []) persistedDocuments.set(hashOf(text), text);
+  const mcpDocuments = new Set<string>();
+  for (const text of options.mcpDocuments ?? []) {
+    persistedDocuments.set(hashOf(text), text);
+    mcpDocuments.add(hashOf(text));
+  }
   const yoga = createApiServer({
     authenticator:
       options.authenticator ??
@@ -299,6 +313,8 @@ export function testServer(
     clock,
     production: options.production ?? false,
     persistedDocuments,
+    mcpDocuments,
+    mcpClientIds: new Set(options.mcpClientIds ?? []),
     blobs: options.blobs ?? new MemoryBlobStore({ clock, presignBaseUrl: PRESIGN_BASE }),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.auditWriter ? { auditWriter: options.auditWriter } : {}),

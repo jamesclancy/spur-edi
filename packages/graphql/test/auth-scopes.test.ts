@@ -34,6 +34,8 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose' | 'authenticated'> = {
   setAlertRules: MATRIX.access,
   // CR-041, section 15 "Users, roles, API keys": admins set the tenant's MFA requirement.
   setTenantMfaRequired: MATRIX.access,
+  // CR-094, section 15 "Turn on MCP payload access for the tenant": Admin only.
+  setTenantMcpPayloadAccess: MATRIX.access,
   setAlertRuleWebhook: MATRIX.secrets,
   // Section 15 webhook row (CR-092): admin only.
   upsertWebhookSubscription: MATRIX.access,

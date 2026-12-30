@@ -29,6 +29,11 @@ export const API_KEY_HEADER = 'x-api-key';
 export interface Session {
   principal: Principal;
   identity: IdentitySource;
+  /**
+   * The OAuth client a verified bearer token was issued to (CR-094); absent for API keys and for
+   * tokens that name none. The server treats the MCP app clients' tokens as MCP requests.
+   */
+  clientId?: string;
 }
 
 export interface Authenticator {
@@ -36,10 +41,15 @@ export interface Authenticator {
   authenticate(headers: Headers): Promise<Session>;
 }
 
-/** A tenant's MFA requirement (CR-041), read from `tenant.settings`. */
+/**
+ * A tenant's security settings, read from `tenant.settings` at each request: the MFA requirement
+ * (CR-041) and MCP payload access (CR-094).
+ */
 export interface TenantMfaPolicy {
   /** True when the tenant requires MFA. Rejects when it cannot tell, so the request fails. */
   mfaRequired(tenantId: string): Promise<boolean>;
+  /** True when the tenant turned on MCP payload access. Rejects when it cannot tell (refused). */
+  mcpPayloadAccess(tenantId: string): Promise<boolean>;
 }
 
 export interface AuthDeps {
@@ -169,6 +179,11 @@ function databaseIdentity(
       // REQ-SEC-001: only a tenant the caller belongs to; any other reads false.
       const mine = (await memberships()).some((m) => m.tenantId === tenantId);
       return mine && mfaPolicy.mfaRequired(tenantId);
+    },
+    async mcpPayloadAccess(tenantId) {
+      // REQ-SEC-001: only a tenant the caller belongs to; any other reads false.
+      const mine = (await memberships()).some((m) => m.tenantId === tenantId);
+      return mine && mfaPolicy.mcpPayloadAccess(tenantId);
     },
   };
 }
@@ -312,7 +327,11 @@ export function createAuthenticator({
       ...scope,
     };
     const all = async () => memberships;
-    return { principal, identity: databaseIdentity(repo, mfaPolicy, principal, self, all) };
+    return {
+      principal,
+      identity: databaseIdentity(repo, mfaPolicy, principal, self, all),
+      ...(identity.clientId === undefined ? {} : { clientId: identity.clientId }),
+    };
   }
 
   return {

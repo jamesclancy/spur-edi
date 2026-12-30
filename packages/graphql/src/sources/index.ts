@@ -63,6 +63,11 @@ export interface IdentitySource {
    * false for any other.
    */
   mfaRequired(tenantId: string): Promise<boolean>;
+  /**
+   * CR-094: true when the tenant has turned on MCP payload access. Only for a tenant `getTenants`
+   * shows the caller; false for any other. Read afresh by each request (REQ-MCP-010).
+   */
+  mcpPayloadAccess(tenantId: string): Promise<boolean>;
 }
 
 /** A source mutation's outcome: the changed record, or user errors (REQ-API-004). */
@@ -681,6 +686,11 @@ export interface AdminSource {
    * values; returns the tenant. The resolver has checked the role and the lock-out guard.
    */
   setTenantMfaRequired(required: boolean, record: RecordAudit): Promise<TenantRec>;
+  /**
+   * CR-094: sets the request tenant's `mcpPayloadAccess` setting and audits it with before and
+   * after values; returns the tenant. The resolver has checked the role.
+   */
+  setTenantMcpPayloadAccess(enabled: boolean, record: RecordAudit): Promise<TenantRec>;
   /** Newest first, by `at` then `id`; `first` events after the event `after`. */
   auditEvents(
     filter: AuditEventFilter,

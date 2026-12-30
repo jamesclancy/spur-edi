@@ -58,7 +58,19 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
       subject: 'user-1',
       name: 'Ada',
       mfa: false,
+      clientId: AUDIENCE,
     });
+  });
+
+  it('WP-839 CR-094 the OAuth client comes from client_id, or azp without one, of a verified token', async () => {
+    const read = async (claims: JWTPayload) =>
+      (await verifier.verifyIdentity(await token({ aud: AUDIENCE, ...claims }))).clientId;
+    expect(await read({ client_id: 'spur-mcp' })).toBe('spur-mcp');
+    expect(await read({ azp: 'spur-mcp' })).toBe('spur-mcp');
+    expect(await read({ client_id: 'spur-web', azp: 'spur-mcp' })).toBe('spur-web');
+    expect(await read({})).toBeUndefined();
+    // A claim that is not a string is a malformed token, never a client.
+    expect(await rejection(await token({ aud: AUDIENCE, azp: ['spur-mcp'] }))).toBe('NOT_FOUND');
   });
 
   it.each([

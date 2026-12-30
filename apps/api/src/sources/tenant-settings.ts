@@ -1,7 +1,12 @@
 import { type Database, type TenantTx, validateJsonb, withTenant } from '@spur/db';
 import { tenant as tenantTable } from '@spur/db/schema';
 import { SpurError, type TenantSettings, tenantSettingsSchema } from '@spur/domain';
-import { type RecordAudit, type TenantRec, tenantMfaAudit } from '@spur/graphql';
+import {
+  type RecordAudit,
+  type TenantRec,
+  tenantMcpPayloadAudit,
+  tenantMfaAudit,
+} from '@spur/graphql';
 import type { TenantMfaPolicy } from '../auth.ts';
 
 /**
@@ -60,16 +65,16 @@ export async function writeSettings(
 }
 
 /**
- * CR-041: the tenant's `mfaRequired` setting, absent meaning false. A row that cannot be read or
- * settings that do not parse reject, so the authenticator refuses the request (fail closed).
+ * CR-041: the tenant's `mfaRequired` setting, and CR-094: its `mcpPayloadAccess` setting, each
+ * absent meaning false and read afresh at every call. A row that cannot be read or settings that
+ * do not parse reject, so the request is refused (fail closed).
  */
 export function databaseMfaPolicy(db: Database): TenantMfaPolicy {
+  const read = (tenantId: string) =>
+    withTenant(db, tenantId, (tx) => readSettings(tx, tenantId.toLowerCase()));
   return {
-    mfaRequired: (tenantId) =>
-      withTenant(db, tenantId, async (tx) => {
-        const settings = await readSettings(tx, tenantId.toLowerCase());
-        return settings.mfaRequired === true;
-      }),
+    mfaRequired: async (tenantId) => (await read(tenantId)).mfaRequired === true,
+    mcpPayloadAccess: async (tenantId) => (await read(tenantId)).mcpPayloadAccess === true,
   };
 }
 
@@ -91,5 +96,26 @@ export function setTenantMfaRequired(
     await writeSettings(tx, tenant, required ? { ...rest, mfaRequired: true } : rest);
     await record(tenantMfaAudit(tenant, before === true, required), tx);
     return { ...row, mfaRequired: required };
+  });
+}
+
+/**
+ * `setTenantMcpPayloadAccess` (CR-094): sets or clears the setting in the request tenant's own
+ * row and writes the audit event, with before and after, in the same transaction (REQ-SEC-008).
+ * Turning it off removes the key, since absent means false.
+ */
+export function setTenantMcpPayloadAccess(
+  db: Database,
+  tenantId: string,
+  enabled: boolean,
+  record: RecordAudit,
+): Promise<TenantRec> {
+  return withTenant(db, tenantId, async (tx) => {
+    const tenant = tenantId.toLowerCase();
+    const { settings, ...row } = await readTenantRow(tx, tenant, { lock: true });
+    const { mcpPayloadAccess: before, ...rest } = settings;
+    await writeSettings(tx, tenant, enabled ? { ...rest, mcpPayloadAccess: true } : rest);
+    await record(tenantMcpPayloadAudit(tenant, before === true, enabled), tx);
+    return { ...row, mcpPayloadAccess: enabled };
   });
 }

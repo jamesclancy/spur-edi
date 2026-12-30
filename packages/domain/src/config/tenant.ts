@@ -68,6 +68,11 @@ export const tenantSettingsSchema = withoutSecretKeys(
     alertRules: alertRulesSchema.optional(),
     /** CR-041, REQ-SEC-002: every user request scoped to the tenant needs MFA; absent is false. */
     mfaRequired: z.boolean().optional(),
+    /**
+     * CR-094, REQ-MCP-010: the MCP server may return payload content to Operators and above;
+     * absent is false (Q-957: off by default).
+     */
+    mcpPayloadAccess: z.boolean().optional(),
     /** CR-092, REQ-API-016: event webhook subscriptions; absent means none. */
     webhooks: webhookSubscriptionsSchema.optional(),
   }),

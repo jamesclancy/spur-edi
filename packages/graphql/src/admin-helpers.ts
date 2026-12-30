@@ -18,6 +18,21 @@ export function tenantMfaAudit(tenantId: string, before: boolean, after: boolean
   };
 }
 
+/** `setTenantMcpPayloadAccess` (CR-094, REQ-SEC-008): the setting before and after. */
+export function tenantMcpPayloadAudit(
+  tenantId: string,
+  before: boolean,
+  after: boolean,
+): AuditEntry {
+  return {
+    action: 'setTenantMcpPayloadAccess',
+    entityType: 'tenant',
+    entityId: tenantId,
+    before: { mcpPayloadAccess: before },
+    after: { mcpPayloadAccess: after },
+  };
+}
+
 /** The audit entry of a membership change (REQ-SEC-008 "role changes"). */
 export function membershipAudit(
   action: string,

@@ -6,6 +6,7 @@ import {
   keysetSlice,
   memberRemovedAudit,
   membershipAudit,
+  tenantMcpPayloadAudit,
   tenantMfaAudit,
 } from '../admin-helpers.ts';
 import { buildBundleArchive, bundleExportedAudit, mockImportPreview } from '../bundles.ts';
@@ -179,6 +180,13 @@ function mockAdminSource(
       if (tenant === undefined) throw new SpurError('INTERNAL', 'The tenant is not in the world');
       await record(tenantMfaAudit(tenant.id, tenant.mfaRequired === true, required));
       tenant.mfaRequired = required;
+      return tenant;
+    },
+    async setTenantMcpPayloadAccess(enabled, record) {
+      const tenant = world.tenants.find((t) => t.id === tenantId);
+      if (tenant === undefined) throw new SpurError('INTERNAL', 'The tenant is not in the world');
+      await record(tenantMcpPayloadAudit(tenant.id, tenant.mcpPayloadAccess === true, enabled));
+      tenant.mcpPayloadAccess = enabled;
       return tenant;
     },
     auditEvents: async (f, first, after) =>
@@ -924,6 +932,8 @@ export function createMockSources(
       getTenants: async (ids) => pick(world.tenants, ids),
       membershipsOfUser: async (userId) => world.memberships.filter((m) => m.userId === userId),
       mfaRequired: async (id) => world.tenants.find((t) => t.id === id)?.mfaRequired === true,
+      mcpPayloadAccess: async (id) =>
+        world.tenants.find((t) => t.id === id)?.mcpPayloadAccess === true,
     },
     partners: mockPartnersSource(data, clock),
     channels: mockChannelsSource(data, clock),

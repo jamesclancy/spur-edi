@@ -8,10 +8,11 @@ import {
   MemorySecretStore,
   TestClock,
 } from '@spur/adapters-local';
-import type { EngineAdapters } from '@spur/engine';
+import { CdxWriter, type EngineAdapters } from '@spur/engine';
 import type { AuditRow } from '@spur/graphql';
 import type {
   Artifact,
+  ArtifactBlobRef,
   CompiledChannel,
   CompiledConfig,
   NewArtifact,
@@ -65,6 +66,12 @@ export interface TenantSeed {
 /** The artifact ids a scope of {P} must never reveal. */
 export const outOfScope = (s: TenantSeed) => [s.outDocQ, s.outFileQ, s.fileQ, s.docQ, s.fileN];
 export const inScope = (s: TenantSeed) => [s.fileP, s.docP, s.outFileP];
+
+/**
+ * The parse tree seeded for a document (WP-839 AC5): it names its own artifact, so an answer
+ * that holds another document's tree, or an audit of it, is caught by its id.
+ */
+export const seededTree = (artifactId: string) => ({ message: 'ORDERS', seededFor: artifactId });
 
 const channel = (id: string, direction: 'in' | 'out'): CompiledChannel => ({
   id,
@@ -137,20 +144,54 @@ async function seedTenant(
     });
     return a.id;
   };
-  const child = async (parent: string, fields: Omit<NewArtifact, 'id' | 'runId'>) => {
-    const id = randomUUID();
+  const child = async (
+    parent: string,
+    fields: Omit<NewArtifact, 'id' | 'runId'>,
+    id: string = randomUUID(),
+  ) => {
     await tracking.writeChildren(tenantId, parent, [{ id, runId: run.id, ...fields }]);
     return id;
   };
+  // WP-839 AC5: every document has a parse tree, written as the process job writes them: one
+  // chunk object of tree records, each document pointing at its record (REQ-BLOB-005).
+  const docIds = { docP: randomUUID(), outDocQ: randomUUID(), docQ: randomUUID() };
+  const trees = new CdxWriter();
+  const numbers = new Map<string, number>(
+    Object.values(docIds).map((id) => [id, trees.append('tree', id, seededTree(id))]),
+  );
+  const chunk = trees.finish();
+  const chunkKey = `t/${tenantId}/cdx/${randomUUID()}`;
+  await blobs.put(chunkKey, chunk.bytes, {
+    tenantId,
+    artifactId: docIds.docP,
+    contentType: 'application/octet-stream',
+  });
+  const treeOf = (id: string): ArtifactBlobRef => {
+    const entry = chunk.records[numbers.get(id) ?? -1];
+    if (entry === undefined) throw new Error(`no tree record for ${id}`);
+    return { key: chunkKey, offset: entry.offset, length: entry.length };
+  };
+  /** An inbound document's bytes: a range of its file's object (SPEC-Q-284). */
+  const bytesIn = async (fileId: string): Promise<ArtifactBlobRef> => {
+    const f = await tracking.getArtifact(tenantId, fileId);
+    if (f?.blob === undefined) throw new Error(`no bytes for ${fileId}`);
+    return { key: f.blob.key, offset: 0, length: 8 };
+  };
   const fileP = await file({ direction: 'in', fromPartnerId: P });
   await finish(tracking, tenantId, fileP, true);
-  const docP = await child(fileP, {
-    kind: 'document',
-    direction: 'in',
-    stage: 'parsed',
-    fromPartnerId: P,
-    toPartnerId: SELF,
-  });
+  const docP = await child(
+    fileP,
+    {
+      kind: 'document',
+      direction: 'in',
+      stage: 'parsed',
+      fromPartnerId: P,
+      toPartnerId: SELF,
+      blob: await bytesIn(fileP),
+      tree: treeOf(docIds.docP),
+    },
+    docIds.docP,
+  );
   await finish(tracking, tenantId, docP, false);
   const sent = { kind: 'file', direction: 'out', stage: 'sent', channelId: OUT_CHANNEL } as const;
   const outFileP = await child(docP, {
@@ -159,13 +200,19 @@ async function seedTenant(
     blob: { key: `t/${tenantId}/out/${randomUUID()}` },
   });
   await finish(tracking, tenantId, outFileP, true);
-  const outDocQ = await child(docP, {
-    kind: 'document',
-    direction: 'out',
-    stage: 'translated',
-    fromPartnerId: SELF,
-    toPartnerId: Q,
-  });
+  const outDocQ = await child(
+    docP,
+    {
+      kind: 'document',
+      direction: 'out',
+      stage: 'translated',
+      fromPartnerId: SELF,
+      toPartnerId: Q,
+      blob: { key: `t/${tenantId}/out/${randomUUID()}` },
+      tree: treeOf(docIds.outDocQ),
+    },
+    docIds.outDocQ,
+  );
   await finish(tracking, tenantId, outDocQ, true);
   const outFileQ = await child(outDocQ, {
     ...sent,
@@ -175,13 +222,19 @@ async function seedTenant(
   await finish(tracking, tenantId, outFileQ, true);
   const fileQ = await file({ direction: 'in', fromPartnerId: Q });
   await finish(tracking, tenantId, fileQ, true);
-  const docQ = await child(fileQ, {
-    kind: 'document',
-    direction: 'in',
-    stage: 'parsed',
-    fromPartnerId: Q,
-    toPartnerId: SELF,
-  });
+  const docQ = await child(
+    fileQ,
+    {
+      kind: 'document',
+      direction: 'in',
+      stage: 'parsed',
+      fromPartnerId: Q,
+      toPartnerId: SELF,
+      blob: await bytesIn(fileQ),
+      tree: treeOf(docIds.docQ),
+    },
+    docIds.docQ,
+  );
   await finish(tracking, tenantId, docQ, false);
   const fileN = await file({ direction: 'in' });
   await finish(tracking, tenantId, fileN, false);
@@ -216,7 +269,26 @@ export interface RequestOrigin {
   claims?: JWTPayload;
 }
 
-export const REQUEST_ORIGINS: RequestOrigin[] = [{ name: 'console', headers: {} }];
+/** The OAuth client whose tokens the stack treats as MCP requests (CR-094, WP-839). */
+export const MCP_TEST_CLIENT = 'spur-mcp-test-client';
+
+/**
+ * WP-839 AC5: MCP requests, recognised by their headers or by a token of the MCP app client. The
+ * stack turns MCP payload access on for acme, so payload paths resolve in scope and the suite
+ * proves that a scoped Operator over MCP still sees nothing out of scope.
+ */
+export const MCP_ORIGINS: RequestOrigin[] = [
+  {
+    name: 'mcp headers',
+    headers: {
+      'spur-mcp-tool': 'get_document',
+      'spur-mcp-call': '0b7d2b8e-4b55-4c3a-9a43-0d6f4c9b2a11',
+    },
+  },
+  { name: 'mcp client token', headers: {}, claims: { client_id: MCP_TEST_CLIENT } },
+];
+
+export const REQUEST_ORIGINS: RequestOrigin[] = [{ name: 'console', headers: {} }, ...MCP_ORIGINS];
 
 /** A monitoring query or action path that names one artifact. */
 export interface CrossScopePath {
@@ -263,6 +335,35 @@ export const CROSS_SCOPE_PATHS: CrossScopePath[] = [
     document: READ('tree'),
     inScope: (s) => s.docP,
     outOfScope: (s) => [s.docQ, s.outDocQ],
+  },
+  // WP-839 AC5: payload fields reached through lineage and the trace (REQ-MCP-004).
+  {
+    name: 'artifact parents and children trees',
+    kind: 'read',
+    document: READ('parents { id tree } children { id tree }'),
+    inScope: (s) => s.docP,
+    outOfScope: (s) => [s.docQ, s.outDocQ],
+  },
+  {
+    name: 'artifact parents and children downloadUrls',
+    kind: 'read',
+    document: READ('parents { id downloadUrl } children { id downloadUrl }'),
+    inScope: (s) => s.docP,
+    outOfScope: (s) => [s.docQ, s.outDocQ],
+  },
+  {
+    name: 'trace node payloads',
+    kind: 'read',
+    document: 'query ($id: ID!) { trace(artifactId: $id) { nodes { id tree downloadUrl } } }',
+    inScope: (s) => s.docP,
+    outOfScope,
+  },
+  {
+    name: 'trace root payloads',
+    kind: 'read',
+    document: 'query ($id: ID!) { trace(artifactId: $id) { root { id tree downloadUrl } } }',
+    inScope: (s) => s.docP,
+    outOfScope,
   },
   {
     name: 'trace',
@@ -352,9 +453,12 @@ export async function crossScopeStack() {
   }
   const repo = new FakeRepo();
   repo.scopes.set(`${T.acme}:${U.bob}`, [P]);
+  // WP-839: MCP payload access is on for acme, so MCP-origin payload paths resolve in scope.
+  repo.mcpTenants.add(T.acme);
   const audits: AuditRow[] = [];
   const { yoga } = testServer({
     repo,
+    mcpClientIds: [MCP_TEST_CLIENT],
     auditWriter: { write: async (row) => void audits.push(row) },
     sources: (p) => ({
       runs: trackingRunsSource({ tracking, search, blobs, traceNodeCap: 50 }, p.tenantId),

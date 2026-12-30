@@ -128,6 +128,7 @@ describe('CR-041 REQ-SEC-002 per-request MFA check', () => {
         mfaRequired: async () => {
           throw new Error('database unavailable');
         },
+        mcpPayloadAccess: async () => false,
       },
     });
     const headers = new Headers({

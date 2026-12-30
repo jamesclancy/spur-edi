@@ -20,6 +20,12 @@ export interface VerifiedIdentity {
    * false otherwise, including for an `amr` that is not a list of strings.
    */
   mfa: boolean;
+  /**
+   * CR-094: the OAuth client the token was issued to, from `client_id` (RFC 9068, Cognito) or,
+   * without one, `azp`; absent when the token names none. The API treats tokens of the MCP app
+   * client as MCP requests (WP-839).
+   */
+  clientId?: string;
 }
 
 /** CR-041 open point 2, RFC 8176: the `amr` values that mean a second factor was used. */
@@ -96,6 +102,7 @@ const claimsSchema = z.object({
   sub: z.string().min(1),
   aud: z.union([z.string(), z.array(z.string())]).optional(),
   client_id: z.string().optional(),
+  azp: z.string().optional(),
   token_use: z.string().optional(),
   email: z.string().optional(),
   email_verified: emailVerifiedClaim,
@@ -183,6 +190,7 @@ export class OidcTokenVerifier implements IdentityVerifier {
       sub,
       aud,
       client_id: clientId,
+      azp,
       token_use: tokenUse,
       email,
       email_verified: emailVerified,
@@ -198,12 +206,15 @@ export class OidcTokenVerifier implements IdentityVerifier {
     if (!audienceOk) throw invalid('audience');
     // Cognito ID tokens carry token_use "id"; the API takes access tokens only (REQ-WEB-002).
     if (tokenUse !== undefined && tokenUse !== 'access') throw invalid('token_use');
+    // Q-1034: the client from a verified token only, for the API's MCP client rule (CR-094).
+    const client = clientId ?? azp;
     return {
       subject: sub,
       ...(email === undefined ? {} : { email }),
       ...(emailVerified === undefined ? {} : { emailVerified }),
       ...(name === undefined ? {} : { name }),
       mfa: [...amr, ...cognitoAmr].some((value) => MFA_AMR_VALUES.includes(value)),
+      ...(client === undefined ? {} : { clientId: client }),
     };
   }
 

@@ -16,7 +16,7 @@ enum ConfigChangeAction { CREATE UPDATE DELETE }
 # ---- identity ----
 type Me { user: User!, memberships: [Membership!]! }
 type User { id: ID!, email: String!, name: String }
-type Tenant { id: ID!, slug: String!, name: String!, mfaRequired: Boolean! }
+type Tenant { id: ID!, slug: String!, name: String!, mfaRequired: Boolean!, mcpPayloadAccess: Boolean! }
 type Membership { tenant: Tenant!, user: User!, role: Role! }
 # Query.members(first: Int, after: String): MembershipConnection!   (current tenant; section 13)
 # Query.apiKeys: [ApiKey!]!                                          (current tenant; section 13)

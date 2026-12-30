@@ -99,6 +99,19 @@ export const apiEnvSchema = z
           .map((p) => p.trim())
           .filter((p) => p !== ''),
       ),
+    /**
+     * Comma-separated OAuth client ids whose access tokens are MCP requests (CR-094; WP-819 sets
+     * the hosted MCP server's client). Optional; empty means none.
+     */
+    SPUR_MCP_CLIENT_IDS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((id) => id.trim())
+          .filter((id) => id !== ''),
+      ),
   })
   .refine((e) => e.SPUR_ENV !== 'production' || e.SPUR_PERSISTED_DOCUMENTS.length > 0, {
     path: ['SPUR_PERSISTED_DOCUMENTS'],

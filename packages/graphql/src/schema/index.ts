@@ -1,4 +1,5 @@
 import { builder } from '../builder.ts';
+import { guardMcpPayloadFields } from '../mcp-payload.ts';
 // One module per area; each registers its types, queries and mutations on the builder.
 // Import order sets the order of types in the emitted SDL.
 import './common.ts';
@@ -18,4 +19,5 @@ import './uploads.ts';
 import './alerts.ts';
 import './webhooks.ts';
 
-export const schema = builder.toSchema({ sortSchema: false });
+// CR-094: every payload field of REQ-MCP-004 is guarded on MCP requests (REQ-MCP-010).
+export const schema = guardMcpPayloadFields(builder.toSchema({ sortSchema: false }));

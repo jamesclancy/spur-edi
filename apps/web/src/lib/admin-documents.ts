@@ -92,6 +92,38 @@ export const SetTenantMfaRequiredMutation = graphql(`
   }
 `);
 
+/** CR-094: whether the tenant lets the MCP server return payload content (admins' users screen). */
+export const TenantMcpPayloadAccessQuery = graphql(`
+  query TenantMcpPayloadAccess {
+    me {
+      memberships {
+        tenant {
+          id
+          slug
+          mcpPayloadAccess
+        }
+      }
+    }
+  }
+`);
+
+/** CR-094: turns MCP payload access on or off (admins; turning on needs the console's warning). */
+export const SetTenantMcpPayloadAccessMutation = graphql(`
+  mutation SetTenantMcpPayloadAccess($enabled: Boolean!) {
+    setTenantMcpPayloadAccess(enabled: $enabled) {
+      tenant {
+        id
+        mcpPayloadAccess
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
 export const AdminApiKeysQuery = graphql(`
   query AdminApiKeys {
     apiKeys {

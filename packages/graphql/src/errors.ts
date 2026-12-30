@@ -67,6 +67,35 @@ export function mfaRequired(): GraphQLError {
   return error;
 }
 
+/** CR-094: `extensions.reason` of a payload field refused on an MCP request. */
+export const MCP_PAYLOAD_ACCESS_OFF = 'MCP_PAYLOAD_ACCESS_OFF';
+
+/** CR-094: the message of that refusal; it names the setting, never the payload. */
+export const MCP_PAYLOAD_ACCESS_OFF_MESSAGE =
+  'MCP payload access is off for this tenant. An admin can turn it on in the tenant security settings.';
+
+/**
+ * CR-094, REQ-MCP-010: a payload field asked for on an MCP request while the tenant's
+ * `mcpPayloadAccess` setting is off. FORBIDDEN, with `extensions.reason` `MCP_PAYLOAD_ACCESS_OFF`.
+ */
+export function mcpPayloadAccessOff(): GraphQLError {
+  const error = forbidden(MCP_PAYLOAD_ACCESS_OFF_MESSAGE);
+  error.extensions.reason = MCP_PAYLOAD_ACCESS_OFF;
+  return error;
+}
+
+/** CR-094: the message of `setTenantMcpPayloadAccess` refused on an MCP request. */
+export const MCP_SETTING_CHANGE_MESSAGE =
+  'MCP payload access can only be changed in the console, not through an MCP request.';
+
+/**
+ * Q-957, CR-094: `setTenantMcpPayloadAccess` on an MCP request. FORBIDDEN, so an assistant can
+ * never turn on (or off) its own payload access and skip the console's confirmation.
+ */
+export function mcpSettingChangeRefused(): GraphQLError {
+  return forbidden(MCP_SETTING_CHANGE_MESSAGE);
+}
+
 /** Q-075: catalogue codes to API codes; every other code is INTERNAL. */
 export function apiCodeOf(code: ErrorCode): ApiErrorCode {
   if (code === 'NOT_FOUND') return 'NOT_FOUND';

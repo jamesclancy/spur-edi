@@ -434,3 +434,15 @@ describe('CR-041 tenant MFA setting', () => {
     }
   });
 });
+
+describe('CR-094 tenant MCP payload access setting', () => {
+  it('WP-839 AC1 REQ-MCP-010 CR-094 mcpPayloadAccess is an optional boolean; absent means off', () => {
+    expect(tenantSettingsSchema.parse({ mcpPayloadAccess: true })).toEqual({
+      mcpPayloadAccess: true,
+    });
+    expect(tenantSettingsSchema.parse({}).mcpPayloadAccess).toBeUndefined();
+    for (const value of ['true', 1, null, 'on']) {
+      expect(tenantSettingsSchema.safeParse({ mcpPayloadAccess: value }).success).toBe(false);
+    }
+  });
+});

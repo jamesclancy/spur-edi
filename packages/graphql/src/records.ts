@@ -32,6 +32,8 @@ export interface TenantRec {
   name: string;
   /** CR-041: the mock world's tenant setting; absent means false. The API reads the database. */
   mfaRequired?: boolean;
+  /** CR-094: the mock world's MCP payload access setting; absent means false. */
+  mcpPayloadAccess?: boolean;
 }
 export interface MembershipRec {
   tenantId: Id;

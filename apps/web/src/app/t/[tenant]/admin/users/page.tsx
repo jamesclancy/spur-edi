@@ -1,7 +1,8 @@
+import { TenantMcpPayloadSetting } from '../../../../../components/admin/tenant-mcp-payload-setting';
 import { TenantMfaSetting } from '../../../../../components/admin/tenant-mfa-setting';
 import { UsersScreen } from '../../../../../components/admin/users-screen';
 import { ScreenGate } from '../../../../../components/screen-placeholder';
-import { AdminMembersQuery } from '../../../../../lib/admin-documents';
+import { AdminMembersQuery, TenantMcpPayloadAccessQuery } from '../../../../../lib/admin-documents';
 import { serverQuery } from '../../../../../server/graphql';
 import { membershipFor } from '../../membership';
 
@@ -20,8 +21,16 @@ async function Members({ tenant, after }: { tenant: string; after: string | unde
   return <UsersScreen members={members.edges.map((e) => e.node)} pageInfo={members.pageInfo} />;
 }
 
+/** CR-094: the tenant's MCP payload access, asked only when an admin opens the screen. */
+async function McpPayload({ tenant }: { tenant: string }) {
+  const { me } = await serverQuery(TenantMcpPayloadAccessQuery, {}, { tenant });
+  const enabled = me.memberships.find((m) => m.tenant.slug === tenant)?.tenant.mcpPayloadAccess;
+  return <TenantMcpPayloadSetting enabled={enabled === true} />;
+}
+
 /**
- * Users (section 14 Users and keys, Admin): the tenant's MFA requirement (CR-041) and its members.
+ * Users (section 14 Users and keys, Admin): the tenant's MFA requirement (CR-041), its MCP
+ * payload access (CR-094) and its members.
  * The gate shows others the not-authorized page.
  */
 export default async function UsersPage({ params, searchParams }: Props) {
@@ -31,6 +40,7 @@ export default async function UsersPage({ params, searchParams }: Props) {
   return (
     <ScreenGate tenant={tenant} path={['admin', 'users']}>
       <TenantMfaSetting required={membership?.tenant.mfaRequired === true} />
+      <McpPayload tenant={tenant} />
       <Members tenant={tenant} after={after} />
     </ScreenGate>
   );

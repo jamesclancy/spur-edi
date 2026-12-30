@@ -6,6 +6,7 @@ import {
   crossScopeStack,
   IN_CHANNEL,
   inScope,
+  MCP_ORIGINS,
   normalized,
   OUT_CHANNEL,
   outOfScope,
@@ -13,6 +14,7 @@ import {
   Q,
   REQUEST_ORIGINS,
   type RequestOrigin,
+  seededTree,
   type TenantSeed,
   variablesOf,
   WINDOW,
@@ -330,4 +332,194 @@ describe('REQ-SEC-015 WP-806 deliverable 5 one shared helper', () => {
     expect(scopeSources(sources, {})).toBe(sources);
     // packages/graphql/test/scope.test.ts pins what a scoped principal's wrappers hold.
   });
+});
+
+describe('WP-839 AC5 REQ-SEC-015 REQ-MCP-010 a scoped Operator over MCP', () => {
+  type Stack = Awaited<ReturnType<typeof crossScopeStack>>;
+  const URL_AND_TREE = 'query ($id: ID!) { artifact(id: $id) { id downloadUrl tree } }';
+  const PAYLOADS = 'id tree downloadUrl';
+  const LINEAGE = `query ($id: ID!) { artifact(id: $id) { ${PAYLOADS}
+    parents { ${PAYLOADS} } children { ${PAYLOADS} } } }`;
+  // The trace reaches its root (docP's file) twice, as `root` and among `nodes`: one audit entry.
+  const TRACE = `query ($id: ID!) { trace(artifactId: $id) {
+    root { ${PAYLOADS} } nodes { ${PAYLOADS} } } }`;
+  const LIST_PAYLOADS = `{ artifacts(filter: { from: "${WINDOW.from}", to: "${WINDOW.to}" }, first: 50) {
+    edges { node { ${PAYLOADS} } } } }`;
+  const reads = (s: Stack) => s.audits.filter((a) => a.action === 'mcp.payload_read');
+  /** Each payload read as [actor, artifact, field, call id], sorted. */
+  const readRows = (s: Stack) =>
+    reads(s)
+      .map((a) => {
+        const after = a.after as { field: string; callId: string | null };
+        return [a.actorId, a.entityId, after.field, after.callId];
+      })
+      .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+  const rows = (callId: string | null, list: [string, string][]) =>
+    list
+      .map(([id, field]) => [U.bob, id, field, callId])
+      .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+  const callIdOf = (origin: RequestOrigin) => origin.headers['spur-mcp-call'] ?? null;
+  /** The out-of-scope ids and the keys of their stored bytes: none may reach an answer or audit. */
+  async function hidden(s: Stack): Promise<string[]> {
+    const ids = outOfScope(s.acme);
+    const stored = await Promise.all(ids.map((id) => s.tracking.getArtifact(T.acme, id)));
+    return [...ids, ...stored.flatMap((a) => (a?.blob === undefined ? [] : [a.blob.key]))];
+  }
+  const leaked = (value: unknown, secrets: string[]) =>
+    secrets.filter((x) => JSON.stringify(value).includes(x));
+  const byId = <N extends { id: string }>(nodes: N[]) =>
+    [...nodes].sort((a, b) => a.id.localeCompare(b.id));
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) serves the in-scope tree and URLs through lineage, each audited once',
+    async (origin) => {
+      const s = await crossScopeStack();
+      const { docP, fileP, outFileP } = s.acme;
+      const ok = await s.call(LINEAGE, { id: docP }, 'scoped', origin);
+      expect(ok.body.errors).toBeUndefined();
+      const doc = ok.body.data.artifact;
+      expect(doc.tree).toEqual(seededTree(docP));
+      expect(doc.downloadUrl).toEqual(expect.any(String));
+      expect(doc.parents).toEqual([{ id: fileP, tree: null, downloadUrl: expect.any(String) }]);
+      // outDocQ, docP's other child, is out of scope: the lineage never lists it.
+      expect(doc.children).toEqual([{ id: outFileP, tree: null, downloadUrl: expect.any(String) }]);
+      expect(leaked(ok.body, await hidden(s))).toEqual([]);
+      expect(readRows(s)).toEqual(
+        rows(callIdOf(origin), [
+          [docP, 'Artifact.tree'],
+          [docP, 'Artifact.downloadUrl'],
+          [fileP, 'Artifact.downloadUrl'],
+          [outFileP, 'Artifact.downloadUrl'],
+        ]),
+      );
+    },
+  );
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) serves trace root and node payloads in scope only, each audited once',
+    async (origin) => {
+      const s = await crossScopeStack();
+      const { docP, fileP, outFileP } = s.acme;
+      const ok = await s.call(TRACE, { id: docP }, 'scoped', origin);
+      expect(ok.body.errors).toBeUndefined();
+      const { root, nodes } = ok.body.data.trace;
+      const url = expect.any(String);
+      expect(root).toEqual({ id: fileP, tree: null, downloadUrl: url });
+      expect(byId(nodes)).toEqual(
+        byId([
+          { id: fileP, tree: null, downloadUrl: url },
+          { id: docP, tree: seededTree(docP), downloadUrl: url },
+          { id: outFileP, tree: null, downloadUrl: url },
+        ]),
+      );
+      expect(leaked(ok.body, await hidden(s))).toEqual([]);
+      expect(readRows(s)).toEqual(
+        rows(callIdOf(origin), [
+          [docP, 'Artifact.tree'],
+          [docP, 'Artifact.downloadUrl'],
+          [fileP, 'Artifact.downloadUrl'],
+          [outFileP, 'Artifact.downloadUrl'],
+        ]),
+      );
+    },
+  );
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) lists payloads of in-scope artifacts only, audited only for them',
+    async (origin) => {
+      const s = await crossScopeStack();
+      const { docP, fileP, outFileP } = s.acme;
+      const ok = await s.call(LIST_PAYLOADS, {}, 'scoped', origin);
+      expect(ok.body.errors).toBeUndefined();
+      const nodes = ok.body.data.artifacts.edges.map((e: { node: { id: string } }) => e.node);
+      const url = expect.any(String);
+      expect(byId(nodes)).toEqual(
+        byId([
+          { id: fileP, tree: null, downloadUrl: url },
+          { id: docP, tree: seededTree(docP), downloadUrl: url },
+          { id: outFileP, tree: null, downloadUrl: url },
+        ]),
+      );
+      expect(leaked(ok.body, await hidden(s))).toEqual([]);
+      expect(readRows(s)).toEqual(
+        rows(callIdOf(origin), [
+          [docP, 'Artifact.tree'],
+          [docP, 'Artifact.downloadUrl'],
+          [fileP, 'Artifact.downloadUrl'],
+          [outFileP, 'Artifact.downloadUrl'],
+        ]),
+      );
+    },
+  );
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) withholds an out-of-scope tree as another tenant’s, with no audit',
+    async (origin) => {
+      const s = await crossScopeStack();
+      const TREE = 'query ($id: ID!) { artifact(id: $id) { id tree } }';
+      for (const [mine, theirs] of [
+        [s.acme.outDocQ, s.globex.outDocQ],
+        [s.acme.docQ, s.globex.docQ],
+      ] as const) {
+        const a = await s.call(TREE, { id: mine }, 'scoped', origin);
+        const b = await s.call(TREE, { id: theirs }, 'scoped', origin);
+        expect(a.body.data.artifact).toBeNull();
+        expect(a.status).toBe(b.status);
+        expect(normalized(a.body, mine)).toEqual(normalized(b.body, theirs));
+      }
+      expect(reads(s)).toEqual([]);
+      expect(leaked(s.audits, await hidden(s))).toEqual([]);
+      // The trees exist: the unscoped admin, over the same origin, is served both.
+      const outDocQ = await s.call(TREE, { id: s.acme.outDocQ }, 'unscoped', origin);
+      expect(outDocQ.body.data.artifact.tree).toEqual(seededTree(s.acme.outDocQ));
+      const lineage = await s.call(LINEAGE, { id: s.acme.docP }, 'unscoped', origin);
+      expect(lineage.body.data.artifact.children).toContainEqual({
+        id: s.acme.outDocQ,
+        tree: seededTree(s.acme.outDocQ),
+        downloadUrl: expect.any(String),
+      });
+    },
+  );
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) refuses the in-scope payloads when the setting is off, with no audit',
+    async (origin) => {
+      const s = await crossScopeStack();
+      s.repo.mcpTenants.delete(T.acme);
+      for (const [doc, vars] of [
+        [LINEAGE, { id: s.acme.docP }],
+        [TRACE, { id: s.acme.docP }],
+        [LIST_PAYLOADS, {}],
+      ] as const) {
+        const r = await s.call(doc, vars, 'scoped', origin);
+        const reasons = (r.body.errors ?? []).map(
+          (e: { extensions?: { reason?: string } }) => e.extensions?.reason,
+        );
+        expect(reasons.length).toBeGreaterThan(0);
+        expect(new Set(reasons)).toEqual(new Set(['MCP_PAYLOAD_ACCESS_OFF']));
+        expect(JSON.stringify(r.body)).not.toContain('seededFor');
+      }
+      expect(reads(s)).toEqual([]);
+    },
+  );
+
+  it.each(MCP_ORIGINS)(
+    'WP-839 AC5 ($name) reads in-scope payloads, audited, and never reaches an out-of-scope one',
+    async (origin) => {
+      const s = await crossScopeStack();
+      const ok = await s.call(URL_AND_TREE, { id: s.acme.fileP }, 'scoped', origin);
+      expect(ok.body.errors).toBeUndefined();
+      expect(ok.body.data.artifact.downloadUrl).toEqual(expect.any(String));
+      expect(
+        reads(s).map((a) => [a.actorId, a.entityId, (a.after as { field: string }).field]),
+      ).toEqual([[U.bob, s.acme.fileP, 'Artifact.downloadUrl']]);
+      for (const id of [s.acme.fileQ, s.acme.fileN, s.acme.docQ, s.acme.outDocQ]) {
+        const mine = await s.call(URL_AND_TREE, { id }, 'scoped', origin);
+        expect(mine.body.data.artifact).toBeNull();
+        expect(mine.body.errors).toBeUndefined();
+      }
+      expect(reads(s)).toHaveLength(1);
+      expect(JSON.stringify(s.audits)).not.toContain(s.acme.fileQ);
+    },
+  );
 });

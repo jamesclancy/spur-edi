@@ -753,6 +753,12 @@ type Tenant {
   True when every user of this tenant must sign in with MFA (REQ-SEC-002).
   """
   mfaRequired: Boolean!
+
+  """
+  True when the MCP server may return payload content (trees, file contents, parse results) to
+  Operators and above in this tenant. Off by default (Q-957).
+  """
+  mcpPayloadAccess: Boolean!
 }
 
 type Membership {
@@ -1210,6 +1216,11 @@ type Mutation {
   Admin only. Turns the tenant's MFA requirement on or off (REQ-SEC-002).
   """
   setTenantMfaRequired(required: Boolean!): TenantPayload!
+
+  """
+  Admin only. Turns MCP payload access on or off; audited with before and after values.
+  """
+  setTenantMcpPayloadAccess(enabled: Boolean!): TenantPayload!
   revokeApiKey(id: ID!): DeletePayload!
 
   """

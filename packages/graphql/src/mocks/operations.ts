@@ -142,6 +142,8 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   acceptInvitation: { token: MOCK_INVITATION_TOKEN },
   // CR-041: turning it off needs no MFA session, so the stub principal's call succeeds.
   setTenantMfaRequired: { required: false },
+  // CR-094: turned off, so the mock world keeps MCP payload access off.
+  setTenantMcpPayloadAccess: { enabled: false },
   // CR-042: the fixture tenant's webhook rule is kept, so the webhook mutation finds it.
   setAlertRules: {
     rules: [

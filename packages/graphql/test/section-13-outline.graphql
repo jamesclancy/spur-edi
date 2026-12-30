@@ -85,6 +85,7 @@ type Mutation {
   acceptInvitation(token: String!): InvitationPayload!   # CR-089
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
   setTenantMfaRequired(required: Boolean!): TenantPayload!   # CR-041
+  setTenantMcpPayloadAccess(enabled: Boolean!): TenantPayload!   # CR-094
   revokeApiKey(id: ID!): DeletePayload!
   setAlertRules(rules: [AlertRuleInput!]!): AlertRulesPayload!   # CR-042
   setAlertRuleWebhook(name: String!, url: String!): AlertRulesPayload!   # CR-042

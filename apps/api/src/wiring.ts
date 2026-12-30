@@ -294,6 +294,8 @@ export function buildApi(
     production: env.SPUR_ENV === 'production',
     persistedDocuments: trusted.documents,
     mcpDocuments: trusted.mcp,
+    // CR-094: tokens of these OAuth clients are MCP requests (the hosted server's, WP-819).
+    mcpClientIds: new Set(env.SPUR_MCP_CLIENT_IDS),
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     // Q-716: with retention tagging on, the console must also send the staging tag header.

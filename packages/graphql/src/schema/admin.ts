@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { decodeCursor, encodeCursor, keysetConnection } from '../admin-helpers.ts';
 import { builder, hasRole, type SpurContext } from '../builder.ts';
 import { BUNDLE_DOWNLOAD_TTL_SECONDS, bundleDownloadAudit } from '../bundles.ts';
-import { apiError } from '../errors.ts';
+import { apiError, mcpSettingChangeRefused } from '../errors.ts';
 import type {
   ApiKeyRec,
   AuditEventRec,
@@ -60,6 +60,11 @@ const Tenant = builder.objectRef<TenantRec>('Tenant').implement({
     mfaRequired: t.boolean({
       description: 'True when every user of this tenant must sign in with MFA (REQ-SEC-002).',
       resolve: (tenant, _, ctx) => ctx.sources.identity.mfaRequired(tenant.id),
+    }),
+    mcpPayloadAccess: t.boolean({
+      description:
+        'True when the MCP server may return payload content (trees, file contents, parse results) to\nOperators and above in this tenant. Off by default (Q-957).',
+      resolve: (tenant, _, ctx) => ctx.sources.identity.mcpPayloadAccess(tenant.id),
     }),
   }),
 });
@@ -499,6 +504,23 @@ builder.mutationFields((t) => ({
         ]);
       }
       return done('tenant', await ctx.sources.admin.setTenantMfaRequired(required, auditIn(ctx)));
+    },
+  }),
+  setTenantMcpPayloadAccess: t.field({
+    description:
+      'Admin only. Turns MCP payload access on or off; audited with before and after values.',
+    // CR-094, section 15 "Turn on MCP payload access for the tenant": Admin only.
+    authScopes: { admin: true },
+    type: TenantPayload,
+    args: { enabled: t.arg.boolean({ required: true }) },
+    resolve: async (_, { enabled }, ctx) => {
+      // Q-957, CR-094: only a person, through the console's warning, changes the setting; an MCP
+      // request never does, however it was recognised, so an assistant cannot grant itself access.
+      if (ctx.mcp != null) throw mcpSettingChangeRefused();
+      return done(
+        'tenant',
+        await ctx.sources.admin.setTenantMcpPayloadAccess(enabled, auditIn(ctx)),
+      );
     },
   }),
   revokeApiKey: t.field({
