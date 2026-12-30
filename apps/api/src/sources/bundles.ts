@@ -4,6 +4,7 @@ import {
   applyConfigImport,
   applyMappingExtras,
   type BundleEntities,
+  type BundleEntityType,
   type BundleIds,
   type BundleMappingExtras,
   type BundlesRepository,
@@ -174,6 +175,26 @@ interface ImportDiff {
   ids: BundleIds;
   /** Ids for the mappings the import creates, which the test file keys already name. */
   mappingIds: ReadonlyMap<string, string>;
+  /** CR-087: codes of the target's archived entities, which the import restores when it names them. */
+  archived: ReadOnlyArchived;
+}
+
+type ReadOnlyArchived = Partial<Record<BundleEntityType, ReadonlySet<string>>>;
+
+/**
+ * CR-087, Q-964: a bundle entity whose code names an archived item of the target restores it.
+ * The diff lists it as an update from `{ code, archived: true }`, so the preview says so.
+ */
+export function restoringChanges(
+  changes: readonly ConfigChangeRec[],
+  archived: ReadOnlyArchived,
+): ConfigChangeRec[] {
+  return changes.map((change) => {
+    const type = bundleTypeOf(change.entityType);
+    return change.action === 'create' && type !== undefined && archived[type]?.has(change.code)
+      ? { ...change, action: 'update', before: { code: change.code, archived: true } }
+      : change;
+  });
 }
 
 /** Thrown to roll back the preview's trial apply. */
@@ -648,7 +669,10 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
     if (!target.ok) throw new Error('readConfig of the whole tenant reported missing ids');
     // SPEC-Q-660: a version the target holds with the same source is compared as stored.
     const entities = withStoredVersions(loaded.entities, target.entities);
-    const entityChanges = configDiff(entities, target.entities, loaded.manifest.scope);
+    const entityChanges = restoringChanges(
+      configDiff(entities, target.entities, loaded.manifest.scope),
+      target.archived ?? {},
+    );
     // Q-587: checked with the diff, so preview and apply refuse the bundle whatever hash the
     // apply names, and before any test file is stored.
     const unfit = bundleChannelSettingsFault(deps.registry, entityChanges);
@@ -675,6 +699,7 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
       diffHash: diffHashOf(changes),
       ids: target.ids,
       mappingIds: extrasIds.mappings,
+      archived: target.archived ?? {},
     };
   }
 
@@ -700,6 +725,7 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
       now,
       newId: () => newId(deps.clock),
       ...(diff.mappingIds.size === 0 ? {} : { mappingIds: diff.mappingIds }),
+      archived: diff.archived,
     };
     const written = await importer.apply(tx, tenantId, ids, imports, options);
     const extras =

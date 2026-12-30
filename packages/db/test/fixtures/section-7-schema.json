@@ -109,7 +109,8 @@
         "is_self": { "type": "bool", "nullable": false, "default": null },
         "active": { "type": "bool", "nullable": false, "default": null },
         "ack_sla_minutes": { "type": "int", "nullable": true, "default": null },
-        "attributes": { "type": "jsonb", "nullable": false, "default": null }
+        "attributes": { "type": "jsonb", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [["tenant_id", "code"]],
@@ -133,7 +134,8 @@
         "id": { "type": "uuid", "nullable": false, "default": null },
         "tenant_id": { "type": "uuid", "nullable": false, "default": null },
         "code": { "type": "text", "nullable": false, "default": null },
-        "name": { "type": "text", "nullable": false, "default": null }
+        "name": { "type": "text", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -155,7 +157,8 @@
         "tenant_id": { "type": "uuid", "nullable": false, "default": null },
         "partner_id": { "type": "uuid", "nullable": true, "default": null },
         "editype": { "type": "text", "nullable": false, "default": null },
-        "settings": { "type": "jsonb", "nullable": false, "default": null }
+        "settings": { "type": "jsonb", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -171,7 +174,8 @@
         "status": { "type": "text", "nullable": false, "default": null },
         "extends_id": { "type": "uuid", "nullable": true, "default": null },
         "body": { "type": "jsonb", "nullable": false, "default": null },
-        "checksum": { "type": "text", "nullable": false, "default": null }
+        "checksum": { "type": "text", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [["tenant_id", "editype", "message_type", "version"]],
@@ -187,7 +191,8 @@
         "from_message_type": { "type": "text", "nullable": false, "default": null },
         "to_editype": { "type": "text", "nullable": false, "default": null },
         "to_message_type": { "type": "text", "nullable": false, "default": null },
-        "current_version_id": { "type": "uuid", "nullable": true, "default": null }
+        "current_version_id": { "type": "uuid", "nullable": true, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -241,7 +246,8 @@
         "mapping_id": { "type": "uuid", "nullable": false, "default": null },
         "pinned_version_id": { "type": "uuid", "nullable": true, "default": null },
         "priority": { "type": "int", "nullable": false, "default": "0" },
-        "active": { "type": "bool", "nullable": false, "default": null }
+        "active": { "type": "bool", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -254,7 +260,8 @@
         "code": { "type": "text", "nullable": false, "default": null },
         "name": { "type": "text", "nullable": false, "default": null },
         "columns": { "type": "text[]", "nullable": false, "default": null },
-        "updated_at": { "type": "timestamptz", "nullable": false, "default": null }
+        "updated_at": { "type": "timestamptz", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -285,7 +292,8 @@
         "timezone": { "type": "text", "nullable": false, "default": null },
         "filename_template": { "type": "text", "nullable": true, "default": null },
         "archive": { "type": "bool", "nullable": false, "default": null },
-        "active": { "type": "bool", "nullable": false, "default": null }
+        "active": { "type": "bool", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],
@@ -299,7 +307,8 @@
         "name": { "type": "text", "nullable": false, "default": null },
         "mode": { "type": "text", "nullable": false, "default": null },
         "active": { "type": "bool", "nullable": false, "default": null },
-        "settings": { "type": "jsonb", "nullable": false, "default": null }
+        "settings": { "type": "jsonb", "nullable": false, "default": null },
+        "archived_at": { "type": "timestamptz", "nullable": true, "default": null }
       },
       "primaryKey": ["id"],
       "unique": [],

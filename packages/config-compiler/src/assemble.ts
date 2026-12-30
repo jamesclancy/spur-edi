@@ -47,20 +47,23 @@ import { parseCompiledConfig } from './schema.ts';
  * published; mappings and versions are those of the rules' mappings and of the mappings hook
  * references name (`hookMappingCodes`), versions published only.
  */
+/** A row of an archivable table; the reader leaves archived rows out (CR-087). */
+type Live<T> = Omit<T, 'archivedAt'> & { archivedAt?: Date | null };
+
 export interface ConfigRows {
-  partners: (typeof partner.$inferSelect)[];
+  partners: Live<typeof partner.$inferSelect>[];
   identifiers: (typeof partnerIdentifier.$inferSelect)[];
-  groups: (typeof partnerGroup.$inferSelect)[];
+  groups: Live<typeof partnerGroup.$inferSelect>[];
   groupMembers: (typeof partnerGroupMember.$inferSelect)[];
-  envelopeProfiles: (typeof envelopeProfile.$inferSelect)[];
-  grammars: (typeof grammar.$inferSelect)[];
-  mappings: (typeof mapping.$inferSelect)[];
+  envelopeProfiles: Live<typeof envelopeProfile.$inferSelect>[];
+  grammars: Live<typeof grammar.$inferSelect>[];
+  mappings: Live<typeof mapping.$inferSelect>[];
   publishedVersions: (typeof mappingVersion.$inferSelect)[];
-  rules: (typeof translationRule.$inferSelect)[];
-  codeLists: (typeof codeList.$inferSelect)[];
+  rules: Live<typeof translationRule.$inferSelect>[];
+  codeLists: Live<typeof codeList.$inferSelect>[];
   codeListEntries: (typeof codeListEntry.$inferSelect)[];
-  channels: (typeof channel.$inferSelect)[];
-  routes: (typeof route.$inferSelect)[];
+  channels: Live<typeof channel.$inferSelect>[];
+  routes: Live<typeof route.$inferSelect>[];
   inbound: (typeof routeInbound.$inferSelect)[];
   outbound: (typeof routeOutbound.$inferSelect)[];
 }

@@ -27,10 +27,12 @@ type ApiKeySecret { apiKey: ApiKey, secret: String, errors: [UserError!]! }   # 
 # ---- partners ----
 type Partner {
   id: ID!, code: String!, name: String!, isSelf: Boolean!, active: Boolean!, ackSlaMinutes: Int
-  attributes: JSON!, identifiers: [PartnerIdentifier!]!, groups: [PartnerGroup!]!, envelopeProfiles: [EnvelopeProfile!]!
+  attributes: JSON!, identifiers: [PartnerIdentifier!]!, groups: [PartnerGroup!]!
+  envelopeProfiles(includeArchived: Boolean = false): [EnvelopeProfile!]!   # CR-087
+  archivedAt: DateTime   # CR-087
 }
 type PartnerIdentifier { id: ID!, standard: String!, qualifier: String!, value: String! }
-type PartnerGroup { id: ID!, code: String!, name: String!, members: [Partner!]! }
+type PartnerGroup { id: ID!, code: String!, name: String!, members: [Partner!]!, archivedAt: DateTime }   # CR-087
 # CR-024
 type PartnerGroupEdge { node: PartnerGroup!, cursor: String! }
 type PartnerGroupConnection { pageInfo: PageInfo!, edges: [PartnerGroupEdge!]! }
@@ -44,7 +46,7 @@ input PartnerIdentifierInput { standard: String!, qualifier: String!, value: Str
 type PartnerPayload { partner: Partner, errors: [UserError!]! }
 input PartnerGroupInput { id: ID, code: String!, name: String!, memberIds: [ID!]! }
 type PartnerGroupPayload { partnerGroup: PartnerGroup, errors: [UserError!]! }
-type EnvelopeProfile { id: ID!, partner: Partner, editype: Editype!, settings: JSON! }
+type EnvelopeProfile { id: ID!, partner: Partner, editype: Editype!, settings: JSON!, archivedAt: DateTime }   # CR-087
 input EnvelopeProfileInput { id: ID, partnerId: ID, editype: Editype!, settings: JSON! }
 type EnvelopeProfilePayload { envelopeProfile: EnvelopeProfile, errors: [UserError!]! }
 type DeletePayload { deletedId: ID, errors: [UserError!]! }
@@ -56,6 +58,7 @@ type Channel {
   scheduleCron: String, timezone: String, filenameTemplate: String, archive: Boolean!, active: Boolean!
   lastSuccessAt: DateTime        # REQ-CH-011
   consecutiveFailures: Int!, lastErrorCode: String   # CR-065 decision point 2
+  archivedAt: DateTime   # CR-087
 }
 input ChannelInput {
   id: ID, code: String!, name: String!, direction: Direction!, type: String!, settings: JSON!
@@ -68,6 +71,7 @@ type ChannelTestResult { ok: Boolean!, latencyMs: Int, errorCode: String, messag
 type Route {
   id: ID!, code: String!, name: String!, mode: RouteMode!, active: Boolean!, settings: JSON!
   inbound: [RouteInbound!]!, outbound: [RouteOutbound!]!
+  archivedAt: DateTime   # CR-087
 }
 type RouteInbound {
   id: ID!, channel: Channel!, editype: Editype   # null = auto-detect (section 8; Q-011)
@@ -99,6 +103,7 @@ type TranslationRule {
   id: ID!, fromEditype: Editype!, fromMessageType: String!, alt: String!
   fromPartner: Partner, fromGroup: PartnerGroup, toPartner: Partner, toGroup: PartnerGroup
   mapping: Mapping!, pinnedVersion: MappingVersion, priority: Int!, active: Boolean!
+  archivedAt: DateTime   # CR-087
 }
 input RuleFilter { fromEditype: Editype, fromMessageType: String, mappingId: ID, partnerId: ID, active: Boolean }
 input TranslationRuleInput {
@@ -116,6 +121,7 @@ type Grammar {
   id: ID!, editype: Editype!, messageType: String!, version: Int!, status: GrammarStatus!
   shared: Boolean!               # tenant_id null = shared pack
   extends: Grammar, title: String, description: String, body: JSON!, checksum: String!
+  archivedAt: DateTime   # CR-087
 }
 input GrammarInput { id: ID, editype: Editype!, messageType: String!, extendsId: ID, body: JSON! }
 type GrammarPayload { grammar: Grammar, errors: [UserError!]! }
@@ -130,6 +136,7 @@ type Mapping {
   id: ID!, code: String!, name: String!, fromEditype: Editype!, fromMessageType: String!
   toEditype: Editype!, toMessageType: String!, currentVersion: MappingVersion, draft: MappingVersion
   versions: [MappingVersion!]!, testCases: [MappingTestCase!]!
+  archivedAt: DateTime   # CR-087
 }
 type MappingVersion {
   id: ID!, version: Int!, status: MappingVersionStatus!, source: String!, sdkVersion: String!
@@ -161,6 +168,7 @@ type ScriptError { code: String!, message: String!, file: String, line: Int, col
 type CodeList {
   id: ID!, code: String!, name: String!, columns: [String!]!, updatedAt: DateTime!
   entries(search: String, first: Int, after: String): CodeListEntryConnection!
+  archivedAt: DateTime   # CR-087
 }
 type CodeListEntry { key: String!, values: JSON! }
 input CodeListInput { id: ID, code: String!, name: String!, columns: [String!]!, entries: [CodeListEntryInput!] }
@@ -210,3 +218,8 @@ type WebhookDeliveryConnection { pageInfo: PageInfo!, edges: [WebhookDeliveryEdg
 input WebhookSubscriptionInput { id: ID, name: String!, events: [WebhookEventType!]!, partnerIds: [ID!], messageTypes: [String!], includeTest: Boolean, active: Boolean }
 type WebhookSubscriptionPayload { subscription: WebhookSubscription, errors: [UserError!]! }
 type WebhookSecretPayload { subscription: WebhookSubscription, secret: String, errors: [UserError!]! }
+
+# ---- archive (CR-087) ----
+enum ConfigKind { CHANNEL ROUTE TRANSLATION_RULE PARTNER PARTNER_GROUP ENVELOPE_PROFILE GRAMMAR MAPPING CODE_LIST }
+type ConfigUsage { kind: ConfigKind!, id: ID!, code: String, name: String, archived: Boolean! }
+type ArchivePayload { kind: ConfigKind!, id: ID!, archivedAt: DateTime, errors: [UserError!]!, usages: [ConfigUsage!]! }

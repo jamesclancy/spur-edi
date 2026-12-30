@@ -8,7 +8,10 @@ import type { TenantTx } from '../tenant.ts';
 // transaction: row-level security shows the tenant's grammars and the shared packs
 // (`tenant_id` null) and lets the tenant write only its own rows (REQ-SEC-001).
 
-export type GrammarRow = typeof grammar.$inferSelect;
+/** `archivedAt` (CR-087) is null or absent when the grammar is not archived. */
+export type GrammarRow = Omit<typeof grammar.$inferSelect, 'archivedAt'> & {
+  archivedAt?: Date | null;
+};
 
 export interface GrammarFilter {
   editype?: string;

@@ -1,5 +1,5 @@
 import { idSchema } from '@spur/domain';
-import { and, asc, eq, ilike, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { mapping, mappingTestCase, mappingVersion } from '../../schema/index.ts';
 import { insertValidated, updateValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
@@ -9,7 +9,10 @@ import { likePattern } from './grammars.ts';
 // and their test cases. Every call runs in a `withTenant` transaction, so row-level security
 // keeps it to the caller's tenant (REQ-SEC-001). Only draft versions are ever updated.
 
-export type MappingRow = typeof mapping.$inferSelect;
+/** `archivedAt` (CR-087) is null or absent when the mapping is not archived. */
+export type MappingRow = Omit<typeof mapping.$inferSelect, 'archivedAt'> & {
+  archivedAt?: Date | null;
+};
 export type MappingVersionRow = typeof mappingVersion.$inferSelect;
 /**
  * A version without its compiled script and source map, for listings; `compiled` is false for a
@@ -38,11 +41,11 @@ export interface MappingsRepository {
   lock(tx: TenantTx, id: string): Promise<MappingRow | null>;
   /** True when another mapping of the tenant has this code. */
   codeTaken(tx: TenantTx, code: string, exceptId: string | null): Promise<boolean>;
-  insert(tx: TenantTx, row: MappingRow): Promise<void>;
+  insert(tx: TenantTx, row: Omit<MappingRow, 'archivedAt'>): Promise<void>;
   update(
     tx: TenantTx,
     id: string,
-    values: Omit<MappingRow, 'id' | 'tenantId' | 'currentVersionId'>,
+    values: Omit<MappingRow, 'id' | 'tenantId' | 'currentVersionId' | 'archivedAt'>,
   ): Promise<void>;
   setCurrentVersion(tx: TenantTx, mappingId: string, versionId: string): Promise<void>;
   /** The versions of these mappings, oldest first, without script and source map. */
@@ -122,7 +125,11 @@ export function createMappingsRepository(): MappingsRepository {
         .select({ id: mapping.id })
         .from(mapping)
         .where(
-          and(eq(mapping.code, code), exceptId === null ? undefined : ne(mapping.id, exceptId)),
+          and(
+            eq(mapping.code, code),
+            exceptId === null ? undefined : ne(mapping.id, exceptId),
+            isNull(mapping.archivedAt), // CR-087: an archived item's code is free
+          ),
         )
         .limit(1);
       return found.length > 0;

@@ -21,6 +21,7 @@ import './uploads.ts';
 import './alerts.ts';
 import './webhooks.ts';
 import './member-scope.ts';
+import './archive.ts';
 
 // CR-094: every payload field of REQ-MCP-004 is guarded on MCP requests (REQ-MCP-010).
 // REQ-SEC-015 (WP-807): a partner-scoped principal is refused every forbidden field first.

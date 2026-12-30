@@ -1,5 +1,5 @@
 import { idSchema, SpurError } from '@spur/domain';
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { route, routeInbound, routeOutbound } from '../../schema/index.ts';
 import { validateJsonb } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
@@ -10,9 +10,11 @@ import type { TenantTx } from '../tenant.ts';
 
 export type RouteInboundRow = Omit<typeof routeInbound.$inferSelect, 'tenantId' | 'routeId'>;
 export type RouteOutboundRow = Omit<typeof routeOutbound.$inferSelect, 'tenantId' | 'routeId'>;
-export type RouteFields = Omit<typeof route.$inferSelect, 'id' | 'tenantId'>;
+export type RouteFields = Omit<typeof route.$inferSelect, 'id' | 'tenantId' | 'archivedAt'>;
 export type RouteRow = RouteFields & {
   id: string;
+  /** CR-087: null when not archived; `save` never writes it. */
+  archivedAt?: Date | null;
   /** By `seq`, then id. */
   inbound: RouteInboundRow[];
   outbound: RouteOutboundRow[];
@@ -96,11 +98,17 @@ export function createRoutesRepository(): RoutesRepository {
       const found = await tx
         .select({ id: route.id })
         .from(route)
-        .where(and(eq(route.code, code), exceptId === null ? undefined : ne(route.id, exceptId)))
+        .where(
+          and(
+            eq(route.code, code),
+            exceptId === null ? undefined : ne(route.id, exceptId),
+            isNull(route.archivedAt), // CR-087: an archived item's code is free
+          ),
+        )
         .limit(1);
       return found.length > 0;
     },
-    async save(tx, tenantId, { id, inbound, outbound, ...fields }, isNew) {
+    async save(tx, tenantId, { id, inbound, outbound, archivedAt: _a, ...fields }, isNew) {
       outbound.forEach((leg, at) => {
         const v = leg.testIndicator;
         if (v !== null && v !== TEST_INDICATORS.test && v !== TEST_INDICATORS.production) {

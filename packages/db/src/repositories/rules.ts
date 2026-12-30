@@ -7,8 +7,11 @@ import type { TenantTx } from '../tenant.ts';
 // Translation rules (WP-502b, REQ-PRT-010). Every call runs in a `withTenant` transaction, so
 // row-level security keeps it to the caller's tenant (REQ-SEC-001).
 
-export type RuleRow = Omit<typeof translationRule.$inferSelect, 'tenantId'>;
-export type RuleFields = Omit<RuleRow, 'id'>;
+/** `archivedAt` (CR-087) is null or absent when the rule is not archived. */
+export type RuleRow = Omit<typeof translationRule.$inferSelect, 'tenantId' | 'archivedAt'> & {
+  archivedAt?: Date | null;
+};
+export type RuleFields = Omit<RuleRow, 'id' | 'archivedAt'>;
 
 /** `RuleFilter`; absent and null both mean "any". */
 export interface RuleListFilter {

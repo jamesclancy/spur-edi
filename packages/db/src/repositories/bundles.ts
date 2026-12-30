@@ -88,6 +88,12 @@ export type ReadConfigResult =
        * tenant; they are exported without the leg, so the acknowledgement goes to the reply leg.
        */
       danglingAckLegs: string[];
+      /**
+       * CR-087: codes of archived entities, which `entities` leaves out and `ids` still maps
+       * (under any unarchived entity of the same code), so an import that names one restores it.
+       * Absent means none.
+       */
+      archived?: Record<BundleEntityType, Set<string>>;
     }
   /** Scope ids that are not entities of the tenant, per scope field. */
   | { ok: false; missing: { field: BundleScopeField; ids: string[] }[] };
@@ -338,6 +344,11 @@ async function readConfig(
   const lists = await tx.select().from(codeList);
   const entries = await tx.select().from(codeListEntry);
   const tenantGrammars = grammars.filter((g) => g.tenantId === tenantId.toLowerCase());
+  // CR-087: archived entities are left out of the bundle; `ids` still knows them.
+  const live = <R extends { archivedAt?: Date | null }>(rows: readonly R[]) =>
+    rows.filter((r) => r.archivedAt == null);
+  const gone = <R extends { archivedAt?: Date | null }>(rows: readonly R[]) =>
+    rows.filter((r) => r.archivedAt != null);
 
   // Scope ids must name entities of this tenant (REQ-SEC-001): RLS hides any other tenant's.
   const missing: { field: BundleScopeField; ids: string[] }[] = [];
@@ -349,13 +360,13 @@ async function readConfig(
     if (absent.length > 0) missing.push({ field, ids: absent.sort(byText) });
     return found;
   };
-  const scopedPartners = pick('partnerIds', partners);
-  let scopedChannels = pick('channelIds', channels);
-  let scopedRoutes = pick('routeIds', routes);
-  const scopedRules = pick('ruleIds', rules);
-  const scopedGrammars = pick('grammarIds', tenantGrammars);
-  const scopedMappings = pick('mappingIds', mappings);
-  const scopedLists = pick('codeListIds', lists);
+  const scopedPartners = pick('partnerIds', live(partners));
+  let scopedChannels = pick('channelIds', live(channels));
+  let scopedRoutes = pick('routeIds', live(routes));
+  const scopedRules = pick('ruleIds', live(rules));
+  const scopedGrammars = pick('grammarIds', live(tenantGrammars));
+  const scopedMappings = pick('mappingIds', live(mappings));
+  const scopedLists = pick('codeListIds', live(lists));
   if (missing.length > 0) return { ok: false, missing };
 
   // WP-522b: a partner's acknowledgement leg travels as `{ route, seq }`.
@@ -380,8 +391,8 @@ async function readConfig(
         if (l.routeId === leg.routeId) channelIds.add(l.channelId);
       }
     }
-    scopedRoutes = routes.filter((r) => routeIds.has(r.id));
-    scopedChannels = channels.filter((c) => channelIds.has(c.id));
+    scopedRoutes = live(routes).filter((r) => routeIds.has(r.id));
+    scopedChannels = live(channels).filter((c) => channelIds.has(c.id));
   }
   const danglingAckLegs: string[] = [];
 
@@ -392,8 +403,8 @@ async function readConfig(
   const versionOf = (id: string | null) => (id === null ? null : (versionNo.get(id) ?? null));
 
   // Partner groups and tenant-wide envelope profiles come only with `all` (SPEC-Q-215).
-  const group = uniqueCodes(
-    groups.map((g) => ({
+  const groupItems = (rows: typeof groups) =>
+    rows.map((g) => ({
       id: g.id,
       entity: {
         code: g.code,
@@ -403,11 +414,11 @@ async function readConfig(
           .map((m) => partnerCode(m.partnerId) ?? '')
           .sort(byText),
       },
-    })),
-  );
+    }));
+  const group = uniqueCodes(groupItems(live(groups)));
   const partnerIds = new Set(scopedPartners.map((p) => p.id));
-  const profile = uniqueCodes(
-    profiles.map((e) => ({
+  const profileItems = (rows: typeof profiles) =>
+    rows.map((e) => ({
       id: e.id,
       entity: {
         code: `${partnerCode(e.partnerId) ?? '*'}/${e.editype}`,
@@ -415,15 +426,15 @@ async function readConfig(
         editype: e.editype,
         settings: settingsImage(e.settings),
       },
-    })),
-  );
+    }));
+  const profile = uniqueCodes(profileItems(live(profiles)));
   const profileIds = new Set(
-    profiles
+    live(profiles)
       .filter((e) => scope.all || (e.partnerId !== null && partnerIds.has(e.partnerId)))
       .map((e) => profile.codeOf(e.id)),
   );
-  const rule = uniqueCodes(
-    rules.map((r) => {
+  const ruleItems = (rows: typeof rules) =>
+    rows.map((r) => {
       const refs = {
         fromPartner: partnerCode(r.fromPartnerId),
         fromGroup: group.codeOf(r.fromGroupId),
@@ -447,8 +458,8 @@ async function readConfig(
           active: r.active,
         },
       };
-    }),
-  );
+    });
+  const rule = uniqueCodes(ruleItems(live(rules)));
   const ruleIds = new Set(scopedRules.map((r) => rule.codeOf(r.id)));
   const grammarRef = (id: string | null) => {
     const g = id === null ? undefined : grammars.find((x) => x.id === id);
@@ -593,24 +604,43 @@ async function readConfig(
   // SPEC-Q-217 (point 7): codes without a unique key in the database match one of their rows.
   const byId = (rows: readonly { id: string; code: string }[]) =>
     new Map(rows.map((r) => [r.code, r.id]));
-  const ids: BundleIds = {
-    partners: byId(partners),
+  const grammarIds = (rows: typeof tenantGrammars) =>
+    new Map(rows.map((g) => [`${g.editype}/${g.messageType}/${g.version}`, g.id]));
+  const liveIds: BundleIds = {
+    partners: byId(live(partners)),
     partnerGroups: group.idOf,
     envelopeProfiles: profile.idOf,
-    channels: byId(channels),
-    routes: byId(routes),
+    channels: byId(live(channels)),
+    routes: byId(live(routes)),
     rules: rule.idOf,
-    grammars: new Map(
-      tenantGrammars.map((g) => [`${g.editype}/${g.messageType}/${g.version}`, g.id]),
-    ),
-    mappings: byId(mappings),
-    codeLists: byId(lists),
+    grammars: grammarIds(live(tenantGrammars)),
+    mappings: byId(live(mappings)),
+    codeLists: byId(live(lists)),
   };
+  const goneIds: BundleIds = {
+    partners: byId(gone(partners)),
+    partnerGroups: uniqueCodes(groupItems(gone(groups))).idOf,
+    envelopeProfiles: uniqueCodes(profileItems(gone(profiles))).idOf,
+    channels: byId(gone(channels)),
+    routes: byId(gone(routes)),
+    rules: uniqueCodes(ruleItems(gone(rules))).idOf,
+    grammars: grammarIds(gone(tenantGrammars)),
+    mappings: byId(gone(mappings)),
+    codeLists: byId(gone(lists)),
+  };
+  const ids = {} as BundleIds;
+  const archived = {} as Record<BundleEntityType, Set<string>>;
+  for (const type of BUNDLE_ENTITY_TYPES) {
+    // An unarchived entity of the same code wins (codes are free again once archived).
+    ids[type] = new Map([...goneIds[type], ...liveIds[type]]);
+    archived[type] = new Set([...goneIds[type].keys()].filter((c) => !liveIds[type].has(c)));
+  }
   return {
     ok: true,
     tenantSlug: tenantRow?.slug ?? '',
     entities,
     ids,
     danglingAckLegs: danglingAckLegs.sort(byText),
+    archived,
   };
 }

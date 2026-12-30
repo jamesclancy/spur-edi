@@ -45,6 +45,7 @@ const toRec = (row: CodeListRow): CodeListRec => ({
   name: row.name,
   columns: [...row.columns],
   updatedAt: row.updatedAt.toISOString(),
+  ...(row.archivedAt == null ? {} : { archivedAt: row.archivedAt.toISOString() }),
 });
 
 const csvError = (message: string): UserErrorShape => ({

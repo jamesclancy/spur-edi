@@ -1,5 +1,5 @@
 import { type ChannelSettingsRegistry, idSchema } from '@spur/domain';
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { channel } from '../../schema/index.ts';
 import { insertValidated, updateValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
@@ -7,9 +7,12 @@ import type { TenantTx } from '../tenant.ts';
 // Channels (WP-502, REQ-CH-004). Every call runs in a `withTenant` transaction, so row-level
 // security keeps it to the caller's tenant (REQ-SEC-001). Only the secret's reference is stored.
 
-export type ChannelRow = Omit<typeof channel.$inferSelect, 'tenantId'>;
+/** `archivedAt` (CR-087) is null or absent when the channel is not archived. */
+export type ChannelRow = Omit<typeof channel.$inferSelect, 'tenantId' | 'archivedAt'> & {
+  archivedAt?: Date | null;
+};
 /** The columns `upsertChannel` writes; the secret reference has its own write. */
-export type ChannelFields = Omit<ChannelRow, 'id' | 'secretRef'>;
+export type ChannelFields = Omit<ChannelRow, 'id' | 'secretRef' | 'archivedAt'>;
 /** Checks settings against the channel type's schema (REQ-DB-004). */
 export type ChannelSettingsParser = Pick<ChannelSettingsRegistry, 'parse'>;
 
@@ -57,7 +60,11 @@ export function createChannelsRepository(): ChannelsRepository {
         .select({ id: channel.id })
         .from(channel)
         .where(
-          and(eq(channel.code, code), exceptId === null ? undefined : ne(channel.id, exceptId)),
+          and(
+            eq(channel.code, code),
+            exceptId === null ? undefined : ne(channel.id, exceptId),
+            isNull(channel.archivedAt), // CR-087: an archived item's code is free
+          ),
         )
         .limit(1);
       return found.length > 0;

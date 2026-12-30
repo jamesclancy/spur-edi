@@ -71,7 +71,7 @@ describe('WP-530 Query.partnerGroups schema (CR-024, REQ-API-001)', () => {
       'input PartnerGroupFilter {\n  """Matches code or name, as PartnerFilter.search does."""\n  search: String\n}',
     );
     expect(sdl).toContain(
-      'partnerGroups(filter: PartnerGroupFilter, first: Int, after: String): PartnerGroupConnection!',
+      'partnerGroups(filter: PartnerGroupFilter, includeArchived: Boolean = false, first: Int, after: String): PartnerGroupConnection!',
     );
   });
 });

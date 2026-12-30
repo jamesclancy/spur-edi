@@ -19,12 +19,14 @@ import {
   done,
   EditypeEnum,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   loadOrThrow,
   nameSchema,
   notFound,
   payloadOf,
   type UserErrorShape,
+  unarchived,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -248,8 +250,9 @@ const record = (ctx: SpurContext) => (entry: AuditEntry, tx?: unknown) =>
 builder.queryFields((t) => ({
   mappings: t.field({
     type: [Mapping],
-    args: { search: t.arg.string() },
-    resolve: (_, { search }, ctx) => ctx.sources.mappings.list(search || null),
+    args: { search: t.arg.string(), includeArchived: t.arg.boolean(INCLUDE_ARCHIVED) },
+    resolve: async (_, { search, includeArchived }, ctx) =>
+      unarchived(await ctx.sources.mappings.list(search || null), includeArchived),
   }),
   mapping: t.field({
     type: Mapping,

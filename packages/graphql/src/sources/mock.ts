@@ -72,6 +72,7 @@ import type {
   UploadsSource,
 } from './index.ts';
 import { mockAlertRulesSource } from './mock-alerts.ts';
+import { mockArchiveSource } from './mock-archive.ts';
 import { mockIdentityProvidersSource } from './mock-identity-providers.ts';
 import { mockInvitationsSource } from './mock-invitations.ts';
 import { mockActionsSource, mockRunsSource, mockStatsSource } from './mock-monitoring.ts';
@@ -636,13 +637,14 @@ function mockPartnersSource(data: () => TenantData, clock: ClockLike): PartnersS
             (f.active == null || p.active === f.active) &&
             (f.isSelf == null || p.isSelf === f.isSelf) &&
             (members === null || members.includes(p.id)) &&
-            (only === null || only.has(p.id)),
+            (only === null || only.has(p.id)) &&
+            (f.includeArchived === true || p.archivedAt == null),
         )
         .slice(offset, offset + limit);
     },
-    listPartnerGroups: async (search, { offset, limit }) =>
+    listPartnerGroups: async (search, { offset, limit }, includeArchived = false) =>
       data()
-        .partnerGroups.filter((g) => found(g, search))
+        .partnerGroups.filter((g) => found(g, search) && (includeArchived || g.archivedAt == null))
         .sort((a, b) => byText(a.code, b.code))
         .slice(offset, offset + limit),
     async upsertPartner({ id, identifiers, ...rest }, record) {
@@ -991,5 +993,6 @@ export function createMockSources(
     uploads: mockUploadsSource(clock),
     alerts: mockAlertRulesSource(data, tenantId, clock),
     webhooks: mockWebhooksSource(data, tenantId, clock),
+    archive: mockArchiveSource(data, clock),
   };
 }
