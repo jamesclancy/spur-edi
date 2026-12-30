@@ -13,6 +13,12 @@ export interface Principal {
   name?: string;
   /** Users: true when the verified token states that MFA was used. Absent for API keys. */
   mfa?: boolean;
+  /**
+   * Scoped memberships only (REQ-SEC-015): the partner ids the principal may see and act on, with
+   * partner groups already expanded. Absent means the whole tenant. Never empty: a scope that
+   * resolves to no partner is refused at sign-in with FORBIDDEN.
+   */
+  partnerScope?: string[];
 }
 
 export interface TokenVerifier {

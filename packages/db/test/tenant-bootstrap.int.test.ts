@@ -147,7 +147,7 @@ describe('WP-606b tenant bootstrap on PostgreSQL', () => {
     );
     expect(second).toMatchObject({ tenantId: first.tenantId, created: false, adminAssigned: true });
     expect((await snapshot(first.tenantId)).membership).toEqual([
-      { tenant_id: first.tenantId, user_id: userId, role: 'admin' },
+      { tenant_id: first.tenantId, user_id: userId, role: 'admin', scope: null },
     ]);
   });
 
@@ -310,7 +310,9 @@ describe('WP-606b tenant bootstrap on PostgreSQL', () => {
       );
       expect(result).toEqual({ ...first, created: false, adminAssigned: false });
       expect(await snapshot(first.tenantId)).toEqual(before);
-      expect(before.membership).toEqual([{ tenant_id: first.tenantId, user_id: userId, role }]);
+      expect(before.membership).toEqual([
+        { tenant_id: first.tenantId, user_id: userId, role, scope: null },
+      ]);
     }
   });
 
@@ -338,7 +340,7 @@ describe('WP-606b tenant bootstrap on PostgreSQL', () => {
     });
     expect(await snapshot(made.tenantId)).toEqual(before);
     expect(before.membership).toEqual([
-      { tenant_id: made.tenantId, user_id: firstAdmin, role: 'admin' },
+      { tenant_id: made.tenantId, user_id: firstAdmin, role: 'admin', scope: null },
     ]);
   });
 

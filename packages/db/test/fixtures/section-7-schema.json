@@ -28,11 +28,15 @@
       "columns": {
         "tenant_id": { "type": "uuid", "nullable": false, "default": null },
         "user_id": { "type": "uuid", "nullable": false, "default": null },
-        "role": { "type": "text", "nullable": false, "default": null }
+        "role": { "type": "text", "nullable": false, "default": null },
+        "scope": { "type": "jsonb", "nullable": true, "default": null }
       },
       "primaryKey": ["tenant_id", "user_id"],
       "unique": [],
-      "checks": { "role": ["admin", "developer", "operator", "viewer"] }
+      "checks": {
+        "role": ["admin", "developer", "operator", "viewer"],
+        "scope": ["operator", "viewer"]
+      }
     },
     "invitation": {
       "$comment": "CR-089 (WP-804).",

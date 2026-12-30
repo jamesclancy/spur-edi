@@ -55,6 +55,8 @@ const tenantRef = () =>
     .references(() => tenant.id);
 
 export const MEMBERSHIP_ROLES = ['admin', 'developer', 'operator', 'viewer'] as const;
+/** CR-090: the roles a membership scope may restrict (REQ-SEC-015). */
+export const SCOPED_ROLES = ['operator', 'viewer'] as const;
 export const GRAMMAR_STATUSES = ['draft', 'published', 'retired'] as const;
 export const MAPPING_VERSION_STATUSES = ['draft', 'published'] as const;
 export const CHANNEL_DIRECTIONS = ['in', 'out'] as const;
@@ -86,10 +88,19 @@ export const membership = pgTable(
       .notNull()
       .references(() => appUser.id),
     role: text('role').notNull(),
+    /**
+     * CR-090 (REQ-SEC-015): `{ "partnerIds": [uuid], "partnerGroupIds": [uuid] }`; null is the
+     * whole tenant. Only an operator or viewer membership may carry one.
+     */
+    scope: jsonb('scope'),
   },
   (t) => [
     primaryKey({ name: 'membership_pkey', columns: [t.tenantId, t.userId] }),
     inList('membership_role_check', t.role, MEMBERSHIP_ROLES),
+    check(
+      'membership_scope_role_check',
+      sql`${t.scope} is null or ${t.role} in (${sql.raw(SCOPED_ROLES.map((r) => `'${r}'`).join(', '))})`,
+    ),
   ],
 );
 

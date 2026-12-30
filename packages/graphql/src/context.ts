@@ -4,6 +4,7 @@ import type { Principal, SpurContext } from './builder.ts';
 import { forbidden } from './errors.ts';
 import { type BaseLogger, createContextLogger, silentLogger } from './log.ts';
 import type { TenantData, World } from './records.ts';
+import { scopeSources } from './scope.ts';
 import { createLoaders, type Sources } from './sources/index.ts';
 
 export interface ContextInput {
@@ -60,7 +61,9 @@ const noTenantData = (): TenantData =>
  * Yoga can merge it into its own context.
  */
 export function createContext(input: ContextInput): SpurContext {
-  const { principal, clock, sources, world } = input;
+  const { principal, clock, world } = input;
+  // REQ-SEC-015: every area that reads or acts on artifacts goes through the scope, here only.
+  const sources = scopeSources(input.sources, principal);
   const tenantId = principal.tenantId;
   if (tenantId !== null) world.data[tenantId] ??= emptyTenantData();
   return {

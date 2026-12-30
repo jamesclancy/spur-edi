@@ -24,6 +24,7 @@ const FIELD_SAMPLES: Required<Pick<ArtifactFilter, OptionalField>> = {
   test: true,
   ackState: ['overdue'],
   includeChunks: true,
+  partnerIds: ['partner-1', 'partner-2'],
 };
 const FIELDS = Object.keys(FIELD_SAMPLES) as (keyof typeof FIELD_SAMPLES)[];
 
@@ -48,6 +49,7 @@ const SPECS: StatsSpec[] = [
   { ...WINDOW, bucket: 'hour' },
   { ...WINDOW, bucket: 'day' },
   { ...WINDOW, bucket: 'day', topPartners: 10 },
+  { ...WINDOW, bucket: 'day', topPartners: 10, partnerIds: ['partner-1'] },
 ];
 
 /**
@@ -94,8 +96,8 @@ describe('REQ-SRCH-002 query builder tenant filter', () => {
         }
       }
     }
-    // 1 + 14 + 91 filters x 3 pages, plus 3 stats specs, for two tenants.
-    expect(walked).toBe(2 * (106 * 3 + 3));
+    // 1 + 15 + 105 filters x 3 pages, plus 4 stats specs, for two tenants.
+    expect(walked).toBe(2 * (121 * 3 + 4));
   });
 
   it('REQ-SRCH-002 the filter combinations cover every ArtifactFilter field', () => {
@@ -197,6 +199,39 @@ describe('section 13 ArtifactFilter translation', () => {
       expect(all[1]).toEqual(clause);
     },
   );
+
+  it('REQ-SEC-015 WP-806 AC1 partnerIds is a from-or-to terms clause beside the tenant filter', () => {
+    const scope = {
+      bool: {
+        should: [
+          { terms: { fromPartnerId: ['p1', 'p2'] } },
+          { terms: { toPartnerId: ['p1', 'p2'] } },
+        ],
+        minimum_should_match: 1,
+      },
+    };
+    const all = clauses({ partnerIds: ['p1', 'p2'] });
+    expect(all).toHaveLength(4);
+    expect(all[0]).toEqual({ term: { tenantId: TENANT } });
+    expect(all[1]).toEqual(scope);
+    // An empty scope still adds the clause, which matches nothing; it never widens to all.
+    expect(clauses({ partnerIds: [] })[1]).toEqual({
+      bool: {
+        should: [{ terms: { fromPartnerId: [] } }, { terms: { toPartnerId: [] } }],
+        minimum_should_match: 1,
+      },
+    });
+    const stats = builders.buildStats(TENANT, {
+      ...WINDOW,
+      bucket: 'day',
+      topPartners: 5,
+      partnerIds: ['p1', 'p2'],
+    }).body;
+    expect(stats.query.bool.filter[1]).toEqual(scope);
+    // A scoped breakdown names only partners in the scope.
+    expect(stats.aggs).toHaveProperty('partnersIn.aggs.partners.terms.include', ['p1', 'p2']);
+    expect(stats.aggs).toHaveProperty('partnersOut.aggs.partners.terms.include', ['p1', 'p2']);
+  });
 
   it('REQ-API-011 empty arrays add no clause', () => {
     expect(clauses({ stage: [], status: [], ackState: [] })).toHaveLength(3);

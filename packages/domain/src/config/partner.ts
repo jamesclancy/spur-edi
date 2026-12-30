@@ -50,3 +50,15 @@ export const partnerAttributesSchema = withoutSecretKeys(
   }),
 );
 export type PartnerAttributes = z.infer<typeof partnerAttributesSchema>;
+
+/**
+ * `membership.scope` (CR-090, REQ-SEC-015): the partners and partner groups a scoped membership
+ * may see and act on. A null column is the whole tenant.
+ */
+export const membershipScopeSchema = z
+  .object({
+    partnerIds: z.array(idSchema).optional(),
+    partnerGroupIds: z.array(idSchema).optional(),
+  })
+  .strict();
+export type MembershipScope = z.infer<typeof membershipScopeSchema>;

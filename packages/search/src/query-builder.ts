@@ -71,9 +71,25 @@ function refClause(field: 'businessRef' | 'controlRef', match: RefMatch): Clause
     : { term: { [field]: match.value } };
 }
 
+/**
+ * REQ-SEC-015: the from or to partner is one of `partnerIds`, beside the tenant filter. An empty
+ * list matches nothing; it never widens the query.
+ */
+function partnerScope(partnerIds: string[] | undefined): Clause[] {
+  if (partnerIds === undefined) return [];
+  return [
+    {
+      bool: {
+        should: [{ terms: { fromPartnerId: partnerIds } }, { terms: { toPartnerId: partnerIds } }],
+        minimum_should_match: 1,
+      },
+    },
+  ];
+}
+
 /** One clause per filter field present; the tenant filter is added by `tenantScoped`. */
 function filterClauses(f: NormalizedFilter): Clause[] {
-  const clauses: Clause[] = [];
+  const clauses: Clause[] = partnerScope(f.partnerIds);
   if (f.kind !== undefined) clauses.push({ term: { kind: f.kind } });
   if (f.direction !== undefined) clauses.push({ term: { direction: f.direction } });
   if (f.stage !== undefined) clauses.push({ terms: { stage: f.stage } });
@@ -121,12 +137,18 @@ export function buildQuery(
   return tenantScoped(tenantId, filterClauses(f), rest);
 }
 
-function partnerTerms(direction: 'in' | 'out', field: 'fromPartnerId' | 'toPartnerId'): Clause {
+function partnerTerms(
+  direction: 'in' | 'out',
+  field: 'fromPartnerId' | 'toPartnerId',
+  partnerIds: string[] | undefined,
+): Clause {
+  // REQ-SEC-015: a scoped breakdown names only partners in the scope.
+  const include = partnerIds === undefined ? {} : { include: partnerIds };
   return {
     filter: { bool: { filter: [{ term: { direction } }, NOT_CHUNK_FILE] } },
     aggs: {
       partners: {
-        terms: { field, size: PARTNER_TERMS_SIZE },
+        terms: { field, size: PARTNER_TERMS_SIZE, ...include },
         aggs: { errors: { filter: { term: { status: 'error' } } } },
       },
     },
@@ -145,10 +167,11 @@ export function buildStats(tenantId: string, spec: StatsSpec): SearchRequest {
     s.topPartners === undefined
       ? {}
       : {
-          partnersIn: partnerTerms('in', 'fromPartnerId'),
-          partnersOut: partnerTerms('out', 'toPartnerId'),
+          partnersIn: partnerTerms('in', 'fromPartnerId', s.partnerIds),
+          partnersOut: partnerTerms('out', 'toPartnerId', s.partnerIds),
         };
-  return tenantScoped(tenantId, [createdAtRange(s.from, s.to)], {
+  const clauses = [...partnerScope(s.partnerIds), createdAtRange(s.from, s.to)];
+  return tenantScoped(tenantId, clauses, {
     size: 0,
     track_total_hits: false,
     aggs: {

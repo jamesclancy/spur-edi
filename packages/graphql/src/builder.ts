@@ -26,6 +26,12 @@ export interface Principal {
   apiKeyId?: string;
   /** Users: true when the verified token states that MFA was used (CR-041). Absent for keys. */
   mfa?: boolean;
+  /**
+   * Scoped memberships only (REQ-SEC-015, CR-090): the partner ids the principal may see and act
+   * on, groups expanded, resolved at authentication for every request. Absent means the whole
+   * tenant; never empty. An API key carries its creator's current scope (Q-1037).
+   */
+  partnerScope?: string[];
 }
 
 export interface SpurContext {

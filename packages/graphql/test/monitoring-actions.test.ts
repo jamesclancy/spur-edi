@@ -1,6 +1,7 @@
 import type { Role } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import { createMockWorld, FIXTURE_IDS as I } from '../src/mocks/fixtures.ts';
+import { startedIds } from '../src/schema/runs.ts';
 import { DISCARDED_EVENT_CODE } from '../src/sources/index.ts';
 import { createStubContext, fixedClock, STUB_PRINCIPAL } from '../src/stub-context.ts';
 import { run } from './helpers.ts';
@@ -163,5 +164,21 @@ describe('monitoring actions over the mock world (WP-504b)', () => {
       ctx,
     );
     expect(submitted.data?.submitInbound.run).toEqual({ trigger: 'MANUAL', status: 'RUNNING' });
+  });
+});
+
+describe('REQ-SEC-008 startedIds names only ids a bulk action ran (WP-806 review)', () => {
+  const at = (i: number) => ({ field: ['ids', String(i)], code: 'NOT_FOUND', message: 'x' });
+  const A = '01940000-0000-7000-8000-00000000000a';
+
+  it('REQ-SEC-008 REQ-SEC-015 a duplicated unknown id is reported once, at its first index, and never started', () => {
+    expect(startedIds([UNKNOWN, UNKNOWN], [at(0)])).toEqual([]);
+    expect(startedIds([UNKNOWN, UNKNOWN.toUpperCase()], [at(0)])).toEqual([]);
+    expect(startedIds([A, UNKNOWN, UNKNOWN.toUpperCase()], [at(1)])).toEqual([A]);
+  });
+
+  it('REQ-SEC-008 an id started under two spellings is named once, in lower case', () => {
+    expect(startedIds([A.toUpperCase(), A], [])).toEqual([A]);
+    expect(startedIds([UNKNOWN, A, A], [at(0)])).toEqual([A]);
   });
 });

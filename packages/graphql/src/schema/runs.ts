@@ -397,10 +397,19 @@ const noIds = (): UserErrorShape => ({
   message: 'Name at least one artifact',
 });
 
-/** The ids a bulk action started: those without a user error at `["ids", "<index>"]`. */
+/**
+ * The ids a bulk action started, in lower case and once each, for its audit entry (REQ-SEC-008).
+ * The run functions read ids in lower case and report a repeated id only at its first index, so
+ * an id counts as started only when its first spelling in the list has no user error at
+ * `["ids", "<index>"]`. A repeat of an unknown or out-of-scope id is therefore never named.
+ */
 export function startedIds(ids: readonly string[], errors: readonly UserErrorShape[]): string[] {
   const refused = new Set(errors.map((e) => (e.field?.[0] === 'ids' ? e.field[1] : undefined)));
-  return [...new Set(ids.filter((_, i) => !refused.has(String(i))))];
+  const first = new Map<string, number>();
+  ids.forEach((id, i) => {
+    if (!first.has(id.toLowerCase())) first.set(id.toLowerCase(), i);
+  });
+  return [...first].filter(([, i]) => !refused.has(String(i))).map(([id]) => id);
 }
 
 // WP-504b: every action calls its source (the WP-309 run functions in the API, the mock world in

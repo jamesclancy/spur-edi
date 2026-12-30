@@ -50,6 +50,13 @@
       "when": 1798575764835,
       "tag": "0006_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798611747649,
+      "tag": "0007_membership_scope",
+      "breakpoints": true
     }
   ]
 }

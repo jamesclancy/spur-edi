@@ -2,6 +2,7 @@ import type { IdentityVerifier, Logger, Userinfo, UserinfoClient } from '@spur/a
 import {
   apiKeyIdOf,
   type IdentityRepository,
+  MAX_SCOPE_PARTNERS,
   type MembersRepository,
   type UserMembershipRow,
   verifyApiKey,
@@ -100,6 +101,28 @@ export function effectiveKeyRole(scopes: readonly string[], creatorRole: Role): 
   if (granted.length === 0) return null;
   const highest = granted.reduce((a, b) => (ROLE_RANK[a] >= ROLE_RANK[b] ? a : b));
   return ROLE_RANK[highest] <= ROLE_RANK[creatorRole] ? highest : creatorRole;
+}
+
+/** CR-090: a scope that names no partner of the tenant (now) admits nothing, so it is refused. */
+export const SCOPE_EMPTY_MESSAGE = 'Your membership scope names no partner of this tenant';
+/** CR-090 open point 3: a scope that expands past MAX_SCOPE_PARTNERS partners is refused. */
+export const SCOPE_TOO_LARGE_MESSAGE = `Your membership scope names more than ${MAX_SCOPE_PARTNERS} partners`;
+
+/**
+ * REQ-SEC-015, CR-090: the partner scope of `userId`'s membership in the tenant, groups expanded,
+ * read on every request like the role, so a change applies to the next request (WP-806 AC8).
+ * Absent for an unscoped membership; FORBIDDEN for a scope that names no partner or too many.
+ */
+async function partnerScopeOf(
+  repo: IdentityRepository,
+  tenantId: string,
+  userId: string,
+): Promise<{ partnerScope?: string[] }> {
+  const scope = await repo.partnerScopeOf(tenantId, userId);
+  if (scope === null) return {};
+  if (scope.length === 0) throw forbidden(SCOPE_EMPTY_MESSAGE);
+  if (scope.length > MAX_SCOPE_PARTNERS) throw forbidden(SCOPE_TOO_LARGE_MESSAGE);
+  return { partnerScope: scope };
 }
 
 const toMembership =
@@ -216,6 +239,9 @@ export function createAuthenticator({
     const role = creatorRole === null ? null : effectiveKeyRole(row.scopes, creatorRole);
     // Q-071: a key whose creator left the tenant, or with no role scope, authenticates nobody.
     if (role === null) throw unauthenticated();
+    // Q-1037: a key acts with its creator's current scope, so it never sees more than its
+    // creator can (Q-071); WP-807 adds the rest of the scoped-key rules.
+    const scope = await partnerScopeOf(repo, row.tenantId, row.createdBy);
     await repo.touchApiKey(row.tenantId, row.id, clock.now());
     const principal: Principal = {
       kind: 'api-key',
@@ -223,6 +249,7 @@ export function createAuthenticator({
       tenantId: row.tenantId,
       role,
       apiKeyId: row.id,
+      ...scope,
     };
     // REQ-SEC-001: a key belongs to one tenant, so its session sees only that tenant, never the
     // creator's other memberships.
@@ -275,12 +302,14 @@ export function createAuthenticator({
     if (chosen !== null && !identity.mfa && (await mfaPolicy.mfaRequired(chosen.tenantId))) {
       throw mfaRequired();
     }
+    const scope = chosen === null ? {} : await partnerScopeOf(repo, chosen.tenantId, user.id);
     const principal: Principal = {
       kind: 'user',
       userId: user.id,
       tenantId: chosen?.tenantId ?? null,
       role: chosen?.role ?? null,
       mfa: identity.mfa,
+      ...scope,
     };
     const all = async () => memberships;
     return { principal, identity: databaseIdentity(repo, mfaPolicy, principal, self, all) };

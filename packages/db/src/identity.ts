@@ -2,7 +2,7 @@ import { idSchema, type Role, roleSchema } from '@spur/domain';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from './client.ts';
-import { withTenant } from './tenant.ts';
+import { parseTenantId, withTenant } from './tenant.ts';
 
 // Identity repository for the API server (WP-501, Q-070, Q-071). Lookups that happen before
 // the tenant is known go through the security-definer functions of migration 0002; the rest
@@ -39,6 +39,13 @@ export interface IdentityRepository {
   apiKeyById(id: string): Promise<ApiKeyAuthRow | null>;
   /** The user's role in the tenant, or null without a membership. */
   roleOf(tenantId: string, userId: string): Promise<Role | null>;
+  /**
+   * REQ-SEC-015, CR-090: the partner ids the user's membership in the tenant is scoped to, with
+   * partner groups expanded as they are now, or null for an unscoped membership (or none). Only
+   * ids of the tenant's existing partners count, so the list may be empty; it is cut after
+   * MAX_SCOPE_PARTNERS + 1 ids, enough for the caller to refuse a scope that is too large.
+   */
+  partnerScopeOf(tenantId: string, userId: string): Promise<string[] | null>;
   /** Sets `last_used_at` unless it was set less than a minute before `at` (REQ-SEC-005). */
   touchApiKey(tenantId: string, id: string, at: Date): Promise<void>;
   /** Users visible in the tenant (members only), in no particular order. */
@@ -65,6 +72,8 @@ const membershipRow = z
     role: r.role,
   }));
 
+const scopeRow = z.object({ scoped: z.boolean(), partner_ids: z.array(z.string()) });
+
 const apiKeyRow = z
   .object({
     id: z.string(),
@@ -83,6 +92,15 @@ const apiKeyRow = z
     createdBy: r.created_by,
     revokedAt: r.revoked_at,
   }));
+
+/** CR-090 open point 3: the most partners a scope may resolve to after expanding groups. */
+export const MAX_SCOPE_PARTNERS = 500;
+
+/** The ids in `scope -> key` as lower-case text; anything but an array of strings reads as none. */
+const scopeIds = (key: 'partnerIds' | 'partnerGroupIds') => sql`
+  SELECT lower(e) FROM jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(m.scope -> ${key}) = 'array' THEN m.scope -> ${key}
+         ELSE '[]'::jsonb END) e`;
 
 /** The identity repository over a Drizzle client connected as spur_app. */
 export function createIdentityRepository(db: Database): IdentityRepository {
@@ -109,6 +127,29 @@ export function createIdentityRepository(db: Database): IdentityRepository {
         );
         const role = roleSchema.safeParse(found[0]?.role);
         return role.success ? role.data : null;
+      }),
+    partnerScopeOf: (tenantId, userId) =>
+      withTenant(db, tenantId, async (tx) => {
+        if (!idSchema.safeParse(userId).success) return null;
+        // Row-level security limits every table to the tenant; the tenant is named as well.
+        const { rows: found } = await tx.execute(sql`
+          SELECT m.scope IS NOT NULL AS scoped,
+            ARRAY(
+              SELECT p.id::text FROM partner p
+              WHERE p.tenant_id = m.tenant_id
+                AND (p.id::text IN (${scopeIds('partnerIds')})
+                  OR p.id IN (SELECT g.partner_id FROM partner_group_member g
+                              WHERE g.tenant_id = m.tenant_id
+                                AND g.group_id::text IN (${scopeIds('partnerGroupIds')})))
+              ORDER BY p.id
+              LIMIT ${MAX_SCOPE_PARTNERS + 1}
+            ) AS partner_ids
+          FROM membership m
+          WHERE m.tenant_id = ${parseTenantId(tenantId)}::uuid AND m.user_id = ${userId}::uuid`);
+        if (found[0] === undefined) return null;
+        // Parsed strictly: a row that cannot be read fails the request, never widens it.
+        const row = scopeRow.parse(found[0]);
+        return row.scoped ? row.partner_ids : null;
       }),
     touchApiKey: (tenantId, id, at) =>
       withTenant(db, tenantId, async (tx) => {

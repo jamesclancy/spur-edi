@@ -122,6 +122,10 @@ export class FakeRepo implements IdentityRepository {
   pingFails = false;
   /** Tenants whose `mfaRequired` setting is on (CR-041); none by default. */
   mfaTenants = new Set<string>();
+  /** Resolved partner scopes by `<tenantId>:<userId>` (REQ-SEC-015); none by default. */
+  scopes = new Map<string, string[]>();
+  /** Every `partnerScopeOf` call, as `<tenantId>:<userId>`. */
+  scopeLookups: string[] = [];
 
   constructor() {
     this.rawKeys = {
@@ -172,6 +176,11 @@ export class FakeRepo implements IdentityRepository {
     return (
       this.memberships.find((m) => m.tenantId === tenantId && m.userId === userId)?.role ?? null
     );
+  }
+  async partnerScopeOf(tenantId: string, userId: string) {
+    this.scopeLookups.push(`${tenantId}:${userId}`);
+    const scope = this.scopes.get(`${tenantId}:${userId}`);
+    return scope === undefined ? null : [...scope];
   }
   async touchApiKey(_: string, id: string, at: Date) {
     const key = this.keys.find((k) => k.id === id);

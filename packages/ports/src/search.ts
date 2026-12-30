@@ -28,6 +28,8 @@ export interface ArtifactFilter {
    * (CR-033).
    */
   includeChunks?: boolean;
+  /** Matches artifacts whose from or to partner is one of these (scope, REQ-SEC-015). At most 500. */
+  partnerIds?: string[];
 }
 
 export interface PageRequest {
@@ -48,6 +50,8 @@ export interface StatsSpec {
   bucket: 'hour' | 'day';
   /** When set (1 to 50), `StatsResult.byPartner` holds the top N partners by artifact count (CR-033). */
   topPartners?: number;
+  /** Counts only artifacts whose from or to partner is one of these. At most 500. */
+  partnerIds?: string[];
 }
 
 /** `<kind>:<direction>`, for example `file:in` (CR-033). */

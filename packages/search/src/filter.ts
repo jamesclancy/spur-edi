@@ -18,6 +18,14 @@ import { z } from 'zod';
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 500;
+/** CR-090: the most partner ids a scope filter may carry (REQ-SEC-015). */
+export const MAX_PARTNER_IDS = 500;
+
+/**
+ * A scope's partner ids. An empty list is kept, unlike the other list fields: it matches
+ * nothing, so a scope can never widen to the whole tenant.
+ */
+const partnerIdsSchema = z.array(z.string().min(1)).max(MAX_PARTNER_IDS);
 
 /** Filename tokens: runs of letters and digits, lower case. Matches the template analyzer. */
 export function filenameTokens(text: string): string[] {
@@ -74,6 +82,7 @@ export const artifactFilterSchema = z
     from: instant,
     to: instant,
     includeChunks: z.boolean().optional(),
+    partnerIds: partnerIdsSchema.optional(),
   })
   .strict()
   .refine((f) => f.from < f.to, { message: 'from must be before to', path: ['to'] });
@@ -94,6 +103,7 @@ export const statsSpecSchema = z
     to: instant,
     bucket: z.enum(['hour', 'day']),
     topPartners: z.number().int().min(1).max(MAX_TOP_PARTNERS).optional(),
+    partnerIds: partnerIdsSchema.optional(),
   })
   .strict()
   .refine((s) => s.from < s.to, { message: 'from must be before to', path: ['to'] });
@@ -122,6 +132,8 @@ export interface NormalizedFilter {
   to: string;
   /** False leaves chunk files out (CR-033). */
   includeChunks: boolean;
+  /** The from or to partner must be one of these; an empty list matches nothing (REQ-SEC-015). */
+  partnerIds?: string[];
 }
 
 export interface NormalizedPage {
@@ -163,7 +175,21 @@ export function normalizeFilter(filter: ArtifactFilter): NormalizedFilter {
   if (f.filename !== undefined) out.filenameTokens = filenameTokens(f.filename);
   if (f.test !== undefined) out.test = f.test;
   if (f.ackState !== undefined && f.ackState.length > 0) out.ackState = f.ackState;
+  if (f.partnerIds !== undefined) out.partnerIds = f.partnerIds;
   return out;
+}
+
+/** REQ-SEC-015, Q-966: no scope, or a from or to partner in it; no partner is never in scope. */
+export function inPartnerIds(
+  partnerIds: readonly string[] | undefined,
+  d: Pick<ArtifactIndexDoc, 'fromPartnerId' | 'toPartnerId'>,
+): boolean {
+  if (partnerIds === undefined) return true;
+  const { fromPartnerId: from, toPartnerId: to } = d;
+  return (
+    (from !== undefined && partnerIds.includes(from)) ||
+    (to !== undefined && partnerIds.includes(to))
+  );
 }
 
 /**

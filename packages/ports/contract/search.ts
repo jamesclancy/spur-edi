@@ -172,10 +172,14 @@ const isChunk = (d: ArtifactIndexDoc) =>
 
 /** The statistics computed directly from documents, for comparison with `aggregate`. */
 export function expectedStats(docs: readonly ArtifactIndexDoc[], spec: StatsSpec): StatsResult {
+  const scope = spec.partnerIds === undefined ? undefined : new Set(spec.partnerIds);
+  const inScope = (partnerId: string | undefined) =>
+    scope === undefined || (partnerId !== undefined && scope.has(partnerId));
   const inWindow = docs.filter(
     (d) =>
       Date.parse(d.createdAt) >= Date.parse(spec.from) &&
-      Date.parse(d.createdAt) < Date.parse(spec.to),
+      Date.parse(d.createdAt) < Date.parse(spec.to) &&
+      (inScope(d.fromPartnerId) || inScope(d.toPartnerId)),
   );
   const byStart = new Map<string, StatsBucket>();
   const errorsByCode: Partial<Record<ErrorCode, number>> = {};
@@ -198,7 +202,8 @@ export function expectedStats(docs: readonly ArtifactIndexDoc[], spec: StatsSpec
       const kd: KindDirection = `${d.kind}:${d.direction}`;
       b.byKindDirection[kd] = (b.byKindDirection[kd] ?? 0) + 1;
       const partnerId = d.direction === 'in' ? d.fromPartnerId : d.toPartnerId;
-      if (partnerId !== undefined) {
+      // REQ-SEC-015: a scoped breakdown names only partners in the scope.
+      if (partnerId !== undefined && inScope(partnerId)) {
         const c = partners.get(partnerId) ?? { partnerId, in: 0, out: 0, errors: 0 };
         c[d.direction] += 1;
         if (d.status === 'error') c.errors += 1;
@@ -551,6 +556,115 @@ export function describeSearchIndex(
           }),
           'FIELD_INVALID',
         );
+      });
+    });
+
+    describe('partnerIds (REQ-SEC-015)', () => {
+      const P1 = 'partner-1';
+      const P2 = 'partner-2';
+      const P3 = 'partner-3';
+
+      function seedScope(tenantId: string) {
+        const inScope = [
+          makeIndexDoc(tenantId, { fromPartnerId: P1, createdAt: '2026-11-15T10:00:00.000Z' }),
+          // Counted under P3 in a breakdown (inbound), but in scope through its receiver.
+          makeIndexDoc(tenantId, {
+            fromPartnerId: P3,
+            toPartnerId: P1,
+            createdAt: '2026-11-15T11:00:00.000Z',
+          }),
+          makeIndexDoc(tenantId, {
+            fromPartnerId: P3,
+            toPartnerId: P2,
+            direction: 'out',
+            createdAt: '2026-11-15T12:00:00.000Z',
+          }),
+        ];
+        const outOfScope = [
+          makeIndexDoc(tenantId, { fromPartnerId: P3, createdAt: '2026-11-15T10:30:00.000Z' }),
+          makeIndexDoc(tenantId, { toPartnerId: P3, createdAt: '2026-11-15T11:30:00.000Z' }),
+          // Q-966: an artifact with no known partner is out of every scope.
+          makeIndexDoc(tenantId, { createdAt: '2026-11-15T12:30:00.000Z' }),
+        ];
+        return { inScope, outOfScope };
+      }
+
+      it('REQ-SEC-015 REQ-SRCH-002 WP-806 AC1 AC4 partnerIds matches a from or to partner in the list, with totals and cursors on the scoped set', async () => {
+        const { inScope, outOfScope } = seedScope(tenantA);
+        await h.index.upsert([...outOfScope, ...inScope]);
+        const filter = { ...WINDOW, partnerIds: [P1, P2] };
+        const all = await h.index.query(tenantA, filter, { first: 100 });
+        expect(ids(all.items)).toEqual(ids(inScope));
+        expect(all.totalCount ?? all.items.length).toBe(inScope.length);
+        const seen: string[] = [];
+        let after: string | undefined;
+        for (let n = 0; n < 10; n++) {
+          const page = await h.index.query(
+            tenantA,
+            filter,
+            after === undefined ? { first: 1 } : { first: 1, after },
+          );
+          if (page.totalCount !== undefined) expect(page.totalCount).toBe(inScope.length);
+          seen.push(...page.items.map((d) => d.id));
+          if (!page.hasNextPage) break;
+          after = page.endCursor;
+        }
+        expect(seen.sort()).toEqual(ids(inScope));
+      });
+
+      it('REQ-SEC-015 WP-806 AC1 partnerId and partnerIds together must both hold', async () => {
+        const { inScope, outOfScope } = seedScope(tenantA);
+        await h.index.upsert([...outOfScope, ...inScope]);
+        const both = await h.index.query(
+          tenantA,
+          { ...WINDOW, partnerIds: [P2], partnerId: P1 },
+          {},
+        );
+        expect(both.items).toEqual([]);
+        const narrowed = await h.index.query(
+          tenantA,
+          { ...WINDOW, partnerIds: [P1, P2], partnerId: P3 },
+          {},
+        );
+        expect(ids(narrowed.items)).toEqual(ids(inScope.filter((d) => d.fromPartnerId === P3)));
+      });
+
+      it('REQ-SEC-015 WP-806 AC1 an empty partnerIds list matches nothing, and more than 500 are refused', async () => {
+        const { inScope, outOfScope } = seedScope(tenantA);
+        await h.index.upsert([...outOfScope, ...inScope]);
+        const none = await h.index.query(tenantA, { ...WINDOW, partnerIds: [] }, {});
+        expect(none.items).toEqual([]);
+        const stats = await h.index.aggregate(tenantA, {
+          ...WINDOW,
+          bucket: 'day',
+          partnerIds: [],
+        });
+        expect(stats.buckets).toEqual([]);
+        const many = Array.from({ length: 501 }, (_, i) => `p-${i}`);
+        await expectSpurError(
+          h.index.query(tenantA, { ...WINDOW, partnerIds: many }, {}),
+          'FIELD_INVALID',
+        );
+        await expectSpurError(
+          h.index.aggregate(tenantA, { ...WINDOW, bucket: 'day', partnerIds: many }),
+          'FIELD_INVALID',
+        );
+      });
+
+      it('REQ-SEC-015 REQ-SEC-001 WP-806 AC1 aggregate counts only the scoped set, and topPartners names only partners in scope', async () => {
+        const { inScope, outOfScope } = seedScope(tenantA);
+        const other = seedScope(tenantB);
+        await h.index.upsert([...outOfScope, ...inScope, ...other.inScope]);
+        const spec: StatsSpec = {
+          ...WINDOW,
+          bucket: 'hour',
+          topPartners: 10,
+          partnerIds: [P1, P2],
+        };
+        const result = await h.index.aggregate(tenantA, spec);
+        expect(result).toEqual(expectedStats([...outOfScope, ...inScope], spec));
+        expect(result.buckets.reduce((n, b) => n + b.total, 0)).toBe(inScope.length);
+        expect(result.byPartner?.map((p) => p.partnerId).sort()).toEqual([P1, P2]);
       });
     });
 

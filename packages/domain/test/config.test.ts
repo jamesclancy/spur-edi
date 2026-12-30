@@ -26,6 +26,7 @@ import {
 /** Every jsonb column in the section 7 DDL. */
 const SECTION_7_JSONB_COLUMNS = [
   'tenant.settings',
+  'membership.scope',
   'partner.attributes',
   'envelope_profile.settings',
   'grammar.body',
@@ -44,6 +45,7 @@ const PARTNER = '0193f5c0-7d2a-7b3e-9c41-5a6b7c8d9e0f';
 /** A valid sample per column; each must parse. */
 const SAMPLES: Record<string, Record<string, unknown>> = {
   'tenant.settings': { retention: { payloadDays: 30 } },
+  'membership.scope': { partnerIds: [PARTNER], partnerGroupIds: [] },
   'partner.attributes': { duplicateControlNumberPolicy: 'warn' },
   'envelope_profile.settings': { editype: 'x12', senderId: 'ACME' },
   'grammar.body': { root: { name: 'ORDERS' } },

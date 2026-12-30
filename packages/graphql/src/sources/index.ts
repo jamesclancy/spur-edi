@@ -485,6 +485,11 @@ export interface ArtifactListFilter {
   from: string;
   /** Exclusive. */
   to: string;
+  /**
+   * The principal's partner scope (REQ-SEC-015), set only by `scopeSources`: artifacts whose
+   * sender or receiver is one of these. Applied in the query with the other fields.
+   */
+  partnerIds?: string[];
 }
 
 /** GraphQL `RunFilter` after validation, times as ISO instants on `startedAt`. */
@@ -580,6 +585,8 @@ export interface StatsArgs {
   from: string;
   to: string;
   bucket: 'hour' | 'day';
+  /** The principal's partner scope (REQ-SEC-015), set only by `scopeSources`. */
+  partnerIds?: string[];
 }
 
 /** One bucket of counts, the `StatsPoint` fields plus overdue acknowledgements. */

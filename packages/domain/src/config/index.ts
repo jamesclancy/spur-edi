@@ -8,7 +8,7 @@ import {
   grammarBodyBaseSchema,
   mappingTestCaseCtxFixtureSchema,
 } from './misc.ts';
-import { partnerAttributesSchema } from './partner.ts';
+import { membershipScopeSchema, partnerAttributesSchema } from './partner.ts';
 import { mergePolicySchema, routeSettingsSchema } from './route.ts';
 import { tenantSettingsSchema } from './tenant.ts';
 
@@ -27,6 +27,7 @@ export * from './webhooks.ts';
 /** The schema for every `jsonb` column in section 7, keyed `table.column` (REQ-DB-004). */
 export const JSONB_COLUMN_SCHEMAS = {
   'tenant.settings': tenantSettingsSchema,
+  'membership.scope': membershipScopeSchema,
   'partner.attributes': partnerAttributesSchema,
   'envelope_profile.settings': envelopeProfileSettingsSchema,
   'grammar.body': grammarBodyBaseSchema,

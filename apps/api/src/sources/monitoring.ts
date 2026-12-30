@@ -269,8 +269,10 @@ export function searchStatsSource(
 ): StatsSource {
   const tenant = tenantOf(tenantId);
   return {
-    async read({ from, to, bucket }) {
-      const result = await searchInput(() => search.aggregate(tenant(), { from, to, bucket }));
+    async read({ from, to, bucket, partnerIds }) {
+      // REQ-SEC-015: a scoped principal's counts are computed on its partners in the index.
+      const spec = { from, to, bucket, ...(partnerIds === undefined ? {} : { partnerIds }) };
+      const result = await searchInput(() => search.aggregate(tenant(), spec));
       const points: StatsPointShape[] = result.buckets.map((b) => ({
         at: b.start,
         filesReceived: b.byKindDirection['file:in'] ?? 0,

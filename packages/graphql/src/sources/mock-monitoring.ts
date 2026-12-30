@@ -40,6 +40,11 @@ const prefixMatch = (value: string | null, wanted: string | undefined) =>
 const isChunk = (a: ArtifactRec) =>
   a.kind === 'file' && a.direction === 'in' && a.parentIds.length > 0;
 
+/** REQ-SEC-015: the sender or receiver is in `partnerIds`; no list is the whole tenant. */
+const inScope = (a: ArtifactRec, partnerIds: readonly string[] | undefined) =>
+  partnerIds === undefined ||
+  [a.fromPartnerId, a.toPartnerId].some((p) => p !== null && partnerIds.includes(p));
+
 function matches(a: ArtifactRec, f: ArtifactListFilter): boolean {
   return (
     !isChunk(a) &&
@@ -51,6 +56,7 @@ function matches(a: ArtifactRec, f: ArtifactListFilter): boolean {
     (f.status === undefined || f.status.includes(a.status)) &&
     (f.ackState === undefined || f.ackState.includes(a.ackState)) &&
     (f.partnerId === undefined || [a.fromPartnerId, a.toPartnerId].includes(f.partnerId)) &&
+    inScope(a, f.partnerIds) &&
     (f.routeId === undefined || a.routeId === f.routeId) &&
     (f.channelId === undefined || a.channelId === f.channelId) &&
     (f.messageType === undefined || a.messageType === f.messageType) &&
@@ -106,12 +112,12 @@ const BUCKET_MS = { hour: 3_600_000, day: 86_400_000 } as const;
 
 export function mockStatsSource(data: () => TenantData): StatsSource {
   return {
-    async read({ from, to, bucket }) {
+    async read({ from, to, bucket, partnerIds }) {
       const step = BUCKET_MS[bucket];
       const points = new Map<number, StatsPointShape>();
       const codes = new Map<string, number>();
       for (const a of data().artifacts) {
-        if (a.createdAt < from || a.createdAt >= to) continue;
+        if (a.createdAt < from || a.createdAt >= to || !inScope(a, partnerIds)) continue;
         if (a.error) codes.set(a.error.code, (codes.get(a.error.code) ?? 0) + 1);
         const start = Math.floor(Date.parse(a.createdAt) / step) * step;
         const p = points.get(start) ?? {

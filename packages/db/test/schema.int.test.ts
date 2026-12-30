@@ -127,6 +127,15 @@ describe('WP-005 AC1 schema matches section 7', () => {
         (actual[r.table] as Record<string, string[]>)[bound[1] as string] = [`> ${bound[2]}`];
         continue;
       }
+      // CR-090: `scope IS NULL OR role IN (...)` is listed under `scope` with the roles allowed.
+      const nullable = r.def.match(/^CHECK \(\(\((\w+) IS NULL\) OR /);
+      if (nullable) {
+        actual[r.table] ??= {};
+        (actual[r.table] as Record<string, string[]>)[nullable[1] as string] = [
+          ...r.def.matchAll(/'([^']*)'/g),
+        ].map((m) => m[1] as string);
+        continue;
+      }
       const column = r.def.match(/\((\w+) = ANY|\(\((\w+) = ANY/);
       const name = column?.[1] ?? column?.[2] ?? r.def;
       actual[r.table] ??= {};

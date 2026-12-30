@@ -17,6 +17,7 @@ import {
   decodeCursor,
   encodeCursor,
   filenameTokens,
+  inPartnerIds,
   isChunkFile,
   type NormalizedFilter,
   normalizeFilter,
@@ -92,7 +93,7 @@ export class MemorySearchIndex implements SearchIndex {
     const partners = new Map<string, PartnerCount>();
     for (const d of this.#docs(tenant)) {
       const at = Date.parse(d.createdAt);
-      if (at < from || at >= to) continue;
+      if (at < from || at >= to || !inPartnerIds(s.partnerIds, d)) continue;
       const startMs = floorUtc(at, s.bucket);
       let bucket = byStart.get(startMs);
       if (bucket === undefined) {
@@ -119,7 +120,10 @@ export class MemorySearchIndex implements SearchIndex {
       const kd: KindDirection = `${d.kind}:${d.direction}`;
       bucket.byKindDirection[kd] = (bucket.byKindDirection[kd] ?? 0) + 1;
       const partnerId = statsPartnerOf(d);
-      if (partnerId === undefined) continue;
+      // REQ-SEC-015: a scoped breakdown names only partners in the scope.
+      if (partnerId === undefined || !inPartnerIds(s.partnerIds, { fromPartnerId: partnerId })) {
+        continue;
+      }
       const c = partners.get(partnerId) ?? { partnerId, in: 0, out: 0, errors: 0 };
       c[d.direction] += 1;
       if (d.status === 'error') c.errors += 1;
@@ -161,6 +165,7 @@ function matches(d: ArtifactIndexDoc, f: NormalizedFilter): boolean {
   if (!equalsIfSet(f.kind, d.kind) || !equalsIfSet(f.direction, d.direction)) return false;
   if (!inList(f.stage, d.stage) || !inList(f.status, d.status)) return false;
   if (!inList(f.ackState, d.ackState)) return false;
+  if (!inPartnerIds(f.partnerIds, d)) return false;
   if (
     f.partnerId !== undefined &&
     d.fromPartnerId !== f.partnerId &&

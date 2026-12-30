@@ -1,7 +1,7 @@
 import { idSchema, type Role, roleSchema, SpurError } from '@spur/domain';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { membership } from '../../schema/index.ts';
+import { membership, SCOPED_ROLES } from '../../schema/index.ts';
 import type { Database } from '../client.ts';
 import type { TenantTx } from '../tenant.ts';
 
@@ -25,7 +25,8 @@ export interface MembersRepository {
   get(tx: TenantTx, userId: string): Promise<MemberRow | null>;
   /**
    * Adds the membership or changes its role. Refuses with CONFIG_INVALID, writing nothing, a
-   * change that would leave the tenant without an admin (Q-833 follow-up).
+   * change that would leave the tenant without an admin (Q-833 follow-up), and the Admin or
+   * Developer role for a member whose membership has a partner scope (CR-090).
    */
   upsert(tx: TenantTx, tenantId: string, row: MemberRow): Promise<void>;
   /**
@@ -57,6 +58,10 @@ export interface MembersRepository {
 
 /** The message of the refusal to remove a tenant's last admin (Q-833 follow-up). */
 export const LAST_ADMIN_MESSAGE = 'A tenant must keep at least one admin';
+
+/** CR-090: only Operators and Viewers can be scoped, so a scoped member cannot be promoted. */
+export const SCOPED_ROLE_MESSAGE =
+  'A member with a partner scope can only be an operator or viewer; clear the scope first';
 
 const memberRow = z
   .object({ userId: z.string(), role: roleSchema })
@@ -115,6 +120,22 @@ export function createMembersRepository(db: Database): MembersRepository {
         // Q-833 follow-up: a tenant must keep an admin, else `create-tenant` may assign one.
         const admins = await lockAdmins(tx, tenantId);
         if (admins.includes(row.userId)) refuseUnlessAnotherAdmin(admins, row.userId);
+      }
+      if (!(SCOPED_ROLES as readonly string[]).includes(row.role)) {
+        // CR-090: answered as a refusal here rather than as the check constraint's error; the
+        // constraint still refuses a scope set concurrently.
+        const [scoped] = await tx
+          .select({ userId: membership.userId })
+          .from(membership)
+          .where(
+            and(
+              eq(membership.tenantId, tenantId),
+              eq(membership.userId, row.userId),
+              isNotNull(membership.scope),
+            ),
+          );
+        // SPEC-Q-865: CONFIG_INVALID, as no catalogue code names a refused role change.
+        if (scoped !== undefined) throw new SpurError('CONFIG_INVALID', SCOPED_ROLE_MESSAGE);
       }
       await tx
         .insert(membership)

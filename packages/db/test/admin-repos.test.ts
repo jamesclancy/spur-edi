@@ -55,12 +55,15 @@ describe('WP-505 members repository', () => {
     expect(sqlOf().some((q) => q.startsWith('insert'))).toBe(false);
   });
 
-  it('Q-833 upsert to admin takes no lock', async () => {
-    const { db, sqlOf } = fakeDb([[]]);
+  it('Q-833 CR-090 upsert to admin takes no lock and first checks the member has no scope', async () => {
+    const { db, sqlOf } = fakeDb([[], []]);
     const repo = createMembersRepository(db);
     await withTenant(db, T, (tx) => repo.upsert(tx, T, { userId: U, role: 'admin' }));
-    expect(sqlOf()).toHaveLength(1);
-    expect(sqlOf()[0]).toMatch(/^insert into "membership"/);
+    expect(sqlOf()).toHaveLength(2);
+    expect(sqlOf()[0]).toMatch(
+      /^select "user_id" from "membership" where .*"scope" is not null\)$/,
+    );
+    expect(sqlOf()[1]).toMatch(/^insert into "membership"/);
   });
 
   it('WP-803 AC1 REQ-API-013 remove locks the admin rows, then the target row, then deletes it', async () => {
