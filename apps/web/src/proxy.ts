@@ -8,13 +8,13 @@ import { CONSOLE_ORIGIN_HEADER, hasConsoleOrigin, primeWebSecrets } from './serv
 import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
-/** Paths that need a session; login, callback and logout stay public. */
+/** Paths that need a session; sign-in, login, callback and logout stay public. */
 const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
 /**
  * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
  * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
  */
-const NO_REFERRER = /^\/(?:invite|auth)\//;
+const NO_REFERRER = /^\/(?:invite\/|auth\/|sign-in$)/;
 const GRAPHQL = '/api/graphql';
 
 /**
@@ -87,7 +87,8 @@ function signIn(request: NextRequest, cookieName: string): NextResponse {
         { status: 401 },
       )
     : NextResponse.redirect(
-        new URL(`/auth/login?returnTo=${encodeURIComponent(pathname + search)}`, request.url),
+        // WP-810 AC4: the email-first sign-in page, which picks the provider.
+        new URL(`/sign-in?returnTo=${encodeURIComponent(pathname + search)}`, request.url),
       );
   response.cookies.delete(cookieName);
   return response;
