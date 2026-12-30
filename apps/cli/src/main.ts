@@ -3,7 +3,8 @@ import type { GrammarSource } from '@spur/grammar';
 import type { ConnectRunTarget } from './run.ts';
 
 // `spur`, the command line (section 6 `apps/cli`): `spur mapping test`, `spur run` (WP-310) and
-// `spur config pull | diff | push` (WP-607) and `spur admin create-tenant` (WP-606b).
+// `spur config pull | diff | push` (WP-607), `spur admin create-tenant` (WP-606b) and
+// `spur grammar import-x12` (WP-824).
 // Exit codes for CI (section 18): 0 when every case passes, 1 when a case fails or the mapping does
 // not compile, 2 for usage errors and a folder or fixture that cannot be read. `spur run` keeps the
 // same meanings: 0 ok, 1 the run ended in error, 2 usage.
@@ -44,6 +45,7 @@ export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]
        spur run <routeCode> | --file <path> --channel <code> (spur run --help)
        spur config pull | diff | push ... (spur config --help)
        spur admin create-tenant | recompile-mappings ... (spur admin --help)
+       spur grammar import-x12 <template.json> --out <file.yaml> (spur grammar --help)
 
 Runs the test cases of the mapping in <dir> and exits 0 when all pass.
 
@@ -112,6 +114,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   if (group === 'admin') {
     const { adminCommand } = await import('./admin.ts');
     return adminCommand(command === undefined ? [] : [command, ...rest], io);
+  }
+  if (group === 'grammar') {
+    const { grammarCommand } = await import('./grammar/command.ts');
+    return grammarCommand(command === undefined ? [] : [command, ...rest], io);
   }
   io.stderr(`spur: unknown command ${[group, command].filter(Boolean).join(' ')}\n\n${USAGE}`);
   return EXIT_USAGE;
