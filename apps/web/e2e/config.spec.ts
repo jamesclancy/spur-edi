@@ -92,6 +92,38 @@ test('REQ-WEB-009 channels are created from the generated form and edited end to
   await expect(page.getByRole('row').filter({ hasText: code })).toContainText('Inactive');
 });
 
+test('WP-827 REQ-WEB-012 AC1 AC5 a channel is cloned from its item page without host or secret', async ({
+  page,
+}) => {
+  await signIn(page, '/t/acme/config/channels');
+  await page.getByRole('link', { name: 'SFTP-IN', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Channel SFTP-IN' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clone SFTP-IN' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clone channel SFTP-IN' });
+  await expect(dialog).toContainText('No secret is copied');
+  for (const label of [/^Code/, /^Name/, /^Host$/, /^Username/, /^Inbound path/]) {
+    await expect(dialog.getByLabel(label)).toHaveValue('');
+  }
+  await expect(dialog.getByLabel(/^Schedule/)).toHaveValue('*/5 * * * *');
+  await expect(dialog.getByLabel(/Password|Private key|Passphrase/)).toHaveCount(0);
+  const code = `CLONE-${RUN}`;
+  await dialog.getByLabel(/^Code/).fill(code);
+  await dialog.getByLabel(/^Name/).fill('E2E clone');
+  await dialog.getByLabel(/^Host$/).fill('sftp.clone.test');
+  await dialog.getByLabel(/^Username/).fill('clone');
+  await dialog.getByLabel(/^Inbound path/).fill('/in');
+  await dialog.getByRole('button', { name: 'Add host keys' }).click();
+  await dialog.getByLabel(/^Host keys 1/).fill(`SHA256:${'c'.repeat(43)}`);
+  await axeBlocking(page, 'filled channel clone form');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: `Channel ${code}` })).toBeVisible();
+  await expect(page.getByLabel(/^Host$/)).toHaveValue('sftp.clone.test');
+
+  await page.goto('/t/acme/config/channels');
+  await expect(page.getByRole('row').filter({ hasText: code })).toContainText('Not set');
+  await expect(page.getByRole('row').filter({ hasText: 'SFTP-IN' })).toContainText('Set');
+});
+
 test('REQ-CH-005 test connection shows the typed error, then latency once a secret is set', async ({
   page,
 }) => {

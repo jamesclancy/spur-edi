@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
+import { copyPartner, type PartnerCopy } from '../../lib/config/copy';
 import {
   ConfigMemberPickerQuery,
   DeletePartnerMutation,
@@ -27,6 +28,7 @@ import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -210,15 +212,15 @@ export function PartnersScreen(props: PartnersScreenProps) {
   );
 }
 
-function partnerValues(p: PartnerRow): Record<string, unknown> {
+function partnerValues(p: PartnerRow | PartnerCopy): Record<string, unknown> {
   const values: Record<string, unknown> = {
     code: p.code,
     name: p.name,
     isSelf: p.isSelf,
     active: p.active,
     identifiers: p.identifiers,
-    attributes: p.attributes,
   };
+  if (p.attributes !== undefined) values.attributes = p.attributes;
   if (p.ackSlaMinutes !== null) values.ackSlaMinutes = p.ackSlaMinutes;
   return values;
 }
@@ -226,7 +228,12 @@ function partnerValues(p: PartnerRow): Record<string, unknown> {
 type PartnerEditorProps = Pick<
   PartnersScreenProps,
   'partnerSchema' | 'envelopeSchemas' | 'groups'
-> & { partner?: PartnerRow; onSaved?: () => void };
+> & {
+  partner?: PartnerRow;
+  /** A clone's starting values (WP-827); saving creates a new partner. */
+  copy?: PartnerCopy;
+  onSaved?: (id?: string) => void;
+};
 
 const partnerTitle = (partner: PartnerRow | undefined, canEdit: boolean) =>
   partner ? `${canEdit ? 'Edit' : 'View'} partner ${partner.code}` : 'New partner';
@@ -234,6 +241,7 @@ const partnerTitle = (partner: PartnerRow | undefined, canEdit: boolean) =>
 /** The partner form with its Groups and Envelope profiles tabs: the dialog and the item page. */
 function PartnerEditor({
   partner,
+  copy,
   partnerSchema,
   envelopeSchemas,
   groups,
@@ -245,7 +253,7 @@ function PartnerEditor({
     <SchemaForm
       schema={partnerSchema}
       label={partnerTitle(partner, canEdit)}
-      value={partner ? partnerValues(partner) : undefined}
+      value={partner ? partnerValues(partner) : copy ? partnerValues(copy) : undefined}
       readOnly={!canEdit}
       onSubmit={async (values) => {
         const input = {
@@ -258,7 +266,7 @@ function PartnerEditor({
         const errors = formErrors(result.upsertPartner.errors);
         if (errors.length === 0) {
           done();
-          onSaved?.();
+          onSaved?.(result.upsertPartner.partner?.id);
         }
         return errors;
       }}
@@ -300,6 +308,21 @@ export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow })
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">Partner {props.partner.code}</h1>
+      <CloneAction
+        kind="partner"
+        code={props.partner.code}
+        description="Code, name and identifiers are left for you to enter. Groups and envelope profiles are not copied."
+      >
+        {(onCreated) => (
+          <PartnerEditor
+            partnerSchema={props.partnerSchema}
+            envelopeSchemas={props.envelopeSchemas}
+            groups={props.groups}
+            copy={copyPartner(props.partner, props.partnerSchema)}
+            onSaved={onCreated}
+          />
+        )}
+      </CloneAction>
       <PartnerEditor {...props} />
     </div>
   );
