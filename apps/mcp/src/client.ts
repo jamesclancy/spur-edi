@@ -15,9 +15,12 @@ export const MCP_CALL_HEADER = 'Spur-Mcp-Call';
 export class ToolFailure extends Error {
   override name = 'ToolFailure';
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** The API's `extensions.reason`, when it gave one (e.g. `MCP_PAYLOAD_ACCESS_OFF`, CR-094). */
+  readonly reason: string | undefined;
+  constructor(code: string, message: string, reason?: string) {
     super(message);
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -167,7 +170,10 @@ export function createSpurApiClient(options: {
           code === 'RATE_LIMITED' && retry !== undefined
             ? `${error.message}; retry after ${retry} seconds`
             : error.message;
-        throw REFUSED.has(code) ? new ToolFailure(code, message) : lost(code, message);
+        const reason = error.extensions?.reason;
+        throw REFUSED.has(code)
+          ? new ToolFailure(code, message, typeof reason === 'string' ? codeOf(reason) : undefined)
+          : lost(code, message);
       }
       const data = schema.safeParse(envelope.data.data);
       if (!data.success) {

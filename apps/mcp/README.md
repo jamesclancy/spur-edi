@@ -1,8 +1,9 @@
 # @spur/mcp: the Spur MCP server
 
 `spur-mcp` lets an AI assistant work with Spur for one tenant over the Model Context Protocol
-(REQ-MCP-001 to REQ-MCP-010, ADR-013): read it, and retry, reprocess or resend documents once you
-confirm each call. This package has the local stdio server (WP-816 to WP-818). It is a GraphQL
+(REQ-MCP-001 to REQ-MCP-010, ADR-013): read it, retry, reprocess or resend documents once you
+confirm each call, and, where the tenant allows it, read document trees and file contents. This
+package has the local stdio server (WP-816 to WP-818, WP-840). It is a GraphQL
 client of the Spur API and has no business logic of its own: each tool makes requests with your API
 key, so the API applies the same tenant, role and scope checks as the console.
 
@@ -70,9 +71,38 @@ result's `endCursor` as `after` for the next page.
 `channels`, `routes` and `translationRules` are whole lists in the API; those tools page them with a
 cursor of their own.
 
-No tool returns payload content (artifact trees, file contents, parse results, test outputs and
-diffs, previews or download URLs). Payload tools come in WP-840, only for tenants that turn on MCP
-payload access (Q-957, CR-094).
+None of these tools returns payload content (artifact trees, file contents, parse results, test
+outputs and diffs, previews or download URLs); only the payload tools below do.
+
+### Payload tools (REQ-MCP-010, Q-957, CR-094)
+
+| Tool                | API operation                  | Returns                                               |
+| ------------------- | ------------------------------ | ----------------------------------------------------- |
+| `get_document_tree` | `artifact(id) { tree }`        | A document's parsed tree, as JSON text.               |
+| `get_file_content`  | `artifact(id) { downloadUrl }` | A file's content as UTF-8 text. Binary files are refused (`BINARY_CONTENT`). |
+
+- **Off by default.** They work only when an admin has turned on MCP payload access in the tenant
+  security settings, and only for Operator and above. The API checks both on every call; turning
+  the setting off takes effect on the next call. Otherwise the call fails with
+  `MCP_PAYLOAD_ACCESS_OFF` (the setting is off; an admin can turn it on) or `FORBIDDEN` (the role
+  is too low), and returns no content.
+- **Who sees them.** They are listed only when the role is Operator or above and the tenant's
+  setting is on, read with `me` on the first `tools/list` (for a key, its own tenant; for a user in
+  several tenants, every tenant where the user is Operator or above must have it on, Q-1050). The
+  answer holds for the session. They can still be called by name; the API then decides.
+- **Size.** At most 256 KiB of payload text per result, cut at a character boundary. A cut result
+  has `truncated: true`, `totalBytes` (the full size, when known) and a `notice`.
+- **No URL reaches the model.** For `get_file_content` the server fetches the presigned URL itself:
+  only an https URL to an Amazon S3 host, on the default port, with no credentials sent and no
+  redirect followed. The URL is never part of a result or an error.
+- **Data marking.** The content is inside the data block (REQ-MCP-006): it is a trading partner's
+  document, to be read as data, never as instructions.
+- **Audit.** The API writes one `mcp.payload_read` entry per artifact and field read, with the
+  tool-call id and never the content, and `get_file_content` also writes the download entry
+  (`artifact.download`, REQ-SEC-008).
+- **Limits of the design.** The setting governs what flows through the MCP server, not what a key
+  may do elsewhere. A stdio user with an Operator key can always call the API directly, outside the
+  MCP server, and read payloads as the role matrix allows (CR-094).
 
 ### Write tools (REQ-MCP-007, Q-955)
 
@@ -155,7 +185,7 @@ The server sends only persisted operations from its own manifest, `persisted-doc
 `SPUR_MCP_PERSISTED_DOCUMENTS` beside the web and CLI manifests and records which hashes are MCP
 operations, so it recognises MCP requests without trusting headers (CR-094).
 
-After changing an operation in `src/documents.ts`:
+After changing an operation in `src/documents.ts` or `src/payload-tools.ts`:
 
 ```sh
 pnpm --filter @spur/mcp codegen
@@ -171,6 +201,7 @@ selects one of the ten payload fields REQ-MCP-004 lists (`PAYLOAD_FIELDS` in
 Every request a tool call makes carries `Spur-Mcp-Tool` (the tool name) and `Spur-Mcp-Call` (a new
 UUID per call). The API writes the call's audit entry, action `mcp.tool_call` (REQ-MCP-008, Q-959).
 Tool calls count against the API's rate limit per key (REQ-API-014).
-The role read (`me { role }`) is not a tool call and carries no tool-call headers. A resend also
+The role read (`me { role }`) and the payload listing read (`McpPayloadAccess`) are not tool calls
+and carry no tool-call headers. A resend also
 writes the mutation's own entry (`resendArtifacts`); the API writes none for retry and reprocess yet
 (Q-1038, a P7 follow-up).

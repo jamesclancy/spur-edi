@@ -15,6 +15,12 @@ import { type SpurApiClient, ToolFailure } from './client.ts';
 import { DATA_NOTE } from './data-block.ts';
 import { GetDocumentQuery, GetTraceQuery, SearchDocumentsQuery } from './documents.ts';
 import { LOCAL_TOOL_NAMES, type LocalLog, registerLocalTools } from './local-tools.ts';
+import {
+  type BlobDeps,
+  checkPayloadListing,
+  PAYLOAD_TOOL_NAMES,
+  registerPayloadTools,
+} from './payload-tools.ts';
 import { READ_TOOL_NAMES, registerReadTools } from './read-tools.ts';
 import { registerResources } from './resources.ts';
 import {
@@ -30,8 +36,10 @@ import {
 } from './tool-kit.ts';
 import { checkWriteAccess, registerWriteTools, WRITE_TOOL_NAMES } from './write-tools.ts';
 
-// The Spur MCP server (WP-816, WP-817, WP-818, ADR-013): read tools and resources over the GraphQL
-// API, write tools confirmed by the human for Operator and above, and two local tools on stdio. Every API tool is a thin client of one persisted operation, made with
+// The Spur MCP server (WP-816, WP-817, WP-818, WP-840, ADR-013): read tools and resources over the
+// GraphQL API, write tools confirmed by the human for Operator and above, payload tools for tenants
+// that turn on MCP payload access, and two local tools on stdio. Every API tool is a thin client of
+// one persisted operation, made with
 // the caller's own key, so the API applies the tenant, role and scope checks (REQ-MCP-003). No tool
 // takes a tenant id or a credential.
 
@@ -43,7 +51,7 @@ if (!SUPPORTED_PROTOCOL_VERSIONS.includes(PINNED_PROTOCOL_VERSION)) {
 
 /** The tools of every server, hosted or stdio: each calls the API. */
 export const TOOL_NAMES = ['search_documents', 'get_document', 'get_trace', ...READ_TOOL_NAMES];
-export { LOCAL_TOOL_NAMES, WRITE_TOOL_NAMES };
+export { LOCAL_TOOL_NAMES, PAYLOAD_TOOL_NAMES, WRITE_TOOL_NAMES };
 
 /**
  * Wraps a transport so the session is served only after the client has negotiated the pinned
@@ -144,7 +152,7 @@ export function pinProtocolVersion(inner: Transport): Transport {
 export function holdToolRequests(
   inner: Transport,
   pending: (request: JSONRPCRequest) => boolean,
-  settle: () => Promise<void>,
+  settle: (request: JSONRPCRequest) => Promise<void>,
 ): Transport {
   let held: [JSONRPCMessage, MessageExtraInfo | undefined][] | null = null;
   const outer: Transport = {
@@ -169,12 +177,47 @@ export function holdToolRequests(
     }
     const queue: [JSONRPCMessage, MessageExtraInfo | undefined][] = [[message, extra]];
     held = queue;
-    void settle()
+    void settle(message)
       .catch((error: unknown) => outer.onerror?.(error as Error))
       .finally(() => {
         held = null;
         for (const [m, e] of queue) outer.onmessage?.(m, e);
       });
+  };
+  return outer;
+}
+
+/**
+ * Wraps a transport so the answer to each `tools/list` request leaves out the tools `hidden`
+ * names at the time of the answer (WP-840). The tools stay callable: a call reaches its handler.
+ */
+export function hideListedTools(inner: Transport, hidden: () => ReadonlySet<string>): Transport {
+  const lists = new Set<string | number>();
+  const outer: Transport = {
+    start: () => inner.start(),
+    send: (message, options) => {
+      if ('result' in message && lists.delete(message.id)) {
+        const tools: unknown = message.result.tools;
+        if (Array.isArray(tools)) {
+          const hide = hidden();
+          const shown = tools.filter((t) => !hide.has(String((t as { name?: unknown }).name)));
+          return inner.send({ ...message, result: { ...message.result, tools: shown } }, options);
+        }
+      }
+      if ('error' in message && message.id !== undefined) lists.delete(message.id);
+      return inner.send(message, options);
+    },
+    close: () => inner.close(),
+    get sessionId() {
+      return inner.sessionId;
+    },
+  };
+  if (inner.setProtocolVersion) outer.setProtocolVersion = (v) => inner.setProtocolVersion?.(v);
+  inner.onclose = () => outer.onclose?.();
+  inner.onerror = (error) => outer.onerror?.(error);
+  inner.onmessage = (message: JSONRPCMessage, extra) => {
+    if (isJSONRPCRequest(message) && message.method === 'tools/list') lists.add(message.id);
+    outer.onmessage?.(message, extra);
   };
   return outer;
 }
@@ -305,6 +348,8 @@ export interface SpurMcpDeps {
   root?: string;
   /** One structured line per local tool call (Q-1009); bin.ts writes it to stderr. */
   log?: LocalLog;
+  /** How `get_file_content` reaches storage (WP-840); default global fetch, Amazon S3 hosts. */
+  blobs?: BlobDeps;
 }
 
 /**
@@ -402,20 +447,34 @@ export function createSpurMcpServer(deps: SpurMcpDeps): McpServer {
   // a viewer never sees them (REQ-MCP-007). The first tools/list, or call of a write tool, asks
   // the API; a definite answer holds for the session, and when the API could not tell the next one
   // asks again. Read tools never wait for it. The API still checks each write.
+  // WP-840: the payload tools are listed only when the caller may write and the tenant's setting
+  // is on (checkPayloadListing, asked after the role on tools/list), but are always callable: the
+  // API decides each call and its refusal is the tool error.
   const writeTools = registerWriteTools(server, { client });
+  registerPayloadTools(server, { client, run, ...(deps.blobs ? { blobs: deps.blobs } : {}) });
   let writeAccess: boolean | undefined;
+  let payloadListed: boolean | undefined;
+  const hidden = () => new Set(payloadListed === true ? [] : PAYLOAD_TOOL_NAMES);
   server.hold = (transport) =>
     holdToolRequests(
-      transport,
+      hideListedTools(transport, hidden),
       (request) =>
-        writeAccess === undefined &&
-        (request.method === 'tools/list' ||
-          (request.method === 'tools/call' &&
-            WRITE_TOOL_NAMES.includes(String(request.params?.name)))),
-      async () => {
-        const answer = await checkWriteAccess(client);
-        if (answer !== 'unknown') writeAccess = answer === 'yes';
-        for (const tool of writeTools) tool.enabled = answer === 'yes';
+        (request.method === 'tools/list' &&
+          (writeAccess === undefined || payloadListed === undefined)) ||
+        (writeAccess === undefined &&
+          request.method === 'tools/call' &&
+          WRITE_TOOL_NAMES.includes(String(request.params?.name))),
+      async (request) => {
+        if (writeAccess === undefined) {
+          const answer = await checkWriteAccess(client);
+          if (answer !== 'unknown') writeAccess = answer === 'yes';
+          for (const tool of writeTools) tool.enabled = answer === 'yes';
+        }
+        if (request.method !== 'tools/list' || payloadListed !== undefined) return;
+        if (writeAccess === false) payloadListed = false;
+        if (writeAccess !== true) return;
+        const answer = await checkPayloadListing(client);
+        if (answer !== 'unknown') payloadListed = answer === 'yes';
       },
     );
   if ((deps.mode ?? 'stdio') === 'stdio' && deps.root !== undefined) {

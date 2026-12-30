@@ -212,16 +212,26 @@ const hash = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 describe('WP-816 MCP manifest', () => {
   it('REQ-API-006 AC3 the committed manifest matches codegen output', () => {
     expect(committed).toEqual(generated);
-    // WP-816's three operations, WP-817's twelve and WP-818's four.
-    expect(Object.keys(committed).length).toBe(19);
+    // WP-816's three operations, WP-817's twelve, WP-818's four and WP-840's three.
+    expect(Object.keys(committed).length).toBe(22);
   });
 
   it('REQ-MCP-004 AC5 no operation of the MCP manifest selects a payload field outside the allowlist', () => {
     expect(payloadViolations(committed, schema, PAYLOAD_TOOL_OPERATIONS)).toEqual([]);
   });
 
-  it('REQ-MCP-004 AC5 WP-817 AC1 the payload-tool allowlist is empty and lists all ten fields', () => {
-    expect([...PAYLOAD_TOOL_OPERATIONS]).toEqual([]);
+  it('REQ-MCP-004 WP-840 AC4 the payload-tool allowlist holds the two payload operations and lists all ten fields', () => {
+    expect([...PAYLOAD_TOOL_OPERATIONS].sort()).toEqual(['McpDocumentTree', 'McpFileContent']);
+    // Each allowlisted operation is in the manifest and selects exactly its one payload field.
+    const allowed = Object.fromEntries(
+      Object.entries(committed).filter(([, text]) =>
+        [...PAYLOAD_TOOL_OPERATIONS].some((name) => text.includes(`query ${name}(`)),
+      ),
+    );
+    expect(payloadViolations(allowed, schema, new Set())).toEqual([
+      { operation: 'McpDocumentTree', field: 'Artifact.tree' },
+      { operation: 'McpFileContent', field: 'Artifact.downloadUrl' },
+    ]);
     expect([...PAYLOAD_FIELDS].sort()).toEqual([
       'Artifact.downloadUrl',
       'Artifact.tree',
@@ -261,7 +271,7 @@ describe('WP-816 MCP manifest', () => {
     ).toEqual({ unguarded: [], unlisted: ['PresignedUpload.url'] });
   });
 
-  it('REQ-MCP-004 AC5 the contract test fails on an operation that selects tree', () => {
+  it('REQ-MCP-004 AC5 WP-840 AC4 the contract test fails on an operation outside the allowlist that selects tree', () => {
     const fixture = { [hash(1)]: 'query Peek($id: ID!) { artifact(id: $id) { id tree } }' };
     expect(payloadViolations(fixture, schema, PAYLOAD_TOOL_OPERATIONS)).toEqual([
       { operation: 'Peek', field: 'Artifact.tree' },

@@ -68,7 +68,7 @@ export type Elicit = (params: ElicitRequest['params']) => Promise<ElicitResult>;
 export async function connect(
   fetch: Fetch,
   apiKey: string,
-  options: Pick<SpurMcpDeps, 'mode' | 'root' | 'log'> & {
+  options: Pick<SpurMcpDeps, 'mode' | 'root' | 'log' | 'blobs'> & {
     elicit?: Elicit;
     timeoutMs?: number;
   } = {},

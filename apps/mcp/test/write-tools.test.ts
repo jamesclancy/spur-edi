@@ -243,7 +243,8 @@ describe('WP-818 MCP write tools', () => {
     expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('retry_documents');
     down = false;
     expect((await client.listTools()).tools.map((t) => t.name)).toContain('retry_documents');
-    expect(operations(h.sent)).toEqual(['McpMe']);
+    // WP-840: once the role is known to be Operator, tools/list also reads the payload setting.
+    expect(operations(h.sent)).toEqual(['McpMe', 'McpPayloadAccess']);
   });
 
   it('REQ-MCP-007 CR-115 a caller whose role is null (no tenant) lists no write tool', async () => {
