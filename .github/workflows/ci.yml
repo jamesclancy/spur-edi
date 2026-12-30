@@ -1,7 +1,7 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
 # 5 license allowlist (all in `pnpm verify`, run here as six shards), 6 osv-scanner,
 # 7 commit checks; plus the G0 local stack job (WP-002), the integration tests, one runner
-# per package, and the web e2e.
+# per package, the web e2e, and the web e2e stack journeys.
 name: ci
 
 on:
@@ -151,14 +151,17 @@ jobs:
         run: node tools/repo-checks/src/cli/osv-gate.ts osv-results.json
 
   # Pulling about 3 GB of images is too slow for every PR, so the local stack job runs on
-  # pushes to main and on PRs that change the stack, its health tool, or the lockfile.
-  # The integration tests run on every PR. This job decides the first and lists the
-  # packages that have integration tests, so each one gets its own runner.
+  # pushes to main and on PRs that change the stack, its health tool, or the lockfile, and
+  # the web e2e stack journeys on pushes to main and on PRs that change the console, the API,
+  # the GraphQL package or the stack. The integration tests run on every PR. This job decides
+  # the first two and lists the packages that have integration tests, so each one gets its
+  # own runner.
   stack-plan:
     name: stack plan
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.changes.outputs.run }}
+      e2e-stack: ${{ steps.changes.outputs.e2e-stack }}
       packages: ${{ steps.packages.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,13 +174,24 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
+          fi
           if [ "$EVENT" != "pull_request" ] ||
-            git diff --name-only "$BASE_SHA...$HEAD_SHA" |
-              grep -qE '^(docker/|tools/stack-health/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+            grep -qE '^(docker/|tools/stack-health/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)' \
+              "$RUNNER_TEMP/changed.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No stack changes; skipping."
+            echo "No stack changes; skipping the local stack job."
+          fi
+          if [ "$EVENT" != "pull_request" ] ||
+            grep -qE '^(apps/web/|apps/api/|packages/graphql/|docker/|\.github/workflows/ci\.yml$)' \
+              "$RUNNER_TEMP/changed.txt"; then
+            echo "e2e-stack=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "e2e-stack=false" >> "$GITHUB_OUTPUT"
+            echo "No console, API, GraphQL or stack changes; skipping the web e2e stack journeys."
           fi
       - name: List packages with integration tests
         id: packages
@@ -342,6 +356,66 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces-${{ matrix.shard }}
+          path: apps/web/test-results/
+          retention-days: 7
+
+  # Section 17 journeys (apps/web/e2e/journeys) against `pnpm dev` on the compose stack:
+  # the real API, worker and console, signing in through mock-oauth2-server. e2e/stack-run.ts
+  # brings up its own Compose project on random free ports, runs the journeys on one worker
+  # and takes everything down afterwards. Locally it needs about 12 GB; the runner has 16 GB.
+  # Not a required check yet.
+  web-e2e-stack:
+    name: web e2e stack
+    needs: stack-plan
+    if: needs.stack-plan.outputs.e2e-stack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Turborepo cache (restore only; verify (rest) saves it)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-rest-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-rest-
+            turbo-${{ runner.os }}-
+      - name: Playwright browser cache
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @spur/web exec playwright install --with-deps chromium
+      # As in web e2e: apt only when a library Chromium links against is missing.
+      - name: Install Chromium system libraries if any are missing
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: |
+          missing=$(find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell \) \
+            -exec ldd {} \; | grep 'not found' | sort -u || true)
+          if [ -n "$missing" ]; then
+            printf 'Missing libraries:\n%s\n' "$missing"
+            pnpm --filter @spur/web exec playwright install-deps chromium
+          else
+            echo "Every library Chromium links against is present."
+          fi
+      - name: Pull images
+        run: docker compose -f docker/compose.yaml pull --quiet
+      - name: Stack journeys
+        run: pnpm test:e2e:stack
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-e2e-stack
           path: apps/web/test-results/
           retention-days: 7
 
