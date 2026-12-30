@@ -17,7 +17,10 @@ export function newNonce(): string {
 export function contentSecurityPolicy(
   nonce: string,
   storageOrigins: readonly string[],
-  /** Where the sign-out form may be redirected: the Cognito hosted domain (WP-603b). */
+  /**
+   * Where a form may be redirected: the Cognito hosted domain for sign-out (WP-603b) and, on the
+   * sign-in page, the issuer for the email step (WP-810).
+   */
   signOutOrigins: readonly string[] = [],
 ): string {
   return [
