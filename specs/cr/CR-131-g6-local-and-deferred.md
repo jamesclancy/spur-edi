@@ -1,8 +1,8 @@
 # CR-131: Split Gate G6 into G6-local (now) and G6-full on AWS (deferred)
 
-Raised by: Planner (gate change) · Date: 2026-12-30 · Status: proposed. The spec owner
-decided on 2026-12-30 to defer the full-scale AWS run and to verify locally where possible. This CR
-proposes how to do that. It does not edit section 17 or section 18, which the spec owner owns.
+Raised by: Planner (gate change) · Date: 2026-12-30 · Status: approved by the spec owner
+on 2026-12-30, with Q-1092, Q-1093 and Q-1094. The spec owner decided the same day to defer the
+full-scale AWS run and to verify locally where possible; this CR sets out how. It does not edit section 17 or section 18, which the spec owner owns.
 Frozen contracts: none. This CR changes no code, schema or contract.
 Changes: section 17 "Phase gates" (the G6 row, proposed text below); `docs/runbooks/g6-verification.md`
 (a note at the top and a "Local equivalent" line in each step; the steps themselves do not change);
@@ -282,6 +282,13 @@ Section 18's phase diagram and the WP-608 row stay as they are; the G6 node read
 3. Approve the local load rates and the pass reading (section 3).
 4. Decide whether to run the optional smoke test (section 4).
 5. Answer Q-1092 to Q-1094.
+
+## Decision
+
+Approved by the spec owner on 2026-12-30, as proposed: the split and its trigger, the
+three-way grouping, the local load rates and pass reading, and the readings of Q-1092, Q-1093 and
+Q-1094. The optional smoke test (section 4) stays optional. Section 17's G6 row is to be updated
+with the text in section 7.
 
 ## Sources consulted
 
