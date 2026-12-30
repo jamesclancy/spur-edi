@@ -3,6 +3,7 @@ import {
   createAwsAdapters,
   createAwsLambdaEventInvoke,
   createAwsLambdaInvoke,
+  createCognitoIdentityProviderAdmin,
   createLambdaChannelTester,
   deploymentBucketsOf,
   parseAwsChannelEnv,
@@ -12,6 +13,7 @@ import {
   createAdapters,
   type LocalAdapterSet,
   type Logger,
+  MemoryIdentityProviderAdmin,
   OidcTokenVerifier,
   OidcUserinfoClient,
 } from '@spur/adapters-local';
@@ -31,6 +33,7 @@ import {
   type ReceiveDeps,
   type RunFunctions,
 } from '@spur/engine';
+import type { IdentityProviderAdmin } from '@spur/ports';
 import { dbAuditWriter } from './audit.ts';
 import { createAuthenticator } from './auth.ts';
 import { apiChannelClients, apiChannelRegistry } from './channel-registry.ts';
@@ -141,6 +144,31 @@ export function importRunnerFor(
     });
 }
 
+/**
+ * WP-809 (CR-091): tenant identity providers on the pool under `aws`, when the pool and the
+ * console's app client are set; in memory under `local` and `memory`, where the mock OAuth server
+ * stands in for every provider. Null refuses provider changes.
+ */
+export function identityProviderAdminFor(
+  env: Pick<
+    ApiEnv,
+    'SPUR_RUNTIME' | 'SPUR_COGNITO_USER_POOL_ID' | 'SPUR_COGNITO_CONSOLE_CLIENT_ID'
+  >,
+  aws: { SPUR_AWS_REGION: string } | undefined,
+  logger: Logger,
+): IdentityProviderAdmin | null {
+  if (aws === undefined) return new MemoryIdentityProviderAdmin();
+  const userPoolId = env.SPUR_COGNITO_USER_POOL_ID;
+  const clientId = env.SPUR_COGNITO_CONSOLE_CLIENT_ID;
+  if (userPoolId === undefined || clientId === undefined) return null;
+  return createCognitoIdentityProviderAdmin({
+    region: aws.SPUR_AWS_REGION,
+    userPoolId,
+    clientId,
+    logger,
+  });
+}
+
 /** What the API and the `import` function build alike from the environment. */
 function buildCore(
   source: Record<string, string | undefined>,
@@ -210,6 +238,8 @@ function buildCore(
     // WP-804: invitation emails through the runtime's Mailer, with links to this console.
     mailer: adapters.mailer,
     consoleUrl: consoleUrlOf(env),
+    // WP-809: tenant identity providers through the port (CR-091).
+    identityProviders: identityProviderAdminFor(env, aws, logger),
     // CR-042: under `aws` an alert webhook URL must be https.
     httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
     channelRegistry,

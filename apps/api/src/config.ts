@@ -69,6 +69,19 @@ export const apiEnvSchema = z
      * and without it invitations to new emails are refused.
      */
     SPUR_CONSOLE_URL: z.url().optional(),
+    /**
+     * Under `aws`, the shared user pool and the console's app client that tenant identity
+     * providers are created on and offered through (WP-809, CR-091). Without both, provider
+     * changes are refused with a UserError. Ignored under `local` and `memory`.
+     */
+    SPUR_COGNITO_USER_POOL_ID: z
+      .string()
+      .regex(/^[\w-]+_[0-9a-zA-Z]+$/, 'Not a user pool id')
+      .optional(),
+    SPUR_COGNITO_CONSOLE_CLIENT_ID: z
+      .string()
+      .regex(/^[\w+]+$/, 'Not an app client id')
+      .optional(),
     /** Requests per minute per API key, and per user and tenant (REQ-API-014, Q-960). */
     ...rateLimitEnvShape,
     /** Cost limit per operation (REQ-API-007, Q-075 point 3). */

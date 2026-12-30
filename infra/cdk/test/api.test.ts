@@ -186,6 +186,39 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     ]);
   });
 
+  it('WP-809 AC6 REQ-SEC-011 only the api role may manage identity providers, only on the pool', () => {
+    const found = Object.entries(synthEnvironment(env).templates).flatMap(([stack, t]) =>
+      identityStatements(t as Template)
+        .filter(({ statement }) =>
+          asArray(statement.Action).some(
+            (a) => a.startsWith('cognito-idp:') && a !== 'cognito-idp:AdminGetUser',
+          ),
+        )
+        .map(({ statement }) => ({ stack, statement })),
+    );
+    expect(found.map((f) => f.stack)).toEqual(['api']);
+    const [statement] = withAction('api', 'cognito-idp:');
+    expect(asArray(statement?.Action).sort()).toEqual(
+      [
+        'CreateIdentityProvider',
+        'DeleteIdentityProvider',
+        'DescribeIdentityProvider',
+        'DescribeUserPoolClient',
+        'UpdateIdentityProvider',
+        'UpdateUserPoolClient',
+      ].map((a) => `cognito-idp:${a}`),
+    );
+    // The pool's ARN, imported from the auth stack: one resource, no wildcard.
+    const poolArn = asArray(statement?.Resource);
+    expect(poolArn).toHaveLength(1);
+    expect(json(poolArn)).toMatch(/UserPool.*Arn/);
+    expect(json(poolArn)).not.toContain('*');
+    expect(withAction('inbound-http', 'cognito-idp:')).toEqual([]);
+    expect(withAction('import', 'cognito-idp:')).toEqual([]);
+    expect(json(variables('api').SPUR_COGNITO_USER_POOL_ID)).toMatch(/UserPool/);
+    expect(json(variables('api').SPUR_COGNITO_CONSOLE_CLIENT_ID)).toMatch(/ConsoleClient/);
+  });
+
   it('REQ-SEC-011 channel secrets: api reads and writes under spur/<env>/channels/, inbound-http only reads', () => {
     const channelActions = (name: string) =>
       withAction(name, 'secretsmanager:')

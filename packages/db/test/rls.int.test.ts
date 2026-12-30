@@ -74,6 +74,9 @@ describe('WP-005 catalogue', () => {
       'route',
       'route_inbound',
       'route_outbound',
+      // CR-091 (WP-809).
+      'tenant_email_domain',
+      'tenant_identity_provider',
       'translation_rule',
     ]);
   });

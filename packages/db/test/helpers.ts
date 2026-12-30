@@ -271,6 +271,17 @@ export async function insertFixtureGraph(owner: pg.Client): Promise<void> {
        VALUES ($1, $2, 'new@test', 'viewer', $3, $4, now(), now() + interval '7 days')`,
       [id(18), t, `hash-${k}`, SHARED_USER_ID],
     );
+    // CR-091 (WP-809): a provider and one claimed domain.
+    await run(
+      `INSERT INTO tenant_identity_provider (tenant_id, name, type, enabled, created_at, updated_at)
+       VALUES ($1, $2, 'oidc', true, now(), now())`,
+      [t, `spur-fixture-${k}`],
+    );
+    await run(
+      `INSERT INTO tenant_email_domain (domain, tenant_id, txt_token, created_at)
+       VALUES ('fixture.example', $1, $2, now())`,
+      [t, `txt-${k}`],
+    );
     await owner.query('COMMIT');
   }
 }

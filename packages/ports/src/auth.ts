@@ -19,6 +19,8 @@ export interface Principal {
    * resolves to no partner is refused at sign-in with FORBIDDEN.
    */
   partnerScope?: string[];
+  /** Users only: the Spur provider name the user signed in through; absent for the platform sign-in. */
+  identityProvider?: string;
 }
 
 export interface TokenVerifier {

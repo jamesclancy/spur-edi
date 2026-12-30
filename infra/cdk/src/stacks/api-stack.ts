@@ -90,6 +90,16 @@ export function apiEntryFor(env: EnvironmentName): FunctionEntry & {
     : api;
 }
 
+/** The Cognito actions of the `IdentityProviderAdmin` adapter (WP-809, REQ-SEC-011). */
+export const IDENTITY_PROVIDER_ACTIONS = [
+  'CreateIdentityProvider',
+  'UpdateIdentityProvider',
+  'DeleteIdentityProvider',
+  'DescribeIdentityProvider',
+  'DescribeUserPoolClient',
+  'UpdateUserPoolClient',
+] as const;
+
 /**
  * One line of JSON per request (REQ-CON-008): no body, no header and nothing an authorizer or
  * API key adds, so no credential reaches the log.
@@ -213,6 +223,9 @@ export class ApiStack extends SpurStack {
         SPUR_CHANNEL_TEST_FUNCTION: workers.functions.channelTest.function.functionName,
         // WP-720, Q-750: `applyConfigImport` runs the import there.
         SPUR_IMPORT_FUNCTION: this.importFn.function.functionName,
+        // WP-809, CR-091: tenant identity providers on the pool, offered by the console client.
+        SPUR_COGNITO_USER_POOL_ID: props.auth.userPool.userPoolId,
+        SPUR_COGNITO_CONSOLE_CLIENT_ID: props.auth.clientId,
       },
     });
     this.inboundHttp = new SpurFunction(this, 'InboundHttp', {
@@ -253,8 +266,17 @@ export class ApiStack extends SpurStack {
    * poll group, the search domain, the connection test function and the import function.
    */
   private grantApi(props: ApiStackProps): void {
-    const { data, search, workers } = props;
+    const { auth, data, search, workers } = props;
     const role = this.api.role;
+    // WP-809 deliverable 5 (CR-091): tenant identity providers on this pool only, and the
+    // console client's supported providers. No user, group or pool settings action.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: IDENTITY_PROVIDER_ACTIONS.map((a) => `cognito-idp:${a}`),
+        resources: [auth.userPool.userPoolArn],
+      }),
+    );
     workers.grantTable(role, 'all', { scan: true });
     workers.grantObjects(role);
     // Manual polls (ingest), retries and reprocessing (process), resends (deliver).

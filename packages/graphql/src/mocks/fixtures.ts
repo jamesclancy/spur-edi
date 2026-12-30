@@ -1,3 +1,4 @@
+import { emailDomainRec, identityProviderName } from '../identity-providers.ts';
 import { hashInvitationToken } from '../invitations.ts';
 import type { MockArtifactRec, TenantData, World } from '../records.ts';
 import { MOCK_TEST_FILE_KEYS, MOCK_TEST_IDS } from './mapping-tests.ts';
@@ -697,6 +698,17 @@ export function createMockWorld(): World {
         revokedAt: null,
       },
     ],
+    // CR-091: acme's SAML provider is on, with acme.example verified.
+    identityProviders: {
+      [acme]: {
+        name: identityProviderName(acme),
+        type: 'saml',
+        enabled: true,
+        domains: [
+          emailDomainRec({ domain: 'acme.example', txtToken: 'fixture-acme-txt', verified: true }),
+        ],
+      },
+    },
     data: {
       [acme]: acmeData(),
       [globex]: {

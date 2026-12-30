@@ -21,6 +21,13 @@ export const NO_TENANT = '00000000-0000-0000-0000-000000000000';
 /** What a request is counted as: a GraphQL request, or a synchronous REST call (REQ-API-015). */
 export type RateLimitBucket = 'graphql' | 'sync';
 
+/**
+ * CR-091 (WP-809 AC4): requests without credentials (`signInOptions` only) share one window per
+ * deployment, as they carry no key, user or tenant to count by; the WAF still limits each client
+ * address (Q-694). SPEC-Q-1065
+ */
+export const SIGN_IN_OPTIONS_PER_MINUTE = 600;
+
 export type RateLimitDecision = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 export interface RateLimiter {
@@ -40,9 +47,11 @@ export interface RateLimiterDeps {
   metrics: RateLimitMetricsSink;
   /** Default `RATE_LIMIT_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** Anonymous requests per minute for the deployment; default `SIGN_IN_OPTIONS_PER_MINUTE`. */
+  anonymousPerMinute?: number;
 }
 
-type PrincipalKind = 'api-key' | 'user';
+type PrincipalKind = 'api-key' | 'user' | 'anonymous';
 
 /** The window entry of one principal, bucket and minute, and the seconds to the next window. */
 export function rateLimitWindow(
@@ -52,8 +61,17 @@ export function rateLimitWindow(
 ): { tenantId: string; key: string; principalKind: PrincipalKind; retryAfterSeconds: number } {
   // A key principal always has its id; without one it is counted as its creator, still limited.
   const principalKind: PrincipalKind =
-    principal.kind === 'api-key' && principal.apiKeyId !== undefined ? 'api-key' : 'user';
-  const id = principalKind === 'api-key' ? principal.apiKeyId : principal.userId;
+    principal.kind === 'anonymous'
+      ? 'anonymous'
+      : principal.kind === 'api-key' && principal.apiKeyId !== undefined
+        ? 'api-key'
+        : 'user';
+  const id =
+    principalKind === 'api-key'
+      ? principal.apiKeyId
+      : principalKind === 'anonymous'
+        ? 'all'
+        : principal.userId;
   const minute = now.toISOString().slice(0, 16).replace(/[-T:]/g, '');
   const prefix = bucket === 'sync' ? 'sync:' : '';
   const intoMinuteMs = now.getTime() % 60_000;
@@ -93,8 +111,12 @@ function emfLine(clock: Clock, name: string, principalKind: PrincipalKind): stri
  */
 export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
   const timeoutMs = deps.timeoutMs ?? RATE_LIMIT_TIMEOUT_MS;
-  const limitOf = (bucket: RateLimitBucket) =>
-    bucket === 'sync' ? deps.limits.syncPerMinute : deps.limits.graphqlPerMinute;
+  const limitOf = (bucket: RateLimitBucket, principal: Principal) =>
+    principal.kind === 'anonymous'
+      ? (deps.anonymousPerMinute ?? SIGN_IN_OPTIONS_PER_MINUTE)
+      : bucket === 'sync'
+        ? deps.limits.syncPerMinute
+        : deps.limits.graphqlPerMinute;
 
   /** `work`, or LimiterTimeout after `timeoutMs`; a late rejection has nobody waiting for it. */
   async function within<T>(work: Promise<T>): Promise<T> {
@@ -119,7 +141,7 @@ export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
         const answer = await within(
           deps.tracking.incrementState(window.tenantId, RATE_LIMIT_NAMESPACE, window.key, {
             by: 1,
-            max: limitOf(bucket),
+            max: limitOf(bucket, principal),
             ttlSeconds: RATE_LIMIT_TTL_SECONDS,
           }),
         );

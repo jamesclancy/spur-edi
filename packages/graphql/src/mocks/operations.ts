@@ -47,6 +47,7 @@ const QUERY_ARGS: Record<string, Record<string, unknown>> = {
   stats: { from, to, bucket: 'HOUR' },
   webhookDeliveries: { subscriptionId: I.webhook[0] },
   invitationPreview: { token: MOCK_INVITATION_TOKEN },
+  signInOptions: { email: 'otto@acme.example' },
 };
 
 /** Valid arguments for every mutation, in an order that also works against one shared world. */
@@ -142,6 +143,14 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   resendInvitation: { id: I.invitation[0] },
   revokeInvitation: { id: I.invitation[0] },
   acceptInvitation: { token: MOCK_INVITATION_TOKEN },
+  // CR-091 (WP-809): the provider first, then a domain claimed and verified, removed last.
+  setTenantIdentityProvider: {
+    input: { type: 'SAML', url: 'https://idp.acme.example/saml/metadata' },
+  },
+  setTenantIdentityProviderEnabled: { enabled: true },
+  claimEmailDomain: { domain: 'acme.example' },
+  verifyEmailDomain: { domain: 'acme.example' },
+  removeTenantIdentityProvider: {},
   // CR-041: turning it off needs no MFA session, so the stub principal's call succeeds.
   setTenantMfaRequired: { required: false },
   // CR-094: turned off, so the mock world keeps MCP payload access off.

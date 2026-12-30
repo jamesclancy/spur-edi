@@ -5,6 +5,7 @@ import {
   describeBlobStore,
   describeClock,
   describeConfigSnapshots,
+  describeIdentityProviderAdmin,
   describeJobQueue,
   describeMailer,
   describeScheduleStore,
@@ -21,6 +22,7 @@ import {
   type Logger,
   MemoryBlobStore,
   MemoryConfigSnapshots,
+  MemoryIdentityProviderAdmin,
   MemoryJobQueue,
   MemoryMailer,
   MemoryScheduleStore,
@@ -128,6 +130,11 @@ describeClock('test clock', async () => ({ clock: new TestClock() }));
 describeMailer('memory adapter', async () => {
   const mailer = new MemoryMailer();
   return { mailer, sent: async () => mailer.sent };
+});
+
+describeIdentityProviderAdmin('memory adapter', async () => {
+  const admin = new MemoryIdentityProviderAdmin();
+  return { admin, state: async () => admin.snapshot() };
 });
 
 describeTokenVerifier('static adapter', async () => {

@@ -58,6 +58,33 @@
       "unique": [["token_hash"]],
       "checks": {}
     },
+    "tenant_identity_provider": {
+      "$comment": "CR-091 (WP-809).",
+      "columns": {
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "name": { "type": "text", "nullable": false, "default": null },
+        "type": { "type": "text", "nullable": false, "default": null },
+        "enabled": { "type": "bool", "nullable": false, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null },
+        "updated_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["tenant_id"],
+      "unique": [["name"]],
+      "checks": {}
+    },
+    "tenant_email_domain": {
+      "$comment": "CR-091 (WP-809); keyed by tenant and domain (Q-1066).",
+      "columns": {
+        "domain": { "type": "text", "nullable": false, "default": null },
+        "tenant_id": { "type": "uuid", "nullable": false, "default": null },
+        "txt_token": { "type": "text", "nullable": false, "default": null },
+        "verified_at": { "type": "timestamptz", "nullable": true, "default": null },
+        "created_at": { "type": "timestamptz", "nullable": false, "default": null }
+      },
+      "primaryKey": ["tenant_id", "domain"],
+      "unique": [],
+      "checks": {}
+    },
     "api_key": {
       "columns": {
         "id": { "type": "uuid", "nullable": false, "default": null },

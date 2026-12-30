@@ -43,6 +43,7 @@ import type {
   RuleRec,
   RunRec,
   RunStatus,
+  TenantIdentityProviderRec,
   TenantRec,
   UserRec,
 } from '../records.ts';
@@ -789,6 +790,51 @@ export interface InvitationsSource {
   ): Promise<AcceptedInvitation | null>;
 }
 
+/** `IdentityProviderInput` after the resolver's checks (CR-091). */
+export interface IdentityProviderWrite {
+  type: 'saml' | 'oidc';
+  /** SAML metadata URL or OIDC issuer: https, without credentials. */
+  url: string;
+  /** OIDC only; both are present for OIDC and absent for SAML. */
+  clientId: string | null;
+  /** Write-only: passed to the IdentityProviderAdmin port, never stored, logged or audited. */
+  clientSecret: string | null;
+}
+
+/**
+ * The tenant's identity provider and email domains (WP-809, CR-091, REQ-SEC-016). Every method
+ * but `signInOptions` sees only the request's tenant (REQ-SEC-001) and audits its change.
+ */
+export interface IdentityProvidersSource {
+  get(): Promise<TenantIdentityProviderRec | null>;
+  /** Creates or replaces the provider through the port under its generated name. */
+  set(
+    input: IdentityProviderWrite,
+    record: RecordAudit,
+  ): Promise<SourceResult<TenantIdentityProviderRec>>;
+  setEnabled(
+    enabled: boolean,
+    record: RecordAudit,
+  ): Promise<SourceResult<TenantIdentityProviderRec>>;
+  /** Removes the provider and its domains; a UserError when there is none. */
+  remove(record: RecordAudit): Promise<SourceResult<null>>;
+  /** Claims a lower-cased, valid domain; claiming it again returns the claim unchanged. */
+  claimDomain(
+    domain: string,
+    record: RecordAudit,
+  ): Promise<SourceResult<TenantIdentityProviderRec>>;
+  /** Verified only when the TXT record holds the claim's value and no tenant verified it. */
+  verifyDomain(
+    domain: string,
+    record: RecordAudit,
+  ): Promise<SourceResult<TenantIdentityProviderRec>>;
+  /**
+   * The provider name for a verified domain (`signInDomainOf`, '' for a non-email) whose provider
+   * is enabled, or null; one lookup for any input.
+   */
+  signInOptions(domain: string): Promise<string | null>;
+}
+
 /** `ConfigScopeInput` with absent lists as empty ones; ids are UUIDs (the resolver checks). */
 export interface ExportScope {
   all: boolean;
@@ -933,6 +979,7 @@ export interface Sources {
   stats: StatsSource;
   admin: AdminSource;
   invitations: InvitationsSource;
+  identityProviders: IdentityProvidersSource;
   bundles: BundlesSource;
   uploads: UploadsSource;
   alerts: AlertRulesSource;

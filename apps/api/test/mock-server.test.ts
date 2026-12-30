@@ -57,9 +57,11 @@ describe('every operation through the Yoga instance in process', () => {
       expect(result.errors).toBeUndefined();
       const value = result.data?.[field];
       expect(value).not.toBeNull();
-      if (value && 'errors' in value) expect(value.errors).toEqual([]);
+      // CR-091: signInOptions answers a scalar.
+      if (value && typeof value === 'object' && 'errors' in value) expect(value.errors).toEqual([]);
       // REQ-API-009: long operations return a running Run at once.
-      if (kind === 'mutation' && value && 'run' in value) expect(value.run?.status).toBe('RUNNING');
+      if (kind === 'mutation' && value && typeof value === 'object' && 'run' in value)
+        expect(value.run?.status).toBe('RUNNING');
     },
   );
 });

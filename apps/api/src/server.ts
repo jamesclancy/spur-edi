@@ -25,9 +25,9 @@ import {
   type World,
 } from '@spur/graphql';
 import type { BlobStore, Clock } from '@spur/ports';
-import { getOperationAST, NoSchemaIntrospectionCustomRule } from 'graphql';
+import { getOperationAST, Kind, NoSchemaIntrospectionCustomRule, parse } from 'graphql';
 import { createYoga, type GraphQLParams, type Plugin, useReadinessCheck } from 'graphql-yoga';
-import type { Authenticator, Session } from './auth.ts';
+import { type Authenticator, anonymousSession, hasCredential, type Session } from './auth.ts';
 import { createMcpCallAudit } from './mcp-audit.ts';
 import { type PersistedDocuments, persistedDocumentKey } from './persisted-documents.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -195,6 +195,29 @@ export function mcpRequestOf(
   return rules.length === 0 ? null : { rules, callId: call?.callId ?? null };
 }
 
+/** The root fields any caller may run without credentials (CR-091). */
+const PUBLIC_FIELDS: ReadonlySet<string> = new Set(['signInOptions', '__typename']);
+
+/**
+ * True when the operation to run is a query whose every root selection is a public field
+ * (WP-809 AC4): only then is a request without credentials answered rather than refused. A
+ * document that does not parse, or uses fragments at the root, is not public.
+ */
+export function isPublicOperation(query: unknown, operationName: string | null | undefined) {
+  if (typeof query !== 'string') return false;
+  try {
+    const op = getOperationAST(parse(query, { maxTokens: 200 }), operationName ?? undefined);
+    return (
+      op?.operation === 'query' &&
+      op.selectionSet.selections.every(
+        (s) => s.kind === Kind.FIELD && PUBLIC_FIELDS.has(s.name.value),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Upload staging over the BlobStore port (REQ-API-005, Q-073). The metadata goes to the store,
  * which signs it into the presigned PUT (CR-025), with `headers` when it signs more (Q-716).
@@ -242,11 +265,16 @@ export function createApiServer(deps: ApiServerDeps) {
     landingPage: false,
     maskedErrors: { maskError: (error) => maskError(error) },
     context: async ({ request, params }) => {
-      const session = await deps.authenticator.authenticate(request.headers);
+      // CR-091: without credentials, only a public operation runs, as the anonymous principal.
+      const session =
+        !hasCredential(request.headers) && isPublicOperation(params.query, params.operationName)
+          ? anonymousSession()
+          : await deps.authenticator.authenticate(request.headers);
       // WP-815: from here on a refused MCP tool call is still audited.
       mcpAudit.authenticated(request, session.principal);
       // After the MCP audit has the caller, so a refused tool call is audited as RATE_LIMITED.
-      // Unauthenticated requests stay under the WAF limits (Q-694); the limiter fails open.
+      // Refused unauthenticated requests stay under the WAF limits (Q-694); anonymous ones share
+      // one deployment window (SPEC-Q-1065). The limiter fails open.
       if (deps.rateLimiter) {
         const decision = await deps.rateLimiter.check(session.principal, 'graphql');
         if (!decision.allowed) throw rateLimited(decision.retryAfterSeconds);

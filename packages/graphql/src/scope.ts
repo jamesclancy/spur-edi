@@ -11,6 +11,7 @@ import type {
   CodeListsSource,
   CountersSource,
   GrammarsSource,
+  IdentityProvidersSource,
   InvitationsSource,
   MappingsSource,
   MappingTestsSource,
@@ -228,6 +229,8 @@ export function scopeSources(
     ...refusedConfigAreas(),
     // Accepting an invitation acts for the signed-in user in the invitation's own tenant.
     invitations: scopeInvitationsSource(sources.invitations),
+    // CR-091: sign-in discovery holds no tenant data; the provider settings are admin only.
+    identityProviders: scopeIdentityProvidersSource(sources.identityProviders),
   };
   return scoped;
 }
@@ -290,6 +293,20 @@ function scopeInvitationsSource(invitations: InvitationsSource): InvitationsSour
     revoke: async () => refuseField(),
     preview: (token, email) => invitations.preview(token, email),
     accept: (token, user, record) => invitations.accept(token, user, record),
+  };
+  return scoped;
+}
+
+function scopeIdentityProvidersSource(providers: IdentityProvidersSource): IdentityProvidersSource {
+  const r = refuseField;
+  const scoped: Exhaustive<IdentityProvidersSource> = {
+    get: r,
+    set: r,
+    setEnabled: r,
+    remove: r,
+    claimDomain: r,
+    verifyDomain: r,
+    signInOptions: (domain) => providers.signInOptions(domain),
   };
   return scoped;
 }

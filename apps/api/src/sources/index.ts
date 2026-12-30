@@ -6,6 +6,7 @@ import {
   createChannelsRepository,
   createCodeListsRepository,
   createGrammarsRepository,
+  createIdentityProvidersRepository,
   createInvitationsRepository,
   createMappingsRepository,
   createMembersRepository,
@@ -21,6 +22,7 @@ import type {
   Clock,
   CompiledChannel,
   ConfigSnapshots,
+  IdentityProviderAdmin,
   Mailer,
   ScriptRuntime,
   SearchIndex,
@@ -43,6 +45,11 @@ import { configPublisher } from './config-shared.ts';
 import { trackingCountersSource } from './counters.ts';
 import { routeDryRun } from './dry-run.ts';
 import { databaseGrammarsSource } from './grammars.ts';
+import {
+  databaseIdentityProvidersSource,
+  systemTxtResolver,
+  type TxtResolver,
+} from './identity-providers.ts';
 import { databaseInvitationsSource } from './invitations.ts';
 import { databaseMappingsSource, databaseMappingTestsSource } from './mappings.ts';
 import {
@@ -83,6 +90,13 @@ export interface RealSourcesDeps {
    * new emails, as no link can be built.
    */
   consoleUrl?: string | null;
+  /**
+   * Tenant identity providers (WP-809, CR-091): Cognito under `aws`, memory otherwise. Absent or
+   * null refuses every provider change with a UserError.
+   */
+  identityProviders?: IdentityProviderAdmin | null;
+  /** DNS TXT lookups for domain verification; the system resolver when absent (tests inject). */
+  resolveTxt?: TxtResolver;
   /** Channel secrets (REQ-CH-004), alert webhook URLs (CR-042) and event webhooks (CR-092). */
   secrets: SecretStore;
   /** Set under runtime `aws`: alert and event webhook URLs must be `https` (CR-042, CR-092). */
@@ -241,6 +255,13 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     clock: deps.clock,
     consoleUrl: deps.consoleUrl ?? null,
   };
+  const identityProviders = {
+    db: deps.db,
+    repo: createIdentityProvidersRepository(deps.db),
+    admin: deps.identityProviders ?? null,
+    resolveTxt: deps.resolveTxt ?? systemTxtResolver(),
+    clock: deps.clock,
+  };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {
     ...deps.engine,
@@ -256,6 +277,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     rules: databaseRulesSource(rules, principal.tenantId),
     admin: databaseAdminSource(repos, principal.tenantId, deps.clock),
     invitations: databaseInvitationsSource(invitations, principal.tenantId),
+    identityProviders: databaseIdentityProvidersSource(identityProviders, principal.tenantId),
     counters: trackingCountersSource(deps.tracking, principal.tenantId),
     runs: trackingRunsSource(monitoring, principal.tenantId),
     ...(engine ? { actions: engineActionsSource(engine, principal) } : {}),

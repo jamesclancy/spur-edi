@@ -9,6 +9,7 @@ export * from './aws-adapters.ts';
 export * from './aws-errors.ts';
 export * from './bootstrap.ts';
 export * from './channel-test.ts';
+export * from './cognito-identity-providers.ts';
 export * from './database-url.ts';
 export * from './dynamo-item-table.ts';
 export * from './eventbridge-schedule-store.ts';

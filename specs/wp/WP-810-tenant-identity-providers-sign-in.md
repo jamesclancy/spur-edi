@@ -36,6 +36,16 @@ and auth path; the sign-in route handlers (WP-535).
   admin adds the provider and a domain (TXT check stubbed by the local adapter), a user of that domain
   signs in through it; axe finds no serious issue.
 
+## Blocking before go-live (Q-1067c)
+Tenant SSO must not be enabled in any real environment until this is fixed (spec owner, 2026-12-30).
+WP-810, or a small dedicated WP, makes auth-stack deploys preserve tenant providers on the console
+app client: today a deploy writes back the template's `SupportedIdentityProviders` and drops them.
+The fix (the API owns the list, or re-applies the enabled providers from the database) also covers:
+- WP-809 review note 1: concurrent `setEnabled` calls read and write the shared provider list, so one
+  tenant's toggle can drop another tenant's provider while both rows say enabled.
+- WP-809 review note 4: until deliverable 1 binds the provider in the token path, an enabled tenant
+  provider on the shared pool can assert any verified email.
+
 ## Test plan
 Verifier and auth tests with crafted tokens; trigger unit test; component tests; one Playwright
 journey.

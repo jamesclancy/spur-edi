@@ -16,7 +16,11 @@ import type { Loaders, Sources } from './sources/index.ts';
  * and the membership table, never from client input alone (REQ-SEC-001, Q-070).
  */
 export interface Principal {
-  kind: 'user' | 'api-key';
+  /**
+   * `anonymous` only for a request without credentials whose every root field is public
+   * (`signInOptions`, CR-091); it has no tenant and no role, and `userId` is ''.
+   */
+  kind: 'user' | 'api-key' | 'anonymous';
   /** app_user id; for an API key, the user who created it. */
   userId: string;
   /** Null until a tenant is chosen (Q-070): only `me` resolves then. */
@@ -77,6 +81,8 @@ export interface SpurContext {
 export interface AuthScopes {
   /** Any verified caller, with or without a tenant (`me`, Q-070). */
   authenticated: boolean;
+  /** Anyone, signed in or not: `signInOptions` only (CR-091, rate limited by the API). */
+  public: boolean;
   admin: boolean;
   developer: boolean;
   operator: boolean;
@@ -115,7 +121,8 @@ export const builder = new SchemaBuilder<{
     authScopes: ({ principal: p }) => {
       const role = p.tenantId === null ? null : p.role;
       return {
-        authenticated: true,
+        authenticated: p.kind !== 'anonymous',
+        public: true,
         admin: hasRole(role, 'admin'),
         developer: hasRole(role, 'developer'),
         operator: hasRole(role, 'operator'),

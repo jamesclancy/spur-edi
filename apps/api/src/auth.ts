@@ -94,6 +94,26 @@ export function profileOf(info: Userinfo): Profile {
 
 type Credential = { kind: 'api-key'; key: string } | { kind: 'bearer'; token: string };
 
+/** True when the request sends an API key or a bearer token, valid or not. */
+export const hasCredential = (headers: Headers): boolean => credentialOf(headers) !== null;
+
+/**
+ * The session of a request without credentials whose every root field is public (CR-091:
+ * `signInOptions`). No tenant, no role and no identity: every other field refuses it.
+ */
+export function anonymousSession(): Session {
+  return {
+    principal: { kind: 'anonymous', userId: '', tenantId: null, role: null },
+    identity: {
+      getUsers: async (ids) => ids.map(() => null),
+      getTenants: async (ids) => ids.map(() => null),
+      membershipsOfUser: async () => [],
+      mfaRequired: async () => false,
+      mcpPayloadAccess: async () => false,
+    },
+  };
+}
+
 function credentialOf(headers: Headers): Credential | null {
   const apiKey = headers.get(API_KEY_HEADER)?.trim();
   if (apiKey) return { kind: 'api-key', key: apiKey };

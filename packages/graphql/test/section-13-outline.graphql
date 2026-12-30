@@ -44,6 +44,8 @@ type Query {
   webhookDeliveries(subscriptionId: ID!, first: Int, after: String): WebhookDeliveryConnection!   # CR-092
   invitations: [Invitation!]!   # CR-089
   invitationPreview(token: String!): InvitationPreview   # CR-089
+  tenantIdentityProvider: TenantIdentityProvider   # CR-091
+  signInOptions(email: String!): String   # CR-091
 }
 
 type Mutation {
@@ -83,6 +85,11 @@ type Mutation {
   resendInvitation(id: ID!): InvitationPayload!   # CR-089
   revokeInvitation(id: ID!): DeletePayload!   # CR-089
   acceptInvitation(token: String!): InvitationPayload!   # CR-089
+  setTenantIdentityProvider(input: IdentityProviderInput!): IdentityProviderPayload!   # CR-091
+  setTenantIdentityProviderEnabled(enabled: Boolean!): IdentityProviderPayload!   # CR-091
+  removeTenantIdentityProvider: IdentityProviderPayload!   # CR-091
+  claimEmailDomain(domain: String!): IdentityProviderPayload!   # CR-091
+  verifyEmailDomain(domain: String!): IdentityProviderPayload!   # CR-091
   createApiKey(name: String!, scopes: [String!]!): ApiKeySecret!
   setTenantMfaRequired(required: Boolean!): TenantPayload!   # CR-041
   setTenantMcpPayloadAccess(enabled: Boolean!): TenantPayload!   # CR-094

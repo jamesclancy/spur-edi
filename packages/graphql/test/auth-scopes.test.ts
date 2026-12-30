@@ -36,6 +36,12 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose' | 'authenticated'> = {
   setTenantMfaRequired: MATRIX.access,
   // CR-094, section 15 "Turn on MCP payload access for the tenant": Admin only.
   setTenantMcpPayloadAccess: MATRIX.access,
+  // CR-091, section 14 "Sign-in" screen: Admin only.
+  setTenantIdentityProvider: MATRIX.access,
+  setTenantIdentityProviderEnabled: MATRIX.access,
+  removeTenantIdentityProvider: MATRIX.access,
+  claimEmailDomain: MATRIX.access,
+  verifyEmailDomain: MATRIX.access,
   setAlertRuleWebhook: MATRIX.secrets,
   // Section 15 webhook row (CR-092): admin only.
   upsertWebhookSubscription: MATRIX.access,

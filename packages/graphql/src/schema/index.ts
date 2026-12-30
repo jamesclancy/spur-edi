@@ -6,6 +6,7 @@ import { guardScopedFields } from '../scope-fields.ts';
 import './common.ts';
 import './admin.ts';
 import './invitations.ts';
+import './identity-providers.ts';
 import './partners.ts';
 import './channels.ts';
 import './routes.ts';

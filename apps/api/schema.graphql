@@ -108,6 +108,11 @@ enum ConfigChangeAction {
   DELETE
 }
 
+enum IdentityProviderType {
+  SAML
+  OIDC
+}
+
 enum GrammarStatus {
   DRAFT
   PUBLISHED
@@ -305,6 +310,19 @@ input ConfigScopeInput {
 input MembershipScopeInput {
   partnerIds: [ID!]
   partnerGroupIds: [ID!]
+}
+
+input IdentityProviderInput {
+  type: IdentityProviderType!
+
+  """SAML metadata URL, or OIDC issuer URL; https only."""
+  url: String!
+  clientId: String
+
+  """
+  Write-only; passed to the identity provider service, never stored by Spur or returned.
+  """
+  clientSecret: String
 }
 
 input RuleFilter {
@@ -874,6 +892,24 @@ type InvitationPreview {
   expiresAt: DateTime!
 }
 
+type EmailDomain {
+  domain: String!
+  verified: Boolean!
+  txtRecordName: String!
+  txtRecordValue: String!
+}
+
+type TenantIdentityProvider {
+  type: IdentityProviderType!
+  enabled: Boolean!
+  domains: [EmailDomain!]!
+}
+
+type IdentityProviderPayload {
+  provider: TenantIdentityProvider
+  errors: [UserError!]!
+}
+
 type TranslationRule {
   id: ID!
   fromEditype: Editype!
@@ -1182,6 +1218,14 @@ type Query {
   Any signed-in user. Same NOT_FOUND for a wrong, used, revoked or expired token.
   """
   invitationPreview(token: String!): InvitationPreview
+
+  """Admin."""
+  tenantIdentityProvider: TenantIdentityProvider
+
+  """
+  No authentication; rate limited. The provider to offer for this email, or null; same shape for any unknown input.
+  """
+  signInOptions(email: String!): String
   translationRules(filter: RuleFilter): [TranslationRule!]!
   resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
   grammars(editype: Editype, search: String): [Grammar!]!
@@ -1257,6 +1301,11 @@ type Mutation {
   Signed-in user whose verified email equals the invited one (REQ-SEC-014).
   """
   acceptInvitation(token: String!): InvitationPayload!
+  setTenantIdentityProvider(input: IdentityProviderInput!): IdentityProviderPayload!
+  setTenantIdentityProviderEnabled(enabled: Boolean!): IdentityProviderPayload!
+  removeTenantIdentityProvider: IdentityProviderPayload!
+  claimEmailDomain(domain: String!): IdentityProviderPayload!
+  verifyEmailDomain(domain: String!): IdentityProviderPayload!
   upsertTranslationRule(input: TranslationRuleInput!): TranslationRulePayload!
   saveGrammarDraft(input: GrammarInput!): GrammarPayload!
   publishGrammar(id: ID!): GrammarPayload!

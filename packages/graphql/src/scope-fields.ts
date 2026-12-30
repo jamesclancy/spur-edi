@@ -43,7 +43,11 @@ export const ROOT_SCOPE_CLASSES: Readonly<Record<string, ScopeClass>> = {
      Mutation.discardArtifacts`,
   ),
   // The caller's own user, memberships and invitations.
-  ...classes('free', 'Query.me Query.invitationPreview Mutation.acceptInvitation'),
+  // CR-091: sign-in discovery answers anyone and holds no tenant data.
+  ...classes(
+    'free',
+    'Query.me Query.invitationPreview Mutation.acceptInvitation Query.signInOptions',
+  ),
   // Runs carry no partner (WP-806 follow-up, Q-1041); runRoute and submitInbound name
   // config a scoped member cannot read (Q-1036).
   ...classes('forbidden', 'Query.runs Query.run Mutation.runRoute Mutation.submitInbound'),
@@ -73,7 +77,9 @@ export const ROOT_SCOPE_CLASSES: Readonly<Record<string, ScopeClass>> = {
      Query.apiKeys Query.invitations Mutation.setRole Mutation.setMemberScope
      Mutation.removeMember Mutation.createApiKey Mutation.revokeApiKey
      Mutation.setTenantMfaRequired Mutation.setTenantMcpPayloadAccess Mutation.inviteUser
-     Mutation.resendInvitation Mutation.revokeInvitation`,
+     Mutation.resendInvitation Mutation.revokeInvitation Query.tenantIdentityProvider
+     Mutation.setTenantIdentityProvider Mutation.setTenantIdentityProviderEnabled
+     Mutation.removeTenantIdentityProvider Mutation.claimEmailDomain Mutation.verifyEmailDomain`,
   ),
 };
 

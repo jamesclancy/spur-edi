@@ -388,6 +388,7 @@ describe('WP-505 tracking counters source', () => {
       'codeLists',
       'counters',
       'grammars',
+      'identityProviders',
       'invitations',
       'mappingTests',
       'mappings',

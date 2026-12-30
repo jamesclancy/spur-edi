@@ -25,6 +25,7 @@ export * from './bundles.ts';
 export * from './config-audit.ts';
 export { type ContextInput, createContext, emptyTenantData, tenantIdOf } from './context.ts';
 export * from './errors.ts';
+export * from './identity-providers.ts';
 export * from './invitations.ts';
 export * from './limits.ts';
 export * from './log.ts';

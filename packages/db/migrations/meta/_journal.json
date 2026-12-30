@@ -64,6 +64,13 @@
       "when": 1798700000000,
       "tag": "0008_membership_scope_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0009_tenant_identity_providers",
+      "breakpoints": true
     }
   ]
 }

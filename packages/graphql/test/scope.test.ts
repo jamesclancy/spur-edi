@@ -73,6 +73,7 @@ const AREAS = [
   'stats',
   'admin',
   'invitations',
+  'identityProviders',
   'bundles',
   'uploads',
   'alerts',
@@ -305,9 +306,16 @@ describe('REQ-SEC-015 WP-807 the partners wrapper and the refused config areas',
     expect(Object.keys(areas).sort()).toEqual(
       AREAS.filter(
         (a) =>
-          !['identity', 'partners', 'runs', 'actions', 'stats', 'invitations', 'uploads'].includes(
-            a,
-          ),
+          ![
+            'identity',
+            'partners',
+            'runs',
+            'actions',
+            'stats',
+            'invitations',
+            'identityProviders',
+            'uploads',
+          ].includes(a),
       ).sort(),
     );
     let members = 0;
@@ -334,6 +342,22 @@ describe('REQ-SEC-015 WP-807 the partners wrapper and the refused config areas',
     await expect(wrapped.invitations.list()).rejects.toMatchObject({
       message: SCOPED_FIELD_MESSAGE,
     });
+  });
+});
+
+describe('WP-809 REQ-SEC-015 a scoped principal and identity providers', () => {
+  it('WP-809 AC5 a scoped principal gets sign-in discovery only; every setting refuses', async () => {
+    const keys = ['get', 'set', 'setEnabled', 'remove', 'claimDomain', 'verifyDomain'];
+    const identityProviders = stub<Sources['identityProviders']>([...keys, 'signInOptions']);
+    const wrapped = scopeSources(
+      { ...stub<Sources>(AREAS), identityProviders },
+      { partnerScope: P },
+    );
+    expect(await wrapped.identityProviders.signInOptions('acme.example')).toBeNull();
+    for (const key of keys) {
+      const member = wrapped.identityProviders[key as 'get'] as () => unknown;
+      expect(() => member()).toThrow(SCOPED_FIELD_MESSAGE);
+    }
   });
 });
 

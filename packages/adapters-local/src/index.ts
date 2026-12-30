@@ -3,6 +3,7 @@ export * from './blob-memory.ts';
 export * from './clock.ts';
 export * from './config-memory.ts';
 export * from './create-adapters.ts';
+export * from './identity-memory.ts';
 export * from './logger.ts';
 export * from './mail-memory.ts';
 export * from './mail-smtp.ts';

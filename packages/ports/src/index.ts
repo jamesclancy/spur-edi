@@ -2,6 +2,7 @@ export type * from './auth.ts';
 export type * from './blob.ts';
 export type * from './clock.ts';
 export type * from './config.ts';
+export type * from './identity.ts';
 export type * from './mail.ts';
 export * from './queue.ts';
 export * from './runtime.ts';

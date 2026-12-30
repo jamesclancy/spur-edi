@@ -71,6 +71,23 @@ export interface MockInvitationRec extends InvitationRec {
   acceptedAt: string | null;
   revokedAt: string | null;
 }
+/** CR-091: an email domain claimed for the tenant's identity provider. */
+export interface EmailDomainRec {
+  domain: string;
+  verified: boolean;
+  txtRecordName: string;
+  txtRecordValue: string;
+}
+/** CR-091: the tenant's provider; never its URL, client id or client secret. */
+export interface TenantIdentityProviderRec {
+  type: 'saml' | 'oidc';
+  enabled: boolean;
+  domains: EmailDomainRec[];
+}
+/** The mock world's provider of one tenant, with its generated name (CR-091). */
+export interface MockIdentityProviderRec extends TenantIdentityProviderRec {
+  name: string;
+}
 export interface ApiKeyRec {
   id: Id;
   name: string;
@@ -396,5 +413,7 @@ export interface World {
   memberships: MembershipRec[];
   /** Invitations of every tenant (CR-089): accepting one crosses tenants. Absent means none. */
   invitations?: MockInvitationRec[];
+  /** CR-091: identity providers by tenant id; discovery crosses tenants. Absent means none. */
+  identityProviders?: Record<Id, MockIdentityProviderRec>;
   data: Record<Id, TenantData>;
 }

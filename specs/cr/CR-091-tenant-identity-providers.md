@@ -54,6 +54,13 @@ tenant_email_domain (domain text pk, tenant_id, txt_token text, verified_at time
 unverified claim never blocks another tenant. Sign-in discovery reads `tenant_email_domain` through one
 `SECURITY DEFINER` function that returns only the provider name of a verified, enabled domain.
 
+**Amendment (2026-12-30, Q-1066).** Approved by the spec owner. `tenant_email_domain` is
+keyed on `(tenant_id, domain)`, not `domain`, so an unverified claim never blocks another tenant. A
+partial unique index on `domain` where `verified_at is not null`
+(`tenant_email_domain_verified_key`) lets only one tenant hold a verified domain. The column note
+above reads `tenant_email_domain (tenant_id, domain, txt_token text, verified_at timestamptz null,
+created_at)`, primary key `(tenant_id, domain)`.
+
 ### 4. `apps/api/schema.graphql`
 ```graphql
 enum IdentityProviderType { SAML OIDC }

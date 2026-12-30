@@ -5,6 +5,7 @@ export * from './blob.ts';
 export * from './clock.ts';
 export * from './config.ts';
 export * from './helpers.ts';
+export * from './identity.ts';
 export * from './mail.ts';
 export * from './queue.ts';
 export * from './schedule.ts';
