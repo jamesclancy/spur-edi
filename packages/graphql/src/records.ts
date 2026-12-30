@@ -112,18 +112,24 @@ export interface PartnerRec {
   ackSlaMinutes: number | null;
   attributes: Json;
   identifiers: PartnerIdentifierRec[];
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 export interface PartnerGroupRec {
   id: Id;
   code: string;
   name: string;
   memberIds: Id[];
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 export interface EnvelopeProfileRec {
   id: Id;
   partnerId: Id | null;
   editype: Editype;
   settings: Json;
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export interface ChannelRec {
@@ -146,6 +152,8 @@ export interface ChannelRec {
    */
   consecutiveFailures?: number;
   lastErrorCode?: string | null;
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export type RouteMode = 'translate' | 'passthrough';
@@ -180,6 +188,8 @@ export interface RouteRec {
   settings: Json;
   inbound: RouteInboundRec[];
   outbound: RouteOutboundRec[];
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export interface RuleRec {
@@ -195,6 +205,8 @@ export interface RuleRec {
   pinnedVersionId: Id | null;
   priority: number;
   active: boolean;
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export type GrammarStatus = 'draft' | 'published' | 'retired';
@@ -210,6 +222,8 @@ export interface GrammarRec {
   description: string | null;
   body: Json;
   checksum: string;
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export interface MappingVersionRec {
@@ -248,6 +262,8 @@ export interface MappingRec {
   draftVersionId: Id | null;
   versions: MappingVersionRec[];
   testCases: MappingTestCaseRec[];
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 
 export interface CodeListEntryRec {
@@ -260,6 +276,8 @@ export interface CodeListRec {
   name: string;
   columns: string[];
   updatedAt: Time;
+  /** CR-087: when the item was archived; absent or null when it is not. */
+  archivedAt?: Time | null;
 }
 /** A code list of the mock world, its entries inline; the API reads entries per list. */
 export interface MockCodeListRec extends CodeListRec {

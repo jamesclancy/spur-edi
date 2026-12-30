@@ -7,6 +7,7 @@ export * from './jsonb.ts';
 export * from './mapping-recompile.ts';
 export * from './migrate.ts';
 export * from './repositories/api-keys.ts';
+export * from './repositories/archive.ts';
 export * from './repositories/audit.ts';
 export * from './repositories/bundle-import.ts';
 export * from './repositories/bundles.ts';

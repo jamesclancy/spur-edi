@@ -80,6 +80,7 @@ export function toGrammarRec(row: GrammarRow): GrammarRec {
     description: text(body.description),
     body,
     checksum: row.checksum,
+    ...(row.archivedAt == null ? {} : { archivedAt: row.archivedAt.toISOString() }),
   };
 }
 

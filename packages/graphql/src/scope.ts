@@ -6,6 +6,7 @@ import type {
   ActionsSource,
   AdminSource,
   AlertRulesSource,
+  ArchiveSource,
   BundlesSource,
   ChannelsSource,
   CodeListsSource,
@@ -371,6 +372,8 @@ export function refusedConfigAreas() {
     applyImport: r,
   };
   const alerts: Exhaustive<AlertRulesSource> = { list: r, set: r, setWebhook: r };
+  // CR-087: archive, restore and where-used are config writes and reads of every kind.
+  const archive: Exhaustive<ArchiveSource> = { usages: r, archive: r, restore: r };
   const webhooks: Exhaustive<WebhooksSource> = {
     list: r,
     upsert: r,
@@ -393,5 +396,6 @@ export function refusedConfigAreas() {
     bundles,
     alerts,
     webhooks,
+    archive,
   };
 }

@@ -78,6 +78,7 @@ const AREAS = [
   'uploads',
   'alerts',
   'webhooks',
+  'archive',
 ] as const;
 
 /** An inner source whose every listed member is a stub. */

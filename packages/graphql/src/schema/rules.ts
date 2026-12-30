@@ -13,10 +13,12 @@ import {
   done,
   EditypeEnum,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   loadOrThrow,
   optional,
   payloadOf,
+  unarchived,
   validate,
 } from './common.ts';
 import { Mapping, MappingVersion } from './mappings.ts';
@@ -149,8 +151,9 @@ const TranslationResolution = builder
 builder.queryFields((t) => ({
   translationRules: t.field({
     type: [TranslationRule],
-    args: { filter: t.arg({ type: RuleFilter }) },
-    resolve: (_, { filter }, ctx) => ctx.sources.rules.list(filter ?? {}),
+    args: { filter: t.arg({ type: RuleFilter }), includeArchived: t.arg.boolean(INCLUDE_ARCHIVED) },
+    resolve: async (_, { filter, includeArchived }, ctx) =>
+      unarchived(await ctx.sources.rules.list(filter ?? {}), includeArchived),
   }),
   resolveTranslation: t.field({
     type: TranslationResolution,
