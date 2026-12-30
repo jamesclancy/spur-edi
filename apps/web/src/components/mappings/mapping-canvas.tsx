@@ -170,8 +170,8 @@ export interface MappingCanvasProps {
   /** The tenant's code lists, for the code-list picker. */
   codeLists?: readonly CodeListOption[];
   /**
-   * Opens the Code tab at a code node's line. A stub until WP-835 adds the tabs: without it the
-   * canvas says which line to open.
+   * Opens the Code tab at a code node's line (the studio's tabs, WP-835). Without it the canvas
+   * says which line to open.
    */
   onEditInCode?: (target: { line: number; at: StepPath }) => void;
 }

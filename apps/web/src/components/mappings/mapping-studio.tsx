@@ -1,8 +1,17 @@
 'use client';
-import { Button, cn, focusRing, useCan } from '@spur/ui';
+import {
+  Button,
+  cn,
+  focusRing,
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+  useCan,
+} from '@spur/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import sdk from '../../generated/mapping-sdk.json' with { type: 'json' };
 import type {
   MappingDraftInput,
@@ -41,12 +50,16 @@ import type { GoTo } from './mapping-editor';
 import { MappingHistory } from './mapping-history';
 import { type PublishedMapping, PublishMapping } from './publish-mapping';
 import { TestCaseDialog } from './test-case-dialog';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 // Monaco touches `window`, so it loads in the browser only.
 const MappingEditor = dynamic(() => import('./mapping-editor'), {
   ssr: false,
   loading: () => <p className="text-sm text-fg-muted">Loading editor…</p>,
 });
+// The Visual tab with React Flow and the parser client: a chunk of its own, loaded when the tab
+// first opens; the parser itself runs in that chunk's worker (WP-835, Q-970).
+const MappingVisual = lazy(() => import('./mapping-visual'));
 
 type Mapping = NonNullable<MappingStudioResult['mapping']>;
 type Report = TestMappingResult['testMapping'];
@@ -62,6 +75,7 @@ const nextNonce = () => {
 /**
  * Mapping studio (WP-511, WP-528): input tree, code with SDK and grammar types, output tree,
  * test cases on save, usage warnings, history and publish. `link` carries `?line` and `?version`.
+ * Code and Visual tabs edit one draft (WP-835, REQ-WEB-015).
  */
 export function MappingStudio({ id, link = {} }: { id: string; link?: StudioLink }) {
   const tenant = useTenant();
@@ -165,6 +179,10 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
       ),
   );
   const [savedText, setSavedText] = useState(initial.draft?.source ?? null);
+  // The text with nothing to lose: as opened, then as last saved (WP-835 deliverable 2).
+  const [cleanText, setCleanText] = useState(text);
+  const [tab, setTab] = useState<'code' | 'visual'>('code');
+  const [visualOpened, setVisualOpened] = useState(false);
   const [compileMarkers, setCompileMarkers] = useState<EditorMarker[]>([]);
   const [saveErrors, setSaveErrors] = useState<UserErrorLike[]>([]);
   const [report, setReport] = useState<{ report: Report; source: string } | null>(null);
@@ -233,6 +251,7 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
     if (errors.length > 0 || !saved) return;
     setMapping((m) => ({ ...m, draft: saved.draft, versions: saved.versions }));
     setSavedText(source);
+    setCleanText(source);
     setStatus('Draft saved. Running test cases…');
     await queryClient.invalidateQueries({ queryKey: ['mappings', tenant] });
     // Section 14: test cases run on save against the draft.
@@ -286,6 +305,18 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
   const dirty = savedText === null || text !== savedText;
   const draft = mapping.draft;
   const readOnly = !canEdit || viewed !== null;
+  // Either tab's edits change the one draft text, so one comparison covers both.
+  const unsaved = canEdit && text !== cleanText;
+  useUnsavedGuard(unsaved);
+  const onDraftText = (v: string) => {
+    if (readOnly) return;
+    setText(v);
+    setCompileMarkers([]);
+  };
+  const openCode = (line: number) => {
+    setTab('code');
+    setGoTo({ line, column: 1, nonce: nextNonce() });
+  };
   const selectedCase = cases.find((c) => c.id === selected);
   const caseFiles = files.data?.mapping?.testCases.find((c) => c.id === selected);
   const caseInput: CaseInput | null =
@@ -469,23 +500,51 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
           />
         </section>
         <section aria-labelledby="mapping-code-h" className="flex min-w-0 flex-col gap-2">
-          <h2 id="mapping-code-h" className="text-lg font-semibold">
-            Code
-          </h2>
-          <MappingEditor
-            value={viewed ? viewed.source : text}
-            onChange={(v) => {
-              if (readOnly) return;
-              setText(v);
-              setCompileMarkers([]);
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h2 id="mapping-code-h" className="text-lg font-semibold">
+              Mapping
+            </h2>
+            {unsaved && <span className="text-sm text-fg-muted">Unsaved changes</span>}
+          </div>
+          {/* WP-835: Code and Visual over one draft; both stay mounted, so neither loses state. */}
+          <TabsRoot
+            value={tab}
+            onValueChange={(v) => {
+              const next = v === 'visual' ? 'visual' : 'code';
+              setTab(next);
+              if (next === 'visual') setVisualOpened(true);
             }}
-            readOnly={readOnly}
-            markers={markers}
-            libs={libs}
-            grammars={grammars}
-            label={`Mapping ${mapping.code} ${viewed ? `version ${viewed.version}` : 'source'}${readOnly ? ' (read-only)' : ''}`}
-            goTo={goTo}
-          />
+          >
+            <TabsList aria-label="Mapping views">
+              <TabsTrigger value="code">Code</TabsTrigger>
+              <TabsTrigger value="visual">Visual</TabsTrigger>
+            </TabsList>
+            <TabsContent value="code" forceMount hidden={tab !== 'code'} className="mt-2">
+              <MappingEditor
+                value={viewed ? viewed.source : text}
+                onChange={onDraftText}
+                readOnly={readOnly}
+                markers={markers}
+                libs={libs}
+                grammars={grammars}
+                label={`Mapping ${mapping.code} ${viewed ? `version ${viewed.version}` : 'source'}${readOnly ? ' (read-only)' : ''}`}
+                goTo={goTo}
+              />
+            </TabsContent>
+            <TabsContent value="visual" forceMount hidden={tab !== 'visual'} className="mt-2">
+              {visualOpened && (
+                <Suspense fallback={<p className="text-sm">Loading the visual view…</p>}>
+                  <MappingVisual
+                    source={viewed ? viewed.source : text}
+                    {...(readOnly ? {} : { onSource: onDraftText })}
+                    active={tab === 'visual'}
+                    grammars={grammars}
+                    onEditInCode={openCode}
+                  />
+                </Suspense>
+              )}
+            </TabsContent>
+          </TabsRoot>
         </section>
         <section aria-labelledby="mapping-output-h" className="min-w-0 resize-x overflow-auto">
           <h2 id="mapping-output-h" className="text-lg font-semibold">
