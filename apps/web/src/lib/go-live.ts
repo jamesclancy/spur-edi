@@ -9,7 +9,8 @@ import { configItemHref } from './config-paths';
 
 // WP-829, REQ-WEB-013: a partner's read-only go-live checklist, computed in the console from
 // existing queries only (Q-968: no new API). The API leaves archived routes, channels and rules out
-// of its lists (REQ-API-012), so archived config never counts as configured here.
+// of its lists (REQ-API-012) and an archived channel is skipped, so archived config never counts
+// as configured here.
 
 /** Routes with the legs and channels the checklist reads, the partner's rules and test traffic. */
 export const PartnerGoLiveQuery = graphql(`
@@ -29,6 +30,7 @@ export const PartnerGoLiveQuery = graphql(`
           code
           name
           active
+          archivedAt
           lastSuccessAt
         }
         fixedFromPartner {
@@ -41,6 +43,7 @@ export const PartnerGoLiveQuery = graphql(`
           code
           name
           active
+          archivedAt
           lastSuccessAt
         }
         toPartner {
@@ -201,7 +204,10 @@ function channelsItem(
 ): ChecklistItem {
   const base = { key: 'channels' as const, label: 'Channels connected' };
   const byId = new Map<string, Channel>();
-  for (const { channel } of legs) if (channel.active) byId.set(channel.id, channel);
+  for (const { channel } of legs) {
+    // REQ-API-012: an archived channel is not configured, even on a leg that still names it.
+    if (channel.active && channel.archivedAt == null) byId.set(channel.id, channel);
+  }
   const channels = [...byId.values()].map((c) => ({
     code: c.code,
     name: c.name,

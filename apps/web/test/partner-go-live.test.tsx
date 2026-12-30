@@ -58,6 +58,7 @@ const channel = (id: string, lastSuccessAt: string | null = '2026-12-29T08:00:00
   code: id.toUpperCase(),
   name: `Channel ${id}`,
   active: true,
+  archivedAt: null as string | null,
   lastSuccessAt,
 });
 
@@ -210,6 +211,16 @@ describe('WP-829 go-live checklist items (REQ-WEB-013)', () => {
       outbound: [],
     });
     expect(item(ready({ routes: [idle] }), 'channels').channels).toBeUndefined();
+    const archived = route({
+      inbound: [
+        {
+          channel: { ...channel('c-in'), archivedAt: '2026-12-29T00:00:00.000Z' },
+          fixedFromPartner: { id: P },
+        },
+      ],
+      outbound: [],
+    });
+    expect(item(ready({ routes: [archived] }), 'channels').state).toBe('missing');
   });
 
   it("WP-829 SPEC-Q-1090 a leg to one of the partner's groups and a leg for every partner count", () => {
