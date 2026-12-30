@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { SpurError } from '@spur/domain';
@@ -11,6 +9,7 @@ import {
 } from '@spur/grammar';
 import type { CliIo } from '../main.ts';
 import { createLocator, jsonErrorAt, lineAtPosition } from './locate.ts';
+import { FileError, nodeFileOps, readCapped, writeAll } from './write.ts';
 import { toYaml } from './yaml.ts';
 
 // `spur grammar import-x12 <template> --out <file.yaml>` (WP-824, REQ-GRM-020): turns a
@@ -53,8 +52,6 @@ const OPTIONS = {
 
 /** A usage error: exit 2 with the usage text. */
 class UsageError extends Error {}
-/** A file that cannot be read or written as asked: exit 2 without the usage text. */
-class FileError extends Error {}
 
 /** One problem of a template, as printed (AC2). */
 export interface TemplateProblem {
@@ -69,8 +66,11 @@ export interface TemplateProblem {
 /** Control characters but tab, so a template cannot drive the terminal. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
-const printable = (text: string): string =>
-  text.replace(CONTROL, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const escapeChar = (c: string): string => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+const printable = (text: string): string => text.replace(CONTROL, escapeChar);
+/** C1 controls JSON.stringify leaves raw; escaped, the JSON still parses to the same value. */
+const C1 = /[\u007f-\u009f]/g;
+const jsonText = (value: unknown): string => JSON.stringify(value, null, 2).replace(C1, escapeChar);
 
 /** Runs `spur grammar <command> ...` and returns the exit code. */
 export async function grammarCommand(argv: string[], io: CliIo): Promise<number> {
@@ -139,20 +139,20 @@ async function importX12(args: string[], io: CliIo): Promise<number> {
     // The grammar last: a grammar on disk means its code lists are there too.
     { path: out, text: yaml },
   ];
+  const ops = io.fileOps ?? nodeFileOps;
   if (values.force !== true) {
     for (const file of files) {
-      if (await exists(file.path)) {
+      if (await ops.exists(file.path)) {
         throw new UsageError(`${file.path} exists; give --force to overwrite it`);
       }
     }
   }
-  if (result.codeLists.length > 0) await mkdir(join(dirname(out), 'codes'), { recursive: true });
-  for (const file of files) await writeWhole(file.path, file.text);
+  await writeAll(files, ops);
 
   const ref = `x12/${result.grammar.messageType}@${result.grammar.version}`;
   const codeLists = result.codeLists.map((list) => list.code);
   if (json) {
-    io.stdout(`${JSON.stringify({ ok: true, grammar: ref, out, codeLists }, null, 2)}\n`);
+    io.stdout(`${jsonText({ ok: true, grammar: ref, out, codeLists })}\n`);
   } else {
     const lists = codeLists.length === 0 ? '' : ` and ${codeLists.length} code list(s) in codes/`;
     io.stdout(`${printable(`grammar ${ref} written to ${out}${lists}`)}\n`);
@@ -162,23 +162,7 @@ async function importX12(args: string[], io: CliIo): Promise<number> {
 
 /** The template's text, at most TEMPLATE_MAX_BYTES, without a leading byte order mark. */
 async function readTemplate(path: string): Promise<string> {
-  let bytes: Buffer;
-  try {
-    const info = await stat(path);
-    if (!info.isFile()) throw new Error('not a file');
-    if (info.size > TEMPLATE_MAX_BYTES) {
-      throw new FileError(`${path} is larger than ${TEMPLATE_MAX_BYTES} bytes`);
-    }
-    bytes = await readFile(path);
-  } catch (error) {
-    if (error instanceof FileError) throw error;
-    throw new FileError(`cannot read ${path}`);
-  }
-  // The file may have grown between stat and read.
-  if (bytes.byteLength > TEMPLATE_MAX_BYTES) {
-    throw new FileError(`${path} is larger than ${TEMPLATE_MAX_BYTES} bytes`);
-  }
-  const text = bytes.toString('utf8');
+  const text = (await readCapped(path, TEMPLATE_MAX_BYTES)).toString('utf8');
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
@@ -225,30 +209,10 @@ function importOrProblems(text: string): X12ImportResult | { problems: TemplateP
 
 function printProblems(io: CliIo, problems: TemplateProblem[], json: boolean): void {
   if (json) {
-    io.stdout(`${JSON.stringify({ ok: false, problems }, null, 2)}\n`);
+    io.stdout(`${jsonText({ ok: false, problems })}\n`);
     return;
   }
   const lines = problems.map((p) => printable(`row ${p.row}, field ${p.field}: ${p.message}`));
   const count = `${problems.length} problem${problems.length === 1 ? '' : 's'}`;
   io.stdout(`${lines.join('\n')}\n\nThe template has ${count}; nothing was written.\n`);
-}
-
-const exists = (path: string): Promise<boolean> =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
-/** Writes beside the target and renames, so a file is never left partial (AC3). */
-async function writeWhole(path: string, text: string): Promise<void> {
-  const temp = `${path}.${randomBytes(6).toString('hex')}.partial`;
-  try {
-    await writeFile(temp, text, { flag: 'wx' });
-    await rename(temp, path);
-  } catch (error) {
-    await rm(temp, { force: true });
-    throw new FileError(
-      `cannot write ${path}: ${(error as NodeJS.ErrnoException).code ?? 'error'}`,
-    );
-  }
 }

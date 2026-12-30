@@ -15,8 +15,10 @@ spur grammar import-x12 zz-demo-delivery.json --out grammars/zz-demo-delivery.ya
 
 - The grammar is written as YAML to `--out`. Each code list the template defines is written beside it
   as `codes/<code>.json`, in the code list file format.
-- Existing files are not overwritten unless you pass `--force`. Each file is written to a temporary
-  file in the same folder and renamed into place, so a file is never left half written.
+- Existing files are not overwritten unless you pass `--force`. Every file is first written to a
+  temporary file in its folder; only then are they renamed into place, code lists before the grammar.
+  A failed import removes its temporary files and the files and folders it created; files that
+  existed before are never removed. Missing parent folders of `--out` are created.
 - Only the JSON template is supported (Q-1080). Templates larger than 4 MiB are refused.
 - `--json` prints the result, or the problems, as JSON.
 

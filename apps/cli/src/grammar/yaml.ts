@@ -23,7 +23,9 @@ const key = (name: string): string =>
 function inline(value: unknown): string | undefined {
   if (value === null) return 'null';
   if (typeof value === 'string') return quote(value);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  // String(-0) is "0"; YAML reads "-0" back as -0, so the grammar round-trips exactly.
+  if (typeof value === 'number') return Object.is(value, -0) ? '-0' : String(value);
+  if (typeof value === 'boolean') return String(value);
   if (Array.isArray(value)) return value.length === 0 ? '[]' : undefined;
   return Object.keys(value as object).length === 0 ? '{}' : undefined;
 }

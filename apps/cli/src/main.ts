@@ -1,5 +1,6 @@
 import { SpurError } from '@spur/domain';
 import type { GrammarSource } from '@spur/grammar';
+import type { FileOps } from './grammar/write.ts';
 import type { ConnectRunTarget } from './run.ts';
 
 // `spur`, the command line (section 6 `apps/cli`): `spur mapping test`, `spur run` (WP-310) and
@@ -39,6 +40,8 @@ export interface CliIo {
   sleep?: (ms: number) => Promise<void>;
   /** How `spur admin` invokes the migrate function; defaults to the AWS SDK (adapters-aws). */
   operatorInvoke?: OperatorInvoke;
+  /** How `spur grammar import-x12` writes its files; defaults to node:fs. */
+  fileOps?: FileOps;
 }
 
 export const USAGE = `Usage: spur mapping test <dir> [--json] [--case <name>]

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +15,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { GRAMMAR_USAGE, TEMPLATE_MAX_BYTES } from '../src/grammar/command.ts';
 import { jsonErrorAt, lineAtPosition, lineOf } from '../src/grammar/locate.ts';
+import { type FileOps, nodeFileOps, writeAll } from '../src/grammar/write.ts';
 import { toYaml } from '../src/grammar/yaml.ts';
 import { type CliIo, runCli, USAGE } from '../src/main.ts';
 
@@ -40,10 +42,11 @@ function folder(): string {
   return path;
 }
 
-async function run(argv: string[], cwd = dir) {
+async function run(argv: string[], cwd = dir, fileOps?: FileOps) {
   const out: string[] = [];
   const err: string[] = [];
   const io: CliIo = { stdout: (t) => out.push(t), stderr: (t) => err.push(t), cwd };
+  if (fileOps !== undefined) io.fileOps = fileOps;
   const code = await runCli(argv, io);
   return { code, out: out.join(''), err: err.join('') };
 }
@@ -308,6 +311,136 @@ describe('WP-824 AC3 --out is not overwritten without --force, and the write is 
   });
 });
 
+/** Real file operations that record each call and can fail one of them. */
+function recording(fail?: (op: string, path: string) => boolean) {
+  const calls: [string, string][] = [];
+  const step =
+    <A extends unknown[]>(op: string, real: (path: string, ...rest: A) => Promise<void>) =>
+    async (path: string, ...rest: A): Promise<void> => {
+      const target = op === 'rename' ? (rest[0] as string) : path;
+      calls.push([op, target]);
+      if (fail?.(op, target)) {
+        throw Object.assign(new Error(`${op} refused`), { code: 'EACCES' });
+      }
+      await real(path, ...rest);
+    };
+  const ops: FileOps = {
+    exists: nodeFileOps.exists,
+    mkdir: step('mkdir', nodeFileOps.mkdir),
+    writeFile: step('writeFile', nodeFileOps.writeFile),
+    rename: step('rename', nodeFileOps.rename),
+    remove: step('remove', nodeFileOps.remove),
+    removeDir: step('removeDir', nodeFileOps.removeDir),
+  };
+  return { ops, calls };
+}
+
+describe('WP-824 AC3 Q-1082 all files are written through temporary files, or none is', () => {
+  const importArgs = (out: string, ...more: string[]) => [
+    'grammar',
+    'import-x12',
+    fixturePath('valid-code-lists'),
+    '--out',
+    join(out, 'g.yaml'),
+    ...more,
+  ];
+  const codeCount = importX12Definition(fixtureJson('valid-code-lists')).codeLists.length;
+
+  it('AC3 REQ-GRM-020 writes only temporary files, then renames each into place', async () => {
+    const out = folder();
+    const { ops, calls } = recording();
+    expect((await run(importArgs(out), dir, ops)).code).toBe(0);
+    const writes = calls.filter(([op]) => op === 'writeFile').map(([, path]) => path);
+    const renames = calls.filter(([op]) => op === 'rename').map(([, path]) => path);
+    expect(writes).toHaveLength(codeCount + 1);
+    for (const path of writes) expect(path).toMatch(/\.[0-9a-f]{12}\.partial$/);
+    expect(renames.sort()).toEqual(
+      writes.map((w) => w.replace(/\.[0-9a-f]{12}\.partial$/, '')).sort(),
+    );
+    // Every temporary file is complete before the first rename.
+    const firstRename = calls.findIndex(([op]) => op === 'rename');
+    expect(calls.slice(firstRename).some(([op]) => op === 'writeFile')).toBe(false);
+  });
+
+  it('AC3 Q-1082 renames the code lists into place before the grammar', async () => {
+    const out = folder();
+    const { ops, calls } = recording();
+    expect((await run(importArgs(out), dir, ops)).code).toBe(0);
+    const renames = calls.filter(([op]) => op === 'rename').map(([, path]) => path);
+    expect(renames.at(-1)).toBe(join(out, 'g.yaml'));
+    expect(renames.slice(0, -1).every((p) => p.startsWith(join(out, 'codes')))).toBe(true);
+  });
+
+  it('AC3 REQ-GRM-020 a failed grammar rename keeps the old --out and leaves no new file', async () => {
+    const out = folder();
+    writeFileSync(join(out, 'g.yaml'), 'keep me');
+    const { ops } = recording((op, path) => op === 'rename' && path === join(out, 'g.yaml'));
+    const result = await run(importArgs(out, '--force'), dir, ops);
+    expect(result.code).toBe(2);
+    expect(result.err).toBe(`spur grammar: cannot write ${join(out, 'g.yaml')}: EACCES\n`);
+    expect(readFileSync(join(out, 'g.yaml'), 'utf8')).toBe('keep me');
+    expect(readdirSync(out)).toEqual(['g.yaml']);
+  });
+
+  it('AC3 Q-1082 a failed code list write leaves no grammar and no code list', async () => {
+    const out = folder();
+    const { ops } = recording(
+      (op, path) => op === 'writeFile' && path.includes('zz_demo_line_kind'),
+    );
+    expect((await run(importArgs(out), dir, ops)).code).toBe(2);
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it('AC3 REQ-GRM-020 --out on an existing folder with --force removes the code lists it wrote', async () => {
+    const out = folder();
+    mkdirSync(join(out, 'g.yaml'));
+    const result = await run(importArgs(out, '--force'));
+    expect(result.code).toBe(2);
+    expect(result.err).toContain(`cannot write ${join(out, 'g.yaml')}`);
+    expect(readdirSync(out)).toEqual(['g.yaml']);
+    rmSync(join(out, 'g.yaml'), { recursive: true });
+    // Nothing is left that would make a retry without --force fail.
+    expect((await run(importArgs(out))).code).toBe(0);
+  });
+
+  it('AC3 REQ-GRM-020 a later failure never removes a code list that existed before', async () => {
+    const out = folder();
+    mkdirSync(join(out, 'codes'));
+    writeFileSync(join(out, 'codes', 'zz_demo_line_kind.json'), 'old');
+    mkdirSync(join(out, 'g.yaml'));
+    expect((await run(importArgs(out, '--force'))).code).toBe(2);
+    expect(readdirSync(join(out, 'codes'))).toEqual(['zz_demo_line_kind.json']);
+  });
+
+  it('AC3 REQ-GRM-020 a folder that cannot be made exits 2 with cannot write', async () => {
+    const out = folder();
+    const { ops } = recording((op) => op === 'mkdir');
+    const result = await run(importArgs(out), dir, ops);
+    expect(result.code).toBe(2);
+    expect(result.err).toBe(`spur grammar: cannot write ${join(out, 'codes')}: EACCES\n`);
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it('AC3 REQ-GRM-020 makes missing parent folders of --out, and removes them on failure', async () => {
+    const out = folder();
+    const nested = join(out, 'a', 'b');
+    const argv = ['grammar', 'import-x12', fixturePath('valid-minimal'), '--out'];
+    const { ops } = recording((op) => op === 'rename');
+    expect((await run([...argv, join(nested, 'g.yaml')], dir, ops)).code).toBe(2);
+    expect(readdirSync(out)).toEqual([]);
+    expect((await run([...argv, join(nested, 'g.yaml')])).code).toBe(0);
+    expect(readdirSync(nested)).toEqual(['g.yaml']);
+  });
+
+  it('AC3 writeAll ignores cleanup failures and reports the first error', async () => {
+    const out = folder();
+    const { ops } = recording((op) => op === 'rename' || op === 'remove');
+    await expect(writeAll([{ path: join(out, 'x.json'), text: '{}' }], ops)).rejects.toThrow(
+      `cannot write ${join(out, 'x.json')}: EACCES`,
+    );
+  });
+});
+
 describe('WP-824 AC4 missing arguments exit 2 with usage', () => {
   const cases: [string, string[]][] = [
     ['no command', ['grammar']],
@@ -362,6 +495,24 @@ describe('WP-824 AC4 missing arguments exit 2 with usage', () => {
     expect(result.err).toContain('larger than');
   });
 
+  it('AC4 REQ-GRM-020 REQ-CON-003 a FIFO is refused without blocking', async () => {
+    const cwd = folder();
+    execFileSync('mkfifo', [join(cwd, 't.json')]);
+    const result = await run(['grammar', 'import-x12', 't.json', '--out', 'g.yaml'], cwd);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('not a file');
+  });
+
+  it('AC4 REQ-GRM-020 REQ-CON-003 a template of exactly the size limit is read', async () => {
+    const cwd = folder();
+    const text = unit();
+    writeFileSync(
+      join(cwd, 't.json'),
+      text + ' '.repeat(TEMPLATE_MAX_BYTES - Buffer.byteLength(text)),
+    );
+    expect((await run(['grammar', 'import-x12', 't.json', '--out', 'g.yaml'], cwd)).code).toBe(0);
+  });
+
   it('AC4 REQ-GRM-020 SPEC-Q-1080 a CSV template exits 2: only the JSON template is supported', async () => {
     const cwd = folder();
     writeFileSync(join(cwd, 't.csv'), 'segment,element\nZAA,ZAA01\n');
@@ -386,6 +537,34 @@ describe('WP-824 AC5 helpers on invented data only (ADR-012, Q-007)', () => {
     expect(text).toContain('"yes": null');
     expect(toYaml([])).toBe('[]\n');
     expect(toYaml('ZZ')).toBe('"ZZ"\n');
+  });
+
+  it('AC5 REQ-GRM-020 a -0 in the template round-trips through the YAML', async () => {
+    expect(toYaml(-0)).toBe('-0\n');
+    const cwd = folder();
+    writeFileSync(join(cwd, 't.json'), unit().replace('"min": 1', '"min": -0'));
+    expect(readFileSync(join(cwd, 't.json'), 'utf8')).toContain('-0');
+    expect((await run(['grammar', 'import-x12', 't.json', '--out', 'g.yaml'], cwd)).code).toBe(0);
+    const grammar = parseYaml(readFileSync(join(cwd, 'g.yaml'), 'utf8')) as {
+      structure: { children: { children: { min: number }[] }[] }[];
+    };
+    expect(Object.is(grammar.structure[1]?.children[1]?.children[1]?.min, -0)).toBe(true);
+  });
+
+  it('AC2 REQ-GRM-020 --json escapes C1 control characters and still parses', async () => {
+    const cwd = folder();
+    writeFileSync(
+      join(cwd, 't.json'),
+      unit((t) => {
+        t.segments = { 'Z\u0085': { elements: [{ id: 'ZAA01', type: 'AN', max: 1 }] } };
+      }),
+    );
+    const result = await run(['grammar', 'import-x12', 't.json', '--out', 'g.yaml', '--json'], cwd);
+    expect(result.code).toBe(1);
+    expect(result.out).not.toContain('\u0085');
+    expect(result.out).toContain('\\u0085');
+    const report = JSON.parse(result.out) as { problems: { field: string }[] };
+    expect(report.problems.map((p) => p.field)).toContain('/segments/Z\u0085');
   });
 
   it('AC5 lineOf finds keys, array items and the nearest parent of a missing pointer', () => {
