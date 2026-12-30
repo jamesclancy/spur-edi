@@ -209,6 +209,19 @@ const INBOUND_PREFIX = {
   },
 };
 
+/** Requests to `/sync/…` (WP-821): their bodies are documents, as on http-in. */
+const SYNC_PREFIX = {
+  byteMatchStatement: {
+    fieldToMatch: { uriPath: {} },
+    positionalConstraint: 'STARTS_WITH',
+    searchString: '/sync/',
+    textTransformations: [{ priority: 0, type: 'NONE' }],
+  },
+};
+
+/** The paths whose bodies are EDI and other documents, never markup or scripts for a browser. */
+const DOCUMENT_BODIES = { orStatement: { statements: [INBOUND_PREFIX, SYNC_PREFIX] } };
+
 /** The AWS managed common rule set's rules that read the request body. */
 export const COMMON_RULE_SET_BODY_RULES = [
   'SizeRestrictions_BODY',
@@ -233,7 +246,7 @@ const commonRuleSet = (scopeDownStatement: object, countOnly: readonly string[])
  * tenant's channel cannot starve the others; a rate limit per client IP on every path, except for
  * requests carrying the console marker (`consoleMarker`, the console server's calls, limited per
  * browser by the console's own web ACL); and the AWS managed common rule set, whose body rules
- * only count on http-in, whose bodies are partners' EDI files.
+ * only count on http-in and the synchronous endpoints (WP-821), whose bodies are EDI files.
  */
 export function webAclProps(
   config: EnvironmentConfig,
@@ -304,17 +317,18 @@ export function webAclProps(
         priority: 2,
         overrideAction: { none: {} },
         // GraphQL documents and mapping scripts are larger than the set's 8 KB body limit.
-        statement: commonRuleSet({ notStatement: { statement: INBOUND_PREFIX } }, [
+        statement: commonRuleSet({ notStatement: { statement: DOCUMENT_BODIES } }, [
           'SizeRestrictions_BODY',
         ]),
         visibilityConfig: wafVisibility('AwsCommonRuleSet'),
       },
       {
-        // On http-in the header, URI and query rules still block; the body rules only count.
+        // On http-in and `/sync/` the header, URI and query rules still block; the body rules
+        // only count.
         name: 'AwsCommonRuleSetInbound',
         priority: 3,
         overrideAction: { none: {} },
-        statement: commonRuleSet(INBOUND_PREFIX, COMMON_RULE_SET_BODY_RULES),
+        statement: commonRuleSet(DOCUMENT_BODIES, COMMON_RULE_SET_BODY_RULES),
         visibilityConfig: wafVisibility('AwsCommonRuleSetInbound'),
       },
     ],

@@ -84,8 +84,11 @@ const DASHBOARD_METRICS: readonly [MetricName, readonly ('SUM' | 'AVG' | 'MAX')[
   // CR-092: webhook jobs the indexer could not send (WP-812); the queue alarms cover delivery.
   ['WebhookEnqueueFailed', ['SUM']],
   ['WebhookEventsDropped', ['SUM']],
+  // WP-821: synchronous validate and translate calls (REQ-API-015).
+  ['SyncCalls', ['SUM']],
   ['StageDurationMs', ['AVG', 'MAX']],
   ['MappingDurationMs', ['AVG', 'MAX']],
+  ['SyncDurationMs', ['AVG', 'MAX']],
   // NFR-05: index freshness.
   ['IndexLagSeconds', ['AVG', 'MAX']],
 ];
