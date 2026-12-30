@@ -216,3 +216,37 @@ describe('WP-603 Q-775 proxy.ts refuses requests that did not come through Cloud
     }
   });
 });
+
+describe('WP-805 the invitation page', () => {
+  const TOKEN = 'Tk3n_abcdefghijklmnopqrstuvwxyz0123456789-A';
+
+  it('REQ-WEB-002 AC3 a signed-out visit to /invite/<token> goes to sign-in and comes back to it', async () => {
+    const res = await proxy(await request(`/invite/${TOKEN}`));
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get('location') ?? '');
+    expect(location.origin).toBe('http://localhost:3000');
+    expect(location.pathname).toBe('/auth/login');
+    expect(location.searchParams.get('returnTo')).toBe(`/invite/${TOKEN}`);
+  });
+
+  it('REQ-WEB-002 AC3 a signed-in visit renders the page', async () => {
+    const res = await proxy(
+      await request(`/invite/${TOKEN}`, { accessToken: 'a1', expiresAt: nowSeconds + 3600 }),
+    );
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('REQ-SEC-014 AC5 the invitation page and the sign-in steps send Referrer-Policy: no-referrer', async () => {
+    const signedIn = { accessToken: 'a1', expiresAt: nowSeconds + 3600 };
+    const responses = [
+      await proxy(await request(`/invite/${TOKEN}`)),
+      await proxy(await request(`/invite/${TOKEN}`, signedIn)),
+      await proxy(await request(`/auth/login?returnTo=%2Finvite%2F${TOKEN}`)),
+      await proxy(await request('/auth/callback?code=c')),
+    ];
+    for (const res of responses) expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    // Other pages keep the default policy.
+    const other = await proxy(await request('/t/acme/', signedIn));
+    expect(other.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+  });
+});

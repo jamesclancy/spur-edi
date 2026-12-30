@@ -45,9 +45,9 @@ vi.stubGlobal('fetch', fetchMock);
 /** What a client component's fetch sends: the console's own Origin and a JSON body. */
 const SAME_ORIGIN = { origin: 'http://localhost:3000', 'content-type': 'application/json' };
 
-async function signIn() {
+async function signIn(returnTo = '/t/acme/runs') {
   const start = await login.GET(
-    new Request('http://localhost:3000/auth/login?returnTo=%2Ft%2Facme%2Fruns'),
+    new Request(`http://localhost:3000/auth/login?returnTo=${encodeURIComponent(returnTo)}`),
   );
   const authorize = new URL(start.headers.get('location') ?? '');
   grant.mockResolvedValue({
@@ -92,6 +92,16 @@ describe('REQ-WEB-002 OIDC sign-in route handlers', () => {
     expect(checks.pkceCodeVerifier).toEqual(expect.any(String));
     expect(jar.get('spur_session')?.options).toMatchObject({ httpOnly: true, sameSite: 'lax' });
     expect(jar.get('spur_session')?.value).not.toContain('access-1');
+  });
+
+  it('REQ-WEB-002 WP-805 AC3 AC5 sign-in from an invitation returns to it; the issuer never sees the token', async () => {
+    const token = 'Tk3n_abcdefghijklmnopqrstuvwxyz0123456789-A';
+    const { authorize, done } = await signIn(`/invite/${token}`);
+    expect(done.headers.get('location')).toBe(`http://localhost:3000/invite/${token}`);
+    expect(authorize.href).not.toContain(token);
+    // An absolute return URL never leaves the console.
+    const away = await signIn('https://evil.example/invite/x');
+    expect(away.done.headers.get('location')).toBe('http://localhost:3000/');
   });
 
   it('REQ-WEB-002 a callback without a sign-in in progress, or a failed exchange, is refused', async () => {

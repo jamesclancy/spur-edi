@@ -22,14 +22,23 @@ export async function signIn(
   /** Claims added to the token, such as `amr` for a sign-in with MFA (CR-041). */
   extraClaims: Record<string, unknown> = {},
 ) {
+  await signInAs(page, path, { email: user, ...USERS[user] }, extraClaims);
+}
+
+/** Signs in as any person, such as one who has never signed in before (WP-805). */
+export async function signInAs(
+  page: Page,
+  path: string,
+  { sub, email, name }: { sub: string; email: string; name: string },
+  extraClaims: Record<string, unknown> = {},
+) {
   await page.goto(path);
   await page.waitForURL(/\/spur-local\/authorize/);
-  await page.locator('input[name="username"]').fill(user);
-  const { sub, name } = USERS[user];
+  await page.locator('input[name="username"]').fill(email);
   await page.locator('textarea[name="claims"]').fill(
     JSON.stringify({
       sub,
-      email: user,
+      email,
       email_verified: true,
       name,
       aud: ['spur-web', 'spur-api'],

@@ -86,6 +86,9 @@ if (process.env.E2E_STACK_URL) {
     ...process.env,
     E2E_BASE_URL: process.env.E2E_STACK_URL,
     E2E_DEMO_DIR: process.env.E2E_STACK_DEMO_DIR ?? join(repo, '.data', 'demo'),
+    E2E_MAILPIT_URL:
+      process.env.E2E_MAILPIT_URL ??
+      `http://127.0.0.1:${process.env.SPUR_MAILPIT_UI_PORT ?? '8025'}`,
   });
   process.exit(code);
 }
@@ -114,6 +117,8 @@ Object.assign(env, {
   PORT: String(apiPort),
   SPUR_WEB_PORT: String(webPort),
   APP_URL: `http://localhost:${webPort}`,
+  // WP-805: invitation emails link to this run's console.
+  SPUR_CONSOLE_URL: `http://localhost:${webPort}`,
   SPUR_API_URL: `http://127.0.0.1:${apiPort}/graphql`,
   SPUR_OIDC_ISSUER: issuer,
   OIDC_ISSUER: issuer,
@@ -235,6 +240,7 @@ try {
       ...process.env,
       E2E_BASE_URL: `http://localhost:${webPort}`,
       E2E_DEMO_DIR: env.SPUR_DEMO_DIR,
+      E2E_MAILPIT_URL: `http://127.0.0.1:${env.SPUR_MAILPIT_UI_PORT}`,
     });
     // A failed journey is often a server error the browser only sees as "Internal error".
     if (code !== 0) process.stderr.write(`--- pnpm dev output (last lines) ---\n${log.join('')}\n`);

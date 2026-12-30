@@ -9,7 +9,12 @@ import { contentSecurityPolicy, newNonce, securityHeaders } from './server/secur
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
 /** Paths that need a session; login, callback and logout stay public. */
-const PROTECTED = /^\/(?:$|t(?:\/|$)|api\/graphql$)/;
+const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
+/**
+ * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
+ * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
+ */
+const NO_REFERRER = /^\/(?:invite|auth)\//;
 const GRAPHQL = '/api/graphql';
 
 /**
@@ -45,6 +50,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   for (const [name, value] of securityHeaders(csp, { secure: env.secureCookies })) {
     response.headers.set(name, value);
   }
+  if (NO_REFERRER.test(pathname)) response.headers.set('referrer-policy', 'no-referrer');
   return response;
 }
 

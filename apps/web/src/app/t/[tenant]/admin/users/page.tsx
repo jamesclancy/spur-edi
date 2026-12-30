@@ -3,6 +3,8 @@ import { TenantMfaSetting } from '../../../../../components/admin/tenant-mfa-set
 import { UsersScreen } from '../../../../../components/admin/users-screen';
 import { ScreenGate } from '../../../../../components/screen-placeholder';
 import { AdminMembersQuery, TenantMcpPayloadAccessQuery } from '../../../../../lib/admin-documents';
+import { AdminInvitationsQuery } from '../../../../../lib/invitations';
+import { systemClock } from '../../../../../server/clock';
 import { serverQuery } from '../../../../../server/graphql';
 import { membershipFor } from '../../membership';
 
@@ -15,10 +17,23 @@ type Props = {
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 
-/** Members of the tenant, one server page at a time (REQ-WEB-005); fetched only for admins. */
+/**
+ * Members of the tenant, one server page at a time (REQ-WEB-005), and its pending invitations
+ * (WP-805); fetched only for admins.
+ */
 async function Members({ tenant, after }: { tenant: string; after: string | undefined }) {
-  const { members } = await serverQuery(AdminMembersQuery, { first: 50, after }, { tenant });
-  return <UsersScreen members={members.edges.map((e) => e.node)} pageInfo={members.pageInfo} />;
+  const [{ members }, { invitations }] = await Promise.all([
+    serverQuery(AdminMembersQuery, { first: 50, after }, { tenant }),
+    serverQuery(AdminInvitationsQuery, {}, { tenant }),
+  ]);
+  return (
+    <UsersScreen
+      members={members.edges.map((e) => e.node)}
+      pageInfo={members.pageInfo}
+      invitations={invitations}
+      now={systemClock.now().toISOString()}
+    />
+  );
 }
 
 /** CR-094: the tenant's MCP payload access, asked only when an admin opens the screen. */

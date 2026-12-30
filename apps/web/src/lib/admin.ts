@@ -1,5 +1,6 @@
 // Pure logic for the admin screens (WP-512): the audit filter in the URL and its export, the
 // bundle export scope and the import diff grouping.
+import type { FormUserError } from '@spur/ui';
 import { z } from 'zod';
 import type { AuditFilter, ConfigScopeInput, Role } from '../gql/graphql';
 import { type DiffLine, lineDiff } from './mappings/diff';
@@ -13,6 +14,13 @@ export const ROLE_OPTIONS: readonly { value: Role; label: string }[] = [
 
 export const roleLabel = (role: Role): string =>
   ROLE_OPTIONS.find((r) => r.value === role)?.label ?? role;
+
+/** A request that failed outright, shown as a form error. */
+export const failure = (error: unknown, action: string): FormUserError => ({
+  field: null,
+  code: 'INTERNAL',
+  message: error instanceof Error ? error.message : `${action} failed`,
+});
 
 // ---------------------------------------------------------------------------------------------
 // Audit log (REQ-WEB-005, REQ-SEC-008)

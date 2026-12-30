@@ -96,7 +96,12 @@ describe('AC1 users', () => {
 
   it('REQ-WEB-005 AC1 lists members with their role and pages on the server', async () => {
     renderAdmin(
-      <UsersScreen members={members} pageInfo={{ hasNextPage: true, endCursor: 'c1' }} />,
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: true, endCursor: 'c1' }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
     );
     const table = screen.getByRole('table', { name: 'Members' });
     has(within(table).getByRole('row', { name: /Ada Admin/ }), 'Admin');
@@ -105,11 +110,18 @@ describe('AC1 users', () => {
     expect(nav.push).toHaveBeenCalledWith('/t/acme/admin/audit?after=c1');
   });
 
-  it('Q-072 AC1 inviting a user who has signed in once adds the membership', async () => {
+  it('CR-089 AC1 inviting a user who has signed in once adds the membership', async () => {
     answers.InviteUser = ({ email, role }) => ({
       inviteUser: { membership: { role, user: { id: 'u2', email } }, errors: [] },
     });
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     const form = screen.getByRole('form', { name: 'Invite a user' });
     await userEvent.type(within(form).getByLabelText('Email'), 'otto@acme.example');
     await userEvent.selectOptions(within(form).getByLabelText('Role'), 'DEVELOPER');
@@ -119,33 +131,48 @@ describe('AC1 users', () => {
     expect(nav.refresh).toHaveBeenCalled();
   });
 
-  it('Q-072 AC1 inviting an unknown email asks the admin to have them sign in first', async () => {
+  it('WP-805 AC1 an invite refused on the email marks the field with the message', async () => {
     answers.InviteUser = () => ({
       inviteUser: {
         membership: null,
+        invitation: null,
         errors: [
           {
             field: ['email'],
-            code: 'USER_NOT_FOUND',
-            message: 'No user with this email has signed in yet; ask them to sign in first',
+            code: 'CONFLICT',
+            message: 'Several users have this email; ask an operator to resolve it',
           },
         ],
       },
     });
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     const form = screen.getByRole('form', { name: 'Invite a user' });
     await userEvent.type(within(form).getByLabelText('Email'), 'nobody@acme.example');
     await userEvent.click(within(form).getByRole('button', { name: 'Invite' }));
     has(
       await within(form).findByRole('alert'),
-      'No user with this email has signed in yet; ask them to sign in first',
+      'Several users have this email; ask an operator to resolve it',
     );
     expect(within(form).getByLabelText('Email').getAttribute('aria-invalid')).toBe('true');
     expect(nav.refresh).not.toHaveBeenCalled();
   });
 
   it('Q-072 AC1 an empty email is caught before the API', async () => {
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Invite' }));
     has(await screen.findByRole('alert'), 'Enter an email address');
     expect(ops('InviteUser')).toEqual([]);
@@ -155,7 +182,14 @@ describe('AC1 users', () => {
     answers.SetRole = ({ userId, role }) => ({
       setRole: { membership: { role, user: { id: userId } }, errors: [] },
     });
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     const change = screen.getByRole('button', { name: 'Change role for otto@acme.example' });
     expect(change.hasAttribute('disabled')).toBe(true);
     await userEvent.selectOptions(
@@ -184,7 +218,14 @@ describe('AC1 users', () => {
 
   it('REQ-SEC-008 AC1 a refused role change stays in the dialog with the message', async () => {
     answers.SetRole = () => null; // a GraphQL error: no data
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.selectOptions(screen.getByLabelText('New role for Ada Admin'), 'VIEWER');
     await userEvent.click(screen.getByRole('button', { name: 'Change role for Ada Admin' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change to Viewer' }));
@@ -201,7 +242,14 @@ describe('WP-803 AC5 remove member', () => {
 
   it('WP-803 AC5 REQ-WEB-014 removing a member asks for a confirmation naming them, then calls removeMember', async () => {
     answers.RemoveMember = ({ userId }) => ({ removeMember: { deletedId: userId, errors: [] } });
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Remove otto@acme.example' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove otto@acme.example' });
     has(dialog, 'Remove otto@acme.example from this tenant?');
@@ -217,7 +265,14 @@ describe('WP-803 AC5 remove member', () => {
   });
 
   it('WP-803 AC5 REQ-WEB-004 the remove action is hidden for the last admin', () => {
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     expect(removeButtons().map((b) => b.getAttribute('aria-label'))).toEqual([
       'Remove otto@acme.example',
     ]);
@@ -228,7 +283,14 @@ describe('WP-803 AC5 remove member', () => {
       ...members,
       { role: 'ADMIN' as const, user: { ...OTTO, id: 'u3', email: 'eve@acme.example' } },
     ];
-    renderAdmin(<UsersScreen members={two} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={two}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     expect(removeButtons()).toHaveLength(3);
   });
 
@@ -237,7 +299,12 @@ describe('WP-803 AC5 remove member', () => {
     (role) => {
       render(
         <TenantProviders tenant="acme" role={role}>
-          <UsersScreen members={members} pageInfo={{ hasNextPage: false }} />
+          <UsersScreen
+            members={members}
+            pageInfo={{ hasNextPage: false }}
+            invitations={[]}
+            now="2026-12-30T12:00:00.000Z"
+          />
         </TenantProviders>,
       );
       expect(removeButtons()).toEqual([]);
@@ -257,7 +324,14 @@ describe('WP-803 AC5 remove member', () => {
         ],
       },
     });
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Remove otto@acme.example' }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove member' }));
     has(
@@ -278,7 +352,14 @@ describe('WP-841 AC6 AC7 remove and role dialogs', () => {
     text(document.getElementById(dialog.getAttribute('aria-describedby') ?? ''));
 
   it("WP-841 AC6 REQ-WEB-014 the remove confirmation says the member's API keys are revoked", async () => {
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Remove pat@acme.example' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove pat@acme.example' });
     expect(description(dialog)).toMatch(/API keys they created in this tenant are revoked/);
@@ -286,14 +367,28 @@ describe('WP-841 AC6 AC7 remove and role dialogs', () => {
   });
 
   it('WP-841 AC7 a member with an empty name is named by email in the remove dialog', async () => {
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Remove pat@acme.example' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove pat@acme.example' });
     expect(description(dialog)).toMatch(/^Remove pat@acme\.example from this tenant\?/);
   });
 
   it('WP-841 AC7 a member with an empty name is named by email in the role-change dialog', async () => {
-    renderAdmin(<UsersScreen members={members} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={members}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     await userEvent.selectOptions(screen.getByLabelText('New role for pat@acme.example'), 'VIEWER');
     await userEvent.click(screen.getByRole('button', { name: 'Change role for pat@acme.example' }));
     const dialog = screen.getByRole('dialog', { name: 'Change role for pat@acme.example' });
@@ -302,7 +397,14 @@ describe('WP-841 AC6 AC7 remove and role dialogs', () => {
 
   it('WP-841 AC7 a member with a name is still named by name in both dialogs', async () => {
     const two = [...members, { role: 'ADMIN' as const, user: { ...ADA, id: 'u5' } }];
-    renderAdmin(<UsersScreen members={two} pageInfo={{ hasNextPage: false }} />);
+    renderAdmin(
+      <UsersScreen
+        members={two}
+        pageInfo={{ hasNextPage: false }}
+        invitations={[]}
+        now="2026-12-30T12:00:00.000Z"
+      />,
+    );
     const [remove] = screen.getAllByRole('button', { name: 'Remove Ada Admin' });
     await userEvent.click(remove as HTMLElement);
     let dialog = screen.getByRole('dialog', { name: 'Remove Ada Admin' });

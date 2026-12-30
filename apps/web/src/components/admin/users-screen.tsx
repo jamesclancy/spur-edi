@@ -1,8 +1,8 @@
 'use client';
-import { Button, cn, type FormUserError, focusRing, Input, RoleGate } from '@spur/ui';
+import { Button, cn, type FormUserError, focusRing, formatUtc, Input, RoleGate } from '@spur/ui';
 import { type FormEvent, useId, useState } from 'react';
 import type { AdminMembersQuery, Role } from '../../gql/graphql';
-import { ROLE_OPTIONS, roleLabel } from '../../lib/admin';
+import { failure, ROLE_OPTIONS, roleLabel } from '../../lib/admin';
 import {
   InviteUserMutation,
   RemoveMemberMutation,
@@ -11,6 +11,7 @@ import {
 import { ConfigDialog } from '../config/config-dialog';
 import { useConfigClient } from '../config/use-config-client';
 import { UrlDataTable } from '../url-data-table';
+import { type InvitationRow, PendingInvitations } from './pending-invitations';
 
 export type MemberRow = AdminMembersQuery['members']['edges'][number]['node'];
 
@@ -18,12 +19,6 @@ export const selectClass = cn(
   'rounded-md border border-border bg-surface px-2 py-1 text-sm text-fg',
   focusRing,
 );
-
-const failure = (error: unknown, action: string): FormUserError => ({
-  field: null,
-  code: 'INTERNAL',
-  message: error instanceof Error ? error.message : `${action} failed`,
-});
 
 /** How the screen names a member: their name, else (also when it is empty) their email. */
 const whoOf = (member: MemberRow) => member.user.name || member.user.email;
@@ -38,15 +33,20 @@ export function isLastAdmin(member: MemberRow, members: readonly MemberRow[]): b
 }
 
 /**
- * Users (section 14 Users and keys): members with role, invite, change role (REQ-WEB-005) and
- * remove (REQ-WEB-014, WP-803).
+ * Users (section 14 Users and keys): members with role, invite by email (WP-805), pending
+ * invitations, change role (REQ-WEB-005) and remove (REQ-WEB-014, WP-803).
  */
 export function UsersScreen({
   members,
   pageInfo,
+  invitations,
+  now,
 }: {
   members: MemberRow[];
   pageInfo: { hasNextPage: boolean; endCursor?: string | null };
+  invitations: InvitationRow[];
+  /** The server's time of rendering, to mark expired invitations. */
+  now: string;
 }) {
   const [changing, setChanging] = useState<{ member: MemberRow; role: Role } | null>(null);
   const [removing, setRemoving] = useState<MemberRow | null>(null);
@@ -54,6 +54,7 @@ export function UsersScreen({
     <RoleGate capability="manageUsers">
       <div className="mt-4 flex flex-col gap-6">
         <InviteForm />
+        <PendingInvitations invitations={invitations} now={now} />
         <UrlDataTable<MemberRow>
           caption="Members"
           rows={members}
@@ -138,7 +139,10 @@ function RoleSelect({ member, onPick }: { member: MemberRow; onPick(role: Role):
   );
 }
 
-/** Invite by email with a role (Q-072: only people who have signed in once; no email is sent). */
+/**
+ * Invite by email with a role (CR-089): a verified user becomes a member at once; anyone else gets
+ * an email with a single-use link.
+ */
 function InviteForm() {
   const id = useId();
   const { send, done } = useConfigClient();
@@ -161,9 +165,12 @@ function InviteForm() {
     try {
       const { inviteUser } = await send(InviteUserMutation, { email, role });
       setErrors(inviteUser.errors);
-      if (inviteUser.errors.length === 0 && inviteUser.membership) {
+      const { membership, invitation } = inviteUser;
+      if (inviteUser.errors.length === 0 && (membership || invitation)) {
         setStatus(
-          `${inviteUser.membership.user.email} is now ${roleLabel(inviteUser.membership.role)}`,
+          membership
+            ? `${membership.user.email} is now ${roleLabel(membership.role)}`
+            : `Invitation sent to ${invitation?.email}. The link works until ${formatUtc(new Date(invitation?.expiresAt ?? 0))}.`,
         );
         form.reset();
         done();
@@ -189,7 +196,8 @@ function InviteForm() {
         Invite a user
       </h2>
       <p className="text-sm text-fg-muted">
-        The person must have signed in to Spur once. No email is sent.
+        Someone who already uses Spur joins at once. Anyone else gets an email with a link that
+        works once, for 7 days, and only when they sign in with that email address.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1 text-sm">

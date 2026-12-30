@@ -95,4 +95,29 @@ describe('REQ-WEB-002 return URL', () => {
     expect(safeReturnTo('/\\evil')).toBe('/');
     expect(safeReturnTo(null)).toBe('/');
   });
+
+  it('REQ-WEB-002 WP-805 AC3 the return path accepts only same-origin relative paths (open redirect)', () => {
+    const token = 'Tk3n_abcdefghijklmnopqrstuvwxyz0123456789-A';
+    expect(safeReturnTo(`/invite/${token}`)).toBe(`/invite/${token}`);
+    for (const attack of [
+      '//evil.example/invite/x',
+      '/\\evil.example',
+      '/\t/evil.example',
+      '/\n/evil.example',
+      '/\r/evil.example',
+      ' //evil.example',
+      '/ /evil.example',
+      'javascript:alert(1)',
+      'https:/evil.example',
+      '/%2F/evil.example',
+      'invite/x',
+      '',
+    ]) {
+      expect(safeReturnTo(attack), JSON.stringify(attack)).toBe('/');
+      // Whatever comes back resolves on the console's own origin.
+      expect(new URL(safeReturnTo(attack), 'https://console.example').origin).toBe(
+        'https://console.example',
+      );
+    }
+  });
 });

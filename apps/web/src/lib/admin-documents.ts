@@ -34,6 +34,11 @@ export const InviteUserMutation = graphql(`
           email
         }
       }
+      invitation {
+        id
+        email
+        expiresAt
+      }
       errors {
         field
         code

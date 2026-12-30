@@ -71,20 +71,22 @@ describe('R-06 console security headers', () => {
 
   it('R-06 route handler responses carry the headers, signed in, signed out and public', async () => {
     const { proxy, request } = await loadProxy('http://localhost:3000');
-    for (const res of [
-      await proxy(await request('/api/graphql', signedIn)),
-      await proxy(await request('/api/graphql')),
-      await proxy(await request('/auth/login?returnTo=%2F')),
-      await proxy(await request('/auth/callback?code=x')),
-      await proxy(await request('/t/acme/admin/bundles/b1/download', signedIn)),
-      await proxy(await request('/t/acme/runs')),
-    ]) {
+    const DEFAULT = 'strict-origin-when-cross-origin';
+    // WP-805 AC5: the sign-in steps, whose URL may carry an invitation token, send no referrer.
+    for (const [res, policy] of [
+      [await proxy(await request('/api/graphql', signedIn)), DEFAULT],
+      [await proxy(await request('/api/graphql')), DEFAULT],
+      [await proxy(await request('/auth/login?returnTo=%2F')), 'no-referrer'],
+      [await proxy(await request('/auth/callback?code=x')), 'no-referrer'],
+      [await proxy(await request('/t/acme/admin/bundles/b1/download', signedIn)), DEFAULT],
+      [await proxy(await request('/t/acme/runs')), DEFAULT],
+    ] as const) {
       expect(directives(res.headers.get('content-security-policy')).get('frame-ancestors')).toEqual(
         ["'none'"],
       );
       expect(res.headers.get('x-frame-options')).toBe('DENY');
       expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+      expect(res.headers.get('referrer-policy')).toBe(policy);
     }
   });
 
