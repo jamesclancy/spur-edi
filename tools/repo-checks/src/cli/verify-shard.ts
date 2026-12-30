@@ -1,4 +1,4 @@
-// Usage: node tools/repo-checks/src/cli/verify-shard.ts <codecs|rest>
+// Usage: node tools/repo-checks/src/cli/verify-shard.ts <codecs|scripts|heavy|heavy2|tests|rest>
 // Runs one CI shard of `pnpm verify` from the repository root.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
