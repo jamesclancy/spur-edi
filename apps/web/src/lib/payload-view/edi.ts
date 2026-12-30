@@ -2,7 +2,7 @@
 // a line break and indentation go between segments, never inside one, and line breaks that
 // already sit between segments are replaced. Each function returns a result and never throws.
 
-import { indent, Output, TOO_LARGE } from './limits';
+import { indent, Output, TOO_LARGE, work } from './limits';
 
 export type FormatResult = { ok: true; text: string } | { ok: false; reason: string };
 
@@ -41,6 +41,7 @@ function splitSegments(text: string, start: number, syntax: Syntax): Segment[] {
   const lineTerminated = isLineBreak(terminator);
   let current = '';
   for (let i = start; i < text.length; i++) {
+    work.steps++;
     const ch = text.charAt(i);
     if (current === '' && isLineBreak(ch) && ch !== terminator) continue;
     if (release !== undefined && ch === release && i + 1 < text.length) {
@@ -71,6 +72,7 @@ function render(lines: { depth: number; raw: string }[], inputLength: number): F
   const out = new Output(inputLength);
   let previous = '';
   for (const { depth, raw } of lines) {
+    work.steps++;
     const gap = previous === '' || previous.endsWith('\n') ? '' : '\n';
     if (!out.push(gap + indent(depth) + raw)) return { ok: false, reason: TOO_LARGE };
     previous = raw;

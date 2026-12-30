@@ -2,7 +2,7 @@
 // the artifact's editype or by sniffing. Pure functions on decoded text; nothing is evaluated and
 // nothing is turned into markup. Every entry point returns a result and never throws.
 import { type FormatResult, formatEdifact, formatTradacoms, formatX12 } from './edi';
-import { indent, Output, TOO_LARGE } from './limits';
+import { indent, Output, TOO_LARGE, work } from './limits';
 import { formatXml } from './xml';
 
 export type { FormatResult } from './edi';
@@ -62,18 +62,24 @@ export function formatJson(text: string): FormatResult {
   let depth = 0;
   const newline = () => `\n${indent(depth)}`;
   for (let i = 0; i < text.length; i++) {
+    work.steps++;
     const ch = text.charAt(i);
     let piece = '';
     if (ch === '"') {
       let end = i + 1;
-      while (end < text.length && text.charAt(end) !== '"')
+      while (end < text.length && text.charAt(end) !== '"') {
+        work.steps++;
         end += text.charAt(end) === '\\' ? 2 : 1;
+      }
       piece = text.slice(i, end + 1);
       i = end;
     } else if (ch === '{' || ch === '[') {
       const close = ch === '{' ? '}' : ']';
       let next = i + 1;
-      while (/\s/.test(text.charAt(next))) next++;
+      while (/\s/.test(text.charAt(next))) {
+        work.steps++;
+        next++;
+      }
       if (text.charAt(next) === close) {
         piece = ch + close;
         i = next;
@@ -122,6 +128,7 @@ export function parseCsv(text: string, delimiter = csvDelimiter(text)): string[]
   let field = '';
   let quoted = false;
   for (let i = 0; i < text.length; i++) {
+    work.steps++;
     const ch = text.charAt(i);
     if (quoted) {
       if (ch === '"' && text.charAt(i + 1) === '"') {

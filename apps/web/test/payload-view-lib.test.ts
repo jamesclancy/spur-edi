@@ -19,7 +19,7 @@ import {
   type ViewKind,
   viewKind,
 } from '../src/lib/payload-view/format';
-import { MAX_INDENT_DEPTH, outputBudget, TOO_LARGE } from '../src/lib/payload-view/limits';
+import { MAX_INDENT_DEPTH, outputBudget, TOO_LARGE, work } from '../src/lib/payload-view/limits';
 import { PAGE_BYTES, readCapped } from '../src/lib/payload-view/read';
 import { formatXml } from '../src/lib/payload-view/xml';
 
@@ -37,6 +37,18 @@ const formatted = (kind: ViewKind, text: string): string => {
   return result.text;
 };
 const enc = (text: string) => new TextEncoder().encode(text);
+
+/**
+ * The formatter loop steps `run` takes, counted through the limits seam. Counting, not timing,
+ * proves the work is linear: a loaded CI runner changes the milliseconds, never the count.
+ */
+const stepsOf = <T>(run: () => T): { result: T; steps: number } => {
+  work.steps = 0;
+  const result = run();
+  return { result, steps: work.steps };
+};
+/** Linear work: at most a few loop steps per input character (the formatters take 1 to 2). */
+const linearBudget = (inputLength: number) => 4 * inputLength + 64;
 
 /** A grammar with no structure: the tokenizers then yield every body segment with its elements. */
 const bare = (editype: string) => ({
@@ -182,31 +194,56 @@ describe('WP-842 AC2 EDI formatting is whitespace only and round-trips through e
     expect(out.split('\n')).toContain("  FTX+a?'");
   });
 
-  it('REQ-WEB-017 formatting grows linearly: 4 times the input is far from 16 times the time', () => {
-    // No wall-clock bound, which shared runners cannot keep: the best of 7 runs at 64 KiB and at
-    // 256 KiB, compared. Linear work gives a ratio near 4, quadratic work near 16.
-    const make = (n: number) =>
-      `UNB+UNOA:3+S+R'UNH+1+X'${"LIN+1++4000862141404:EN'QTY+21:48'".repeat(n)}UNT+2+1'UNZ+1+1'`;
-    const best = (text: string) => {
-      let min = Number.POSITIVE_INFINITY;
-      for (let run = 0; run < 7; run++) {
-        const start = performance.now();
-        formatPayload('edifact', text);
-        min = Math.min(min, performance.now() - start);
-      }
-      return Math.max(min, 0.5);
-    };
-    best(make(2000)); // warm up
-    expect(best(make(8000)) / best(make(2000))).toBeLessThan(12);
-  });
+  it.each([
+    [
+      'edifact',
+      (n: number) =>
+        `UNB+UNOA:3+S+R'UNH+1+X'${"LIN+1++4000862141404:EN'QTY+21:48'".repeat(n)}UNT+2+1'UNZ+1+1'`,
+    ],
+    [
+      'x12',
+      (n: number) =>
+        `ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *261229*1400*U*00401*000000001*0*P*>~${'PO1*1*48*EA~'.repeat(n)}IEA*1*000000001~`,
+    ],
+    [
+      'tradacoms',
+      (n: number) => `STX=ANA:1'MHD=1+ORDHDR:9'${"OLD=1+4000862141404'".repeat(n)}END=1'`,
+    ],
+    [
+      'json',
+      (n: number) => `{"lines":[${Array(n).fill('{"sku":"4000862141404","qty":48}').join(',')}]}`,
+    ],
+    [
+      'xml',
+      (n: number) =>
+        `<order>${'<line><sku a="x>y">4000862141404</sku><qty/></line>'.repeat(n)}</order>`,
+    ],
+    ['csv', (n: number) => 'sku,qty\n'.repeat(n)],
+  ] as const)(
+    'REQ-WEB-017 %s formatting grows linearly: 4 times the input takes 4 times the steps',
+    (kind, make) => {
+      // Steps, not milliseconds: linear work gives a ratio of 4, quadratic work 16.
+      const small = stepsOf(() => formatPayload(kind, make(2000)));
+      const large = stepsOf(() => formatPayload(kind, make(8000)));
+      expect(small.result.ok && large.result.ok).toBe(true);
+      expect(large.steps / small.steps).toBeLessThan(4.5);
+      expect(large.steps).toBeLessThanOrEqual(linearBudget(make(8000).length));
+    },
+  );
 });
 
 describe('WP-842 hostile nesting and size bounds', () => {
-  const quick = (run: () => unknown) => {
+  /**
+   * Bounded work, proven by counting loop steps against the input length. The clock stays only as
+   * a catastrophe guard for work the counter cannot see (a quadratic built-in such as a join per
+   * push): 30 s is far above any loaded runner's milliseconds, and far below the minutes such a bug
+   * takes on these inputs. An unbounded formatter fails the step and output checks too.
+   */
+  const quick = <T>(inputLength: number, run: () => T): T => {
     const start = performance.now();
-    const result = run();
-    // Generous: the unbounded formatter took 7.7 s here; the bounded one takes milliseconds.
-    expect(performance.now() - start).toBeLessThan(5000);
+    const { result, steps } = stepsOf(run);
+    expect(steps).toBeLessThanOrEqual(linearBudget(inputLength));
+    expect(performance.now() - start).toBeLessThan(30_000);
     return result;
   };
   const lengthOf = (r: { ok: boolean; text?: string }) => (r.ok ? (r.text?.length ?? 0) : 0);
@@ -228,9 +265,9 @@ describe('WP-842 hostile nesting and size bounds', () => {
     ['JSON 1 MiB levels (2 MiB)', 'json', `${'['.repeat(1 << 20)}${']'.repeat(1 << 20)}`],
     ['EDIFACT of bare terminators', 'edifact', `UNB+UNOA:3+S+R'${"'".repeat(1 << 19)}`],
   ] as const)(
-    'REQ-SEC-004 %s returns quickly with bounded output or a reason',
+    'REQ-SEC-004 %s does linear work with bounded output or a reason',
     (_name, kind, text) => {
-      const result = quick(() => formatPayload(kind, text)) as ReturnType<typeof formatPayload>;
+      const result = quick(text.length, () => formatPayload(kind, text));
       if (result.ok) {
         expect(result.kind === 'text' ? result.text.length : 0).toBeLessThanOrEqual(
           outputBudget(text.length),
@@ -238,8 +275,12 @@ describe('WP-842 hostile nesting and size bounds', () => {
       } else {
         expect(result.reason).toMatch(/too large|not valid JSON/);
       }
-      expect(lengthOf(formatXml(text))).toBeLessThanOrEqual(outputBudget(text.length));
+      expect(lengthOf(quick(text.length, () => formatXml(text)))).toBeLessThanOrEqual(
+        outputBudget(text.length),
+      );
     },
+    // The 30 s guard, not the default test timeout, decides.
+    60_000,
   );
 
   it('REQ-SEC-004 output past the budget fails with a reason instead of growing', () => {
@@ -250,7 +291,7 @@ describe('WP-842 hostile nesting and size bounds', () => {
   });
 
   it('REQ-SEC-004 a CSV wider than 200 columns is shown as received', () => {
-    const result = quick(() => formatPayload('csv', ','.repeat(PAGE_BYTES)));
+    const result = quick(PAGE_BYTES, () => formatPayload('csv', ','.repeat(PAGE_BYTES)));
     expect(result).toEqual({
       ok: false,
       reason: 'This CSV has 262,145 columns, more than a table shows, so it is shown as received',
@@ -361,9 +402,9 @@ describe('WP-842 AC4 XML safety', () => {
     'REQ-SEC-004 AC4 %s is refused, nothing expanded, and the raw view still works',
     (file) => {
       const raw = textOf(file);
-      const start = performance.now();
-      const result = formatPayload('xml', raw);
-      expect(performance.now() - start).toBeLessThan(100);
+      // Refused before any tokenizing: not one formatter step runs, so nothing can expand.
+      const { result, steps } = stepsOf(() => formatPayload('xml', raw));
+      expect(steps).toBe(0);
       expect(result).toEqual({ ok: false, reason: 'DTDs are not formatted' });
       // Raw is the decoded file, unchanged: no entity was expanded.
       expect(raw).toBe(readFileSync(new NodeURL(file, FIXTURES), 'utf8'));

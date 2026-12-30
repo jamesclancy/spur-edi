@@ -2,6 +2,12 @@
 // thousands of levels deep; indentation stops growing at MAX_INDENT_DEPTH, and a formatter gives
 // up with TOO_LARGE once its output would pass the budget, so Format can never hang the tab.
 
+/**
+ * Test seam: each formatter loop adds one step per iteration, so the tests can prove the work grows
+ * linearly with the input by counting, not by timing it on a shared runner. Reset it before a call.
+ */
+export const work = { steps: 0 };
+
 /** Deeper levels are indented as this one. */
 export const MAX_INDENT_DEPTH = 32;
 

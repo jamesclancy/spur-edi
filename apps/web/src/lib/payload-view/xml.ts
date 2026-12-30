@@ -3,7 +3,7 @@
 // viewable raw. Element text is kept exactly as received; only whitespace-only text between tags
 // is replaced by line breaks and indentation. Never throws.
 import type { FormatResult } from './edi';
-import { indent, Output, TOO_LARGE } from './limits';
+import { indent, Output, TOO_LARGE, work } from './limits';
 
 type Token =
   | { kind: 'open'; name: string; raw: string }
@@ -20,6 +20,7 @@ class Malformed extends Error {}
 function tagEnd(text: string, from: number): number {
   let quote = '';
   for (let i = from; i < text.length; i++) {
+    work.steps++;
     const ch = text.charAt(i);
     if (quote) {
       if (ch === quote) quote = '';
@@ -46,6 +47,7 @@ function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < text.length) {
+    work.steps++;
     if (text.charAt(i) !== '<') {
       const next = text.indexOf('<', i);
       const end = next === -1 ? text.length : next;
@@ -88,6 +90,7 @@ function structure(tokens: Token[]): { close: Map<number, number>; inline: Set<n
   const inline = new Set<number>();
   const stack: number[] = [];
   for (let i = 0; i < tokens.length; i++) {
+    work.steps++;
     const token = tokens[i] as Token;
     if (token.kind === 'open') stack.push(i);
     else if (token.kind === 'text' && token.raw.trim() !== '' && stack.length > 0) {
@@ -125,6 +128,7 @@ export function formatXml(text: string): FormatResult {
     return ok;
   };
   for (let i = 0; i < tokens.length; i++) {
+    work.steps++;
     const token = tokens[i] as Token;
     let ok = true;
     if (token.kind === 'open' && shape.inline.has(i)) {
