@@ -80,6 +80,7 @@ function sourceOf(
     resolveTxt?: TxtResolver;
     tenantId?: string | null;
     repo?: IdentityProvidersRepository;
+    stubTestDomains?: boolean;
   } = {},
 ) {
   const tx = { execute: async () => ({ rows: [] }) };
@@ -96,6 +97,9 @@ function sourceOf(
       admin: options.admin === undefined ? new MemoryIdentityProviderAdmin() : options.admin,
       resolveTxt,
       clock,
+      ...(options.stubTestDomains === undefined
+        ? {}
+        : { stubTestDomains: options.stubTestDomains }),
     },
     options.tenantId === undefined ? T.acme : options.tenantId,
   );
@@ -203,6 +207,24 @@ describe('WP-809 databaseIdentityProvidersSource', () => {
     await source.claimDomain('acme.example', record);
     token = (await repo.domains(undefined as never))[0]?.txtToken ?? '';
     expect(codeOf(await source.verifyDomain('acme.example', record))).toBe(code);
+  });
+
+  it('WP-810 AC6 the local stub verifies .test domains without DNS; nothing else, and never under aws', async () => {
+    const resolveTxt = vi.fn<TxtResolver>(async () => []);
+    const local = sourceOf({ resolveTxt, stubTestDomains: true });
+    await local.source.set(SAML, local.record);
+    for (const domain of ['sso.test', 'acme.example']) {
+      await local.source.claimDomain(domain, local.record);
+    }
+    expect(await local.source.verifyDomain('sso.test', local.record)).toMatchObject({
+      ok: { domains: [{ domain: 'sso.test', verified: true }, { verified: false }] },
+    });
+    expect(codeOf(await local.source.verifyDomain('acme.example', local.record))).toBe('NOT_FOUND');
+    expect(resolveTxt.mock.calls).toEqual([['_spur-verify.acme.example']]);
+    const real = sourceOf({ resolveTxt });
+    await real.source.set(SAML, real.record);
+    await real.source.claimDomain('sso.test', real.record);
+    expect(codeOf(await real.source.verifyDomain('sso.test', real.record))).toBe('NOT_FOUND');
   });
 
   it('WP-809 AC3 any other failure while verifying throws', async () => {

@@ -778,14 +778,22 @@ export interface InvitationsSource {
   /** Voids a pending invitation; null when there is none with this id. */
   revoke(id: string, record: RecordAudit): Promise<InvitationRec | null>;
   /** For a usable token and the invited verified `email` (case ignored); null otherwise. */
-  preview(token: string, email: string): Promise<InvitationPreviewRec | null>;
+  /**
+   * WP-810 (REQ-SEC-014): with `onlyTenantId`, the caller signed in through that tenant's
+   * provider, and an invitation of any other tenant is null too.
+   */
+  preview(
+    token: string,
+    email: string,
+    onlyTenantId?: string,
+  ): Promise<InvitationPreviewRec | null>;
   /**
    * Adds the membership (an existing one is left unchanged), marks the invitation accepted and
    * audits it, in one transaction; null, changing nothing, unless the token is usable by `user`.
    */
   accept(
     token: string,
-    user: { id: string; email: string },
+    user: { id: string; email: string; onlyTenantId?: string },
     record: RecordAuditIn,
   ): Promise<AcceptedInvitation | null>;
 }
