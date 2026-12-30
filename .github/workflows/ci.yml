@@ -1,5 +1,5 @@
 # Section 17 PR gates: 1 typecheck and lint, 2 unit tests, 4 contract checks and
-# 5 license allowlist (all in `pnpm verify`, run here as four shards), 6 osv-scanner,
+# 5 license allowlist (all in `pnpm verify`, run here as six shards), 6 osv-scanner,
 # 7 commit checks; plus the G0 local stack job (WP-002), the integration tests, one runner
 # per package, and the web e2e.
 name: ci
@@ -21,16 +21,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `pnpm verify` on four runners (tools/repo-checks/src/verify-shard.ts): the codec tests,
-  # the script sandbox tests, the other unit and contract tests, and the rest (typecheck,
-  # lint, build, license and repo checks).
+  # `pnpm verify` on six runners (tools/repo-checks/src/verify-shard.ts): the codec tests,
+  # the script sandbox tests, the engine and infra-cdk tests (heavy), the mapping-graph and
+  # api tests (heavy2), the other unit and contract tests, and the rest (typecheck, lint,
+  # build, license and repo checks).
   verify:
     name: verify (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [codecs, scripts, tests, rest]
+        shard: [codecs, scripts, heavy, heavy2, tests, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +57,7 @@ jobs:
 
   # WP-830 AC3 (spec owner, review round 1 of #410): the visual mapper's generate-and-compare
   # property with 1,000 cases, in its own job without coverage. The coverage run in
-  # verify (tests) keeps its 200-case default; the nightly workflow runs 100,000.
+  # verify (heavy2) keeps its 200-case default; the nightly workflow runs 100,000.
   mapping-graph-property:
     name: mapping-graph property
     runs-on: ubuntu-latest
