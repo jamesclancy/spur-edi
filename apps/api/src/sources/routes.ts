@@ -42,6 +42,7 @@ export function routeRec(row: RouteRow): RouteRec {
     mode: row.mode as RouteRec['mode'],
     active: row.active,
     settings: row.settings,
+    ...(row.archivedAt == null ? {} : { archivedAt: row.archivedAt.toISOString() }),
     inbound: row.inbound.map((l) => ({
       id: l.id,
       channelId: l.channelId,

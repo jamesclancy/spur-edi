@@ -1,5 +1,5 @@
 import { idSchema } from '@spur/domain';
-import { and, asc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { codeList, codeListEntry } from '../../schema/index.ts';
 import { insertValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
@@ -8,7 +8,10 @@ import { likePattern } from './grammars.ts';
 // Code lists repository (WP-503, REQ-CL-001). Every call runs in a `withTenant` transaction, so
 // row-level security keeps it to the caller's tenant (REQ-SEC-001).
 
-export type CodeListRow = typeof codeList.$inferSelect;
+/** `archivedAt` (CR-087) is null or absent when the list is not archived. */
+export type CodeListRow = Omit<typeof codeList.$inferSelect, 'archivedAt'> & {
+  archivedAt?: Date | null;
+};
 
 export interface CodeListEntryRow {
   key: string;
@@ -109,7 +112,11 @@ export function createCodeListsRepository(): CodeListsRepository {
         .select({ id: codeList.id })
         .from(codeList)
         .where(
-          and(eq(codeList.code, code), exceptId === null ? undefined : ne(codeList.id, exceptId)),
+          and(
+            eq(codeList.code, code),
+            exceptId === null ? undefined : ne(codeList.id, exceptId),
+            isNull(codeList.archivedAt), // CR-087: an archived item's code is free
+          ),
         )
         .limit(1);
       return found.length > 0;

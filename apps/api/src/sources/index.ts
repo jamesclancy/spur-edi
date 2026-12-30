@@ -1,6 +1,7 @@
 import type { ChannelRegistry, ChannelTestResult, DestinationPolicy } from '@spur/channels';
 import {
   createApiKeysRepository,
+  createArchiveRepository,
   createAuditRepository,
   createBundlesRepository,
   createChannelsRepository,
@@ -33,6 +34,7 @@ import { createQuickJsRuntime } from '@spur/script-runtime';
 import { dbAuditWriter } from '../audit.ts';
 import { databaseAdminSource } from './admin.ts';
 import { databaseAlertRulesSource } from './alerts.ts';
+import { databaseArchiveSource } from './archive.ts';
 import {
   type ImportExecutor,
   type ImportRunner,
@@ -211,6 +213,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     channels: channelsRepo,
   };
   const rules = { ...partners, rules: createRulesRepository() };
+  const archive = { ...partners, archive: createArchiveRepository() };
   // WP-504c: the dry run reads the snapshot and the sample, and writes to stores of its own.
   const dryRun = {
     snapshots: deps.snapshots,
@@ -292,5 +295,6 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     ),
     alerts: databaseAlertRulesSource(alerts, principal.tenantId),
     webhooks: databaseWebhooksSource(webhooks, principal.tenantId),
+    archive: databaseArchiveSource(archive, principal.tenantId),
   });
 }

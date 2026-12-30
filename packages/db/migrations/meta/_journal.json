@@ -71,6 +71,13 @@
       "when": 1798800000000,
       "tag": "0009_tenant_identity_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0010_config_archive",
+      "breakpoints": true
     }
   ]
 }

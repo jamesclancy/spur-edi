@@ -32,7 +32,7 @@ import { assembleConfig, type ConfigRows, hookMappingCodes } from './assemble.ts
  * published versions of their mappings, the mappings hook references name by code with their
  * published versions (SPEC-Q-385), code lists with entries, active channels (`secret_ref`
  * only, REQ-DB-006) and active routes with their legs. Not read: users, memberships, API keys,
- * audit events, config bundles, drafts and inactive rows.
+ * audit events, config bundles, drafts, inactive rows and archived rows (CR-087).
  */
 export async function compileTenantConfig(
   db: TransactionRunner,
@@ -51,43 +51,60 @@ export async function compileTenantConfig(
     const partners = await tx
       .select()
       .from(partner)
-      .where(and(eq(partner.tenantId, t), eq(partner.active, true)));
+      .where(and(eq(partner.tenantId, t), eq(partner.active, true), isNull(partner.archivedAt)));
     const identifiers = await tx
       .select()
       .from(partnerIdentifier)
       .where(eq(partnerIdentifier.tenantId, t));
-    const groups = await tx.select().from(partnerGroup).where(eq(partnerGroup.tenantId, t));
-    const groupMembers = await tx
+    const groups = await tx
       .select()
-      .from(partnerGroupMember)
-      .where(eq(partnerGroupMember.tenantId, t));
+      .from(partnerGroup)
+      .where(and(eq(partnerGroup.tenantId, t), isNull(partnerGroup.archivedAt)));
+    // CR-087: the members of an archived group go with it.
+    const groupIds = new Set(groups.map((g) => g.id));
+    const groupMembers = (
+      await tx.select().from(partnerGroupMember).where(eq(partnerGroupMember.tenantId, t))
+    ).filter((m) => groupIds.has(m.groupId));
     const envelopeProfiles = await tx
       .select()
       .from(envelopeProfile)
-      .where(eq(envelopeProfile.tenantId, t));
+      .where(and(eq(envelopeProfile.tenantId, t), isNull(envelopeProfile.archivedAt)));
     const grammars = await tx
       .select()
       .from(grammar)
       .where(
-        and(eq(grammar.status, 'published'), or(eq(grammar.tenantId, t), isNull(grammar.tenantId))),
+        and(
+          eq(grammar.status, 'published'),
+          or(eq(grammar.tenantId, t), isNull(grammar.tenantId)),
+          isNull(grammar.archivedAt),
+        ),
       );
     const rules = await tx
       .select()
       .from(translationRule)
-      .where(and(eq(translationRule.tenantId, t), eq(translationRule.active, true)));
-    const codeLists = await tx.select().from(codeList).where(eq(codeList.tenantId, t));
-    const codeListEntries = await tx
+      .where(
+        and(
+          eq(translationRule.tenantId, t),
+          eq(translationRule.active, true),
+          isNull(translationRule.archivedAt),
+        ),
+      );
+    const codeLists = await tx
       .select()
-      .from(codeListEntry)
-      .where(eq(codeListEntry.tenantId, t));
+      .from(codeList)
+      .where(and(eq(codeList.tenantId, t), isNull(codeList.archivedAt)));
+    const listIds = new Set(codeLists.map((l) => l.id));
+    const codeListEntries = (
+      await tx.select().from(codeListEntry).where(eq(codeListEntry.tenantId, t))
+    ).filter((e) => listIds.has(e.listId));
     const channels = await tx
       .select()
       .from(channel)
-      .where(and(eq(channel.tenantId, t), eq(channel.active, true)));
+      .where(and(eq(channel.tenantId, t), eq(channel.active, true), isNull(channel.archivedAt)));
     const routes = await tx
       .select()
       .from(route)
-      .where(and(eq(route.tenantId, t), eq(route.active, true)));
+      .where(and(eq(route.tenantId, t), eq(route.active, true), isNull(route.archivedAt)));
     const routeIds = routes.map((r) => r.id);
     const inbound =
       routeIds.length === 0
@@ -115,6 +132,7 @@ export async function compileTenantConfig(
             .where(
               and(
                 eq(mapping.tenantId, t),
+                isNull(mapping.archivedAt),
                 or(
                   ruleMappingIds.length === 0 ? undefined : inArray(mapping.id, ruleMappingIds),
                   hookCodes.length === 0 ? undefined : inArray(mapping.code, hookCodes),

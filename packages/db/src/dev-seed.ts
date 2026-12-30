@@ -125,6 +125,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
   const grammarRow = (rowId: string, g: DemoGrammar): typeof grammar.$inferSelect => ({
     id: rowId,
     tenantId,
+    archivedAt: null,
     editype: g.editype,
     messageType: g.messageType,
     version: g.version,
@@ -141,6 +142,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
   ): typeof channel.$inferSelect => ({
     id: rowId,
     tenantId,
+    archivedAt: null,
     code,
     name: direction === 'in' ? 'Demo inbound folder' : 'Demo outbound folder',
     direction,
@@ -166,6 +168,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
     codeLists: lists.map(({ code, listId }) => ({
       id: listId,
       tenantId,
+      archivedAt: null,
       code,
       name: `UN/EDIFACT D.96A ${code.slice('edifact_'.length)} (demo subset)`,
       columns: [],
@@ -177,6 +180,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
     mapping: {
       id: DEMO_IDS.mapping,
       tenantId,
+      archivedAt: null,
       code: 'DEMO-ORDERS-JSON',
       name: 'Demo: ORDERS D96A to JSON (section 10 example)',
       fromEditype: orders.editype,
@@ -199,6 +203,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
     rule: {
       id: DEMO_IDS.rule,
       tenantId,
+      archivedAt: null,
       fromEditype: orders.editype,
       fromMessageType: orders.messageType,
       alt: '',
@@ -222,6 +227,7 @@ export function demoRouteRows(input: DemoRouteInput): DemoRouteRows {
     route: {
       id: DEMO_IDS.route,
       tenantId,
+      archivedAt: null,
       code: DEMO_CODES.route,
       name: 'Demo: folder to folder, ORDERS to JSON',
       mode: 'translate',

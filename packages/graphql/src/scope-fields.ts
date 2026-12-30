@@ -67,7 +67,8 @@ export const ROOT_SCOPE_CLASSES: Readonly<Record<string, ScopeClass>> = {
      Mutation.importCodeListCsv Mutation.exportConfig Mutation.previewConfigImport
      Mutation.applyConfigImport Mutation.setAlertRules Mutation.setAlertRuleWebhook
      Mutation.upsertWebhookSubscription Mutation.setWebhookUrl Mutation.rotateWebhookSecret
-     Mutation.deleteWebhookSubscription Mutation.sendTestWebhook`,
+     Mutation.deleteWebhookSubscription Mutation.sendTestWebhook Query.usages
+     Mutation.archiveConfigItem Mutation.restoreConfigItem`,
   ),
   // Every staged upload feeds a refused field (inbound, samples, test files, bundles), and
   // counters, audit and admin data. Q-1041.

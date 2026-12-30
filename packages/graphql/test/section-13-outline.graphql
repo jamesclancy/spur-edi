@@ -14,18 +14,18 @@ enum RunTrigger { SCHEDULE EVENT MANUAL RETRY REPROCESS RESEND }
 
 type Query {
   me: Me!
-  partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
-  partnerGroups(filter: PartnerGroupFilter, first: Int, after: String): PartnerGroupConnection!   # CR-024
+  partners(filter: PartnerFilter, includeArchived: Boolean = false, first: Int, after: String): PartnerConnection!   # CR-087
+  partnerGroups(filter: PartnerGroupFilter, includeArchived: Boolean = false, first: Int, after: String): PartnerGroupConnection!   # CR-024, CR-087
   partner(id: ID!): Partner
-  channels(direction: Direction): [Channel!]!
-  routes: [Route!]!
-  translationRules(filter: RuleFilter): [TranslationRule!]!
+  channels(direction: Direction, includeArchived: Boolean = false): [Channel!]!   # CR-087
+  routes(includeArchived: Boolean = false): [Route!]!   # CR-087
+  translationRules(filter: RuleFilter, includeArchived: Boolean = false): [TranslationRule!]!   # CR-087
   resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
-  grammars(editype: Editype, search: String): [Grammar!]!
+  grammars(editype: Editype, search: String, includeArchived: Boolean = false): [Grammar!]!   # CR-087
   grammar(id: ID!): Grammar
-  mappings(search: String): [Mapping!]!
+  mappings(search: String, includeArchived: Boolean = false): [Mapping!]!   # CR-087
   mapping(id: ID!): Mapping
-  codeLists: [CodeList!]!
+  codeLists(includeArchived: Boolean = false): [CodeList!]!   # CR-087
   codeList(id: ID!): CodeList
   counters(prefix: String): [Counter!]!
   artifacts(filter: ArtifactFilter!, first: Int, after: String): ArtifactConnection!
@@ -46,6 +46,7 @@ type Query {
   invitationPreview(token: String!): InvitationPreview   # CR-089
   tenantIdentityProvider: TenantIdentityProvider   # CR-091
   signInOptions(email: String!): String   # CR-091
+  usages(kind: ConfigKind!, id: ID!): [ConfigUsage!]!   # CR-087
 }
 
 type Mutation {
@@ -102,6 +103,8 @@ type Mutation {
   rotateWebhookSecret(id: ID!): WebhookSecretPayload!   # CR-092
   deleteWebhookSubscription(id: ID!): DeletePayload!   # CR-092
   sendTestWebhook(id: ID!): WebhookSubscriptionPayload!   # CR-092
+  archiveConfigItem(kind: ConfigKind!, id: ID!): ArchivePayload!   # CR-087
+  restoreConfigItem(kind: ConfigKind!, id: ID!): ArchivePayload!   # CR-087
 }
 
 type Artifact {

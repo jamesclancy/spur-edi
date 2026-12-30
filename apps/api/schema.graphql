@@ -151,6 +151,18 @@ enum WebhookEventType {
   FAILED
 }
 
+enum ConfigKind {
+  CHANNEL
+  ROUTE
+  TRANSLATION_RULE
+  PARTNER
+  PARTNER_GROUP
+  ENVELOPE_PROFILE
+  GRAMMAR
+  MAPPING
+  CODE_LIST
+}
+
 input ChannelInput {
   id: ID
   code: String!
@@ -426,6 +438,9 @@ type Channel {
   lastSuccessAt: DateTime
   consecutiveFailures: Int!
   lastErrorCode: String
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type ChannelPayload {
@@ -515,6 +530,9 @@ type Mapping {
   draft: MappingVersion
   versions: [MappingVersion!]!
   testCases: [MappingTestCase!]!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type MappingPayload {
@@ -570,7 +588,10 @@ type Partner {
   attributes: JSON!
   identifiers: [PartnerIdentifier!]!
   groups: [PartnerGroup!]!
-  envelopeProfiles: [EnvelopeProfile!]!
+  envelopeProfiles(includeArchived: Boolean = false): [EnvelopeProfile!]!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type PartnerGroup {
@@ -578,6 +599,9 @@ type PartnerGroup {
   code: String!
   name: String!
   members: [Partner!]!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type EnvelopeProfile {
@@ -585,6 +609,9 @@ type EnvelopeProfile {
   partner: Partner
   editype: Editype!
   settings: JSON!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type PartnerEdge {
@@ -631,6 +658,9 @@ type Route {
   settings: JSON!
   inbound: [RouteInbound!]!
   outbound: [RouteOutbound!]!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type RouteInbound {
@@ -923,6 +953,9 @@ type TranslationRule {
   pinnedVersion: MappingVersion
   priority: Int!
   active: Boolean!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type TranslationRulePayload {
@@ -959,6 +992,9 @@ type Grammar {
   description: String
   body: JSON!
   checksum: String!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type GrammarPayload {
@@ -995,6 +1031,9 @@ type CodeList {
   columns: [String!]!
   updatedAt: DateTime!
   entries(search: String, first: Int, after: String): CodeListEntryConnection!
+
+  """When the item was archived (CR-087); null when it is not."""
+  archivedAt: DateTime
 }
 
 type CodeListPayload {
@@ -1124,6 +1163,28 @@ type MembershipScope {
   partnerGroups: [PartnerGroup!]!
 }
 
+type ConfigUsage {
+  kind: ConfigKind!
+  id: ID!
+  code: String
+  name: String
+
+  """
+  True when the referring item is itself archived; archived referrers never block.
+  """
+  archived: Boolean!
+}
+
+type ArchivePayload {
+  kind: ConfigKind!
+  id: ID!
+  archivedAt: DateTime
+
+  """Code IN_USE with `usages` set when an active item refers to this one."""
+  errors: [UserError!]!
+  usages: [ConfigUsage!]!
+}
+
 type ArtifactEdge {
   node: Artifact!
   cursor: String!
@@ -1182,16 +1243,16 @@ type WebhookDeliveryConnection {
 }
 
 type Query {
-  channels(direction: Direction): [Channel!]!
+  channels(direction: Direction, includeArchived: Boolean = false): [Channel!]!
 
   """Fixed outbound IP addresses partners can allow-list."""
   egressAddresses: [String!]!
-  mappings(search: String): [Mapping!]!
+  mappings(search: String, includeArchived: Boolean = false): [Mapping!]!
   mapping(id: ID!): Mapping
-  partners(filter: PartnerFilter, first: Int, after: String): PartnerConnection!
-  partnerGroups(filter: PartnerGroupFilter, first: Int, after: String): PartnerGroupConnection!
+  partners(filter: PartnerFilter, includeArchived: Boolean = false, first: Int, after: String): PartnerConnection!
+  partnerGroups(filter: PartnerGroupFilter, includeArchived: Boolean = false, first: Int, after: String): PartnerGroupConnection!
   partner(id: ID!): Partner
-  routes: [Route!]!
+  routes(includeArchived: Boolean = false): [Route!]!
 
   """Reads the search index (REQ-API-011)."""
   artifacts(filter: ArtifactFilter!, first: Int, after: String): ArtifactConnection!
@@ -1226,11 +1287,11 @@ type Query {
   No authentication; rate limited. The provider to offer for this email, or null; same shape for any unknown input.
   """
   signInOptions(email: String!): String
-  translationRules(filter: RuleFilter): [TranslationRule!]!
+  translationRules(filter: RuleFilter, includeArchived: Boolean = false): [TranslationRule!]!
   resolveTranslation(input: ResolveTranslationInput!): TranslationResolution!
-  grammars(editype: Editype, search: String): [Grammar!]!
+  grammars(editype: Editype, search: String, includeArchived: Boolean = false): [Grammar!]!
   grammar(id: ID!): Grammar
-  codeLists: [CodeList!]!
+  codeLists(includeArchived: Boolean = false): [CodeList!]!
   codeList(id: ID!): CodeList
   counters(prefix: String): [Counter!]!
 
@@ -1243,6 +1304,9 @@ type Query {
 
   """Admin. Newest first; kept 7 days."""
   webhookDeliveries(subscriptionId: ID!, first: Int, after: String): WebhookDeliveryConnection!
+
+  """Active and archived items that refer to the given item (where-used)."""
+  usages(kind: ConfigKind!, id: ID!): [ConfigUsage!]!
 }
 
 type Mutation {
@@ -1345,4 +1409,14 @@ type Mutation {
   Admin. Null scope = whole tenant. Refused for Admin and Developer roles.
   """
   setMemberScope(userId: ID!, scope: MembershipScopeInput): MembershipPayload!
+
+  """
+  Developer or Admin. Refused with IN_USE while an active item refers to it.
+  """
+  archiveConfigItem(kind: ConfigKind!, id: ID!): ArchivePayload!
+
+  """
+  Developer or Admin. Refused with CONFLICT when a restored item would collide (code, or a translation-rule tie).
+  """
+  restoreConfigItem(kind: ConfigKind!, id: ID!): ArchivePayload!
 }

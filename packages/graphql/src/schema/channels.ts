@@ -9,11 +9,13 @@ import {
   DirectionEnum,
   done,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   nameSchema,
   notFound,
   optional,
   payloadOf,
+  unarchived,
   validate,
 } from './common.ts';
 
@@ -98,8 +100,12 @@ const payload = (r: SourceResult<ChannelRec>) =>
 builder.queryFields((t) => ({
   channels: t.field({
     type: [Channel],
-    args: { direction: t.arg({ type: DirectionEnum }) },
-    resolve: (_, { direction }, ctx) => ctx.sources.channels.list(direction ?? null),
+    args: {
+      direction: t.arg({ type: DirectionEnum }),
+      includeArchived: t.arg.boolean(INCLUDE_ARCHIVED),
+    },
+    resolve: async (_, { direction, includeArchived }, ctx) =>
+      unarchived(await ctx.sources.channels.list(direction ?? null), includeArchived),
   }),
   egressAddresses: t.stringList({
     description: 'Fixed outbound IP addresses partners can allow-list.',

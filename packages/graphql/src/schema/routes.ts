@@ -23,12 +23,14 @@ import {
   done,
   EditypeEnum,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   loadOrThrow,
   nameSchema,
   optional,
   payloadOf,
   type UserErrorShape,
+  unarchived,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -235,7 +237,12 @@ function userInputError({ field, code, message }: UserErrorShape): GraphQLError 
 }
 
 builder.queryFields((t) => ({
-  routes: t.field({ type: [Route], resolve: (_, __, ctx) => ctx.sources.routes.list() }),
+  routes: t.field({
+    type: [Route],
+    args: { includeArchived: t.arg.boolean(INCLUDE_ARCHIVED) },
+    resolve: async (_, { includeArchived }, ctx) =>
+      unarchived(await ctx.sources.routes.list(), includeArchived),
+  }),
 }));
 
 builder.mutationFields((t) => ({
