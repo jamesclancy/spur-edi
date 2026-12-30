@@ -66,6 +66,7 @@ const partner: PartnerRow = {
   isSelf: false,
   active: true,
   ackSlaMinutes: 60,
+  archivedAt: null,
   attributes: {},
   identifiers: [{ standard: 'X12', qualifier: 'ZZ', value: 'GLOBEX' }],
   groups: [{ id: 'g1', code: 'RETAIL', name: 'Retail' }],
@@ -245,6 +246,37 @@ describe('WP-827 clone a route (AC3)', () => {
     routeItem('DEVELOPER');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Clone GLOBEX-ORDERS' }));
     expect(await seriousAxe()).toEqual([]);
+  });
+});
+
+describe('WP-827 archived items (WP-822)', () => {
+  it('REQ-WEB-012 REQ-API-012 an archived partner has no Clone', () => {
+    wrap(
+      'DEVELOPER',
+      <PartnerItem
+        partner={{ ...partner, archivedAt: '2026-12-01T00:00:00Z' }}
+        groups={[]}
+        partnerSchema={schemas.partner}
+        envelopeSchemas={schemas.envelope}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /^Clone/ })).toBeNull();
+  });
+
+  it('REQ-WEB-012 REQ-API-012 a route clone leaves out legs on archived items and says so', async () => {
+    const archived = {
+      ...route,
+      outbound: route.outbound.map((l) => ({
+        ...l,
+        channel: { ...l.channel, archivedAt: '2026-12-01T00:00:00Z' },
+      })),
+    };
+    wrap('DEVELOPER', <RouteItem route={archived} choices={choices} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Clone GLOBEX-ORDERS' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/1 leg on an archived channel or partner is left out/)).toBeTruthy();
+    expect(dialog.queryByRole('group', { name: 'Outbound legs 1' })).toBeNull();
+    expect(dialog.getByRole('group', { name: 'Inbound legs 1' })).toBeTruthy();
   });
 });
 

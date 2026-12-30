@@ -5,6 +5,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createFormRegistry } from '../scripts/form-registry';
 import {
+  archivedLegCount,
   CLONE_CLEARED_SETTINGS,
   copyChannel,
   copyPartner,
@@ -187,6 +188,29 @@ describe('WP-827 copyRoute (AC3)', () => {
     // A deep copy: editing the clone never edits the source.
     (copy.outbound[0]?.mergePolicy as { windowSeconds: number }).windowSeconds = 1;
     expect(route.outbound[0]?.mergePolicy).toEqual({ kind: 'window', windowSeconds: 300 });
+  });
+});
+
+describe('WP-827 archived items are not cloned (WP-822)', () => {
+  it('REQ-WEB-012 REQ-API-012 a leg on an archived channel or partner is left out of the copy', () => {
+    const [inLeg] = route.inbound;
+    const [outLeg] = route.outbound;
+    if (!inLeg || !outLeg) throw new Error('fixture legs');
+    const archived = '2026-12-01T00:00:00Z';
+    const source = {
+      ...route,
+      inbound: [
+        inLeg,
+        { ...inLeg, channel: { ...inLeg.channel, archivedAt: archived } },
+        { ...inLeg, fixedFromPartner: { id: 'p-old', archivedAt: archived } },
+      ],
+      outbound: [outLeg, { ...outLeg, toPartner: { id: 'p-old', archivedAt: archived } }],
+    };
+    const copy = copyRoute(source);
+    expect(copy.inbound).toHaveLength(1);
+    expect(copy.outbound).toHaveLength(1);
+    expect(archivedLegCount(source)).toBe(3);
+    expect(archivedLegCount(route)).toBe(0);
   });
 });
 

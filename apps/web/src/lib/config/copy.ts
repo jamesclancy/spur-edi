@@ -178,17 +178,39 @@ type Leg<T> = Omit<T, 'id'>;
 /** A route for the create form: the stored route without ids, code and name empty. */
 export type RouteCopy = Omit<RouteShape, 'code' | 'name'> & { code: ''; name: '' };
 
+type Ref = { archivedAt?: string | null } | null | undefined;
+type LegRefs = {
+  channel: Ref;
+  fixedFromPartner?: Ref;
+  fixedToPartner?: Ref;
+  toPartner?: Ref;
+};
+/** True when the leg names an archived channel or partner (WP-822, REQ-API-012). */
+const onArchived = (leg: LegRefs) =>
+  [leg.channel, leg.fixedFromPartner, leg.fixedToPartner, leg.toPartner].some(
+    (ref) => ref?.archivedAt != null,
+  );
+
+/** How many of the route's legs name an archived channel or partner; the copy leaves them out. */
+export function archivedLegCount(route: Pick<RouteShape, 'inbound' | 'outbound'>): number {
+  return [...route.inbound, ...route.outbound].filter(onArchived).length;
+}
+
 /**
  * A route's copy (AC3): code and name cleared; every leg keeps its channel, partners, group,
  * envelope profile and merge policy, for the user to change in the form. Leg ids are dropped,
- * so saving creates new legs and never moves the source's.
+ * so saving creates new legs and never moves the source's. Legs on an archived channel or
+ * partner are left out: a clone does not copy archived items.
  */
+// SPEC-Q-1088
 export function copyRoute(route: RouteShape): RouteCopy {
-  const legs = <T extends object>(list: readonly T[]): Leg<T>[] =>
-    list.map((leg) => {
-      const { id: _, ...rest } = leg as T & { id?: unknown };
-      return deepCopy(rest) as Leg<T>;
-    });
+  const legs = <T extends LegRefs>(list: readonly T[]): Leg<T>[] =>
+    list
+      .filter((leg) => !onArchived(leg))
+      .map((leg) => {
+        const { id: _, ...rest } = leg as T & { id?: unknown };
+        return deepCopy(rest) as Leg<T>;
+      });
   return {
     code: '',
     name: '',

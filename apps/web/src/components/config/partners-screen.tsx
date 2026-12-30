@@ -311,6 +311,7 @@ export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow })
       <CloneAction
         kind="partner"
         code={props.partner.code}
+        archived={props.partner.archivedAt != null}
         description="Code, name and identifiers are left for you to enter. Groups and envelope profiles are not copied."
       >
         {(onCreated) => (

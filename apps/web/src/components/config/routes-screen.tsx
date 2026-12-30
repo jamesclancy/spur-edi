@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type FormEvent, useId, useState } from 'react';
 import type { DryRunRouteMutation as DryRunResult } from '../../gql/graphql';
-import { copyRoute, type RouteCopy } from '../../lib/config/copy';
+import { archivedLegCount, copyRoute, type RouteCopy } from '../../lib/config/copy';
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
 import {
@@ -311,6 +311,16 @@ function DryRunReport({ result }: { result: DryRun }) {
   );
 }
 
+const cloneRouteText = (archived: number) =>
+  [
+    'Code and name are left for you to enter. The legs keep the same channels and partners until you change them.',
+    archived === 0
+      ? ''
+      : `${archived} ${archived === 1 ? 'leg on an archived channel or partner is' : 'legs on archived channels or partners are'} left out.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
 /** The route item page (Q-140): the route form, and the dry run for Developer and above. */
 export function RouteItem({ route, choices }: { route: RouteRow; choices: RoutingChoices }) {
   const canEdit = useCan('editConfig');
@@ -320,7 +330,7 @@ export function RouteItem({ route, choices }: { route: RouteRow; choices: Routin
       <CloneAction
         kind="route"
         code={route.code}
-        description="Code and name are left for you to enter. The legs keep the same channels and partners until you change them."
+        description={cloneRouteText(archivedLegCount(route))}
       >
         {(onCreated) => <RouteForm copy={copyRoute(route)} choices={choices} onSaved={onCreated} />}
       </CloneAction>
