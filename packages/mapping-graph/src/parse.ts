@@ -4,15 +4,19 @@
 // put them back; where they change meaning they stay in the code text. This is the only module
 // that imports `typescript`: apps/web loads it in a lazily loaded worker (Q-970).
 import ts from 'typescript';
-import type {
-  BinaryOp,
-  Expr,
-  Level,
-  MappingGraph,
-  MessageRef,
-  ParseFailure,
-  Step,
+import {
+  type BinaryOp,
+  type BlockLayout,
+  type Expr,
+  hashSource,
+  type Level,
+  type MappingGraph,
+  type MessageRef,
+  type ParseFailure,
+  type Step,
+  type StepLayout,
 } from './model.ts';
+import { spell } from './print.ts';
 
 const BINARY: Partial<Record<ts.SyntaxKind, BinaryOp>> = {
   [ts.SyntaxKind.BarBarToken]: '||',
@@ -138,14 +142,33 @@ function graph(source: string, file: ts.SourceFile): MappingGraph {
     throw new NotVisual('defineMapping must declare `map(inn, ctx) { ... }` as a method', map);
   }
   const [inn, ctx] = map.parameters.map((p) => p.getText(file)) as [string, string];
+  const body = blockLayout(map.body, file);
   return {
     kind: 'mapping',
     preamble: source.slice(0, exported.getStart(file)),
     from: messageRef(prop('from')),
     to: messageRef(prop('to')),
     params: [inn, ctx],
-    body: steps(map.body.statements, file),
+    body: steps(map.body.statements, file, body.open),
+    layout: {
+      start: exported.getStart(file),
+      body,
+      length: source.length,
+      hash: hashSource(source),
+    },
   };
+}
+
+/** The end of the comments on the same line after `pos`, or `pos` (WP-831). */
+function lineEnd(file: ts.SourceFile, pos: number): number {
+  return ts.getTrailingCommentRanges(file.text, pos)?.at(-1)?.end ?? pos;
+}
+
+/** Where a block's lines are: after its `{` line, after its last statement's, and its `}`. */
+function blockLayout(block: ts.Block, file: ts.SourceFile): BlockLayout {
+  const open = lineEnd(file, block.getStart(file) + 1);
+  const last = block.statements.at(-1);
+  return { open, tail: last ? lineEnd(file, last.getEnd()) : open, close: block.getEnd() - 1 };
 }
 
 function messageRef(node: ts.ObjectLiteralElementLike | undefined): MessageRef {
@@ -176,7 +199,8 @@ function messageRef(node: ts.ObjectLiteralElementLike | undefined): MessageRef {
 /** A statement start that may continue the previous line instead of starting a new statement. */
 const CONTINUES = /^[([`+\-/]/;
 
-function steps(list: readonly ts.Statement[], file: ts.SourceFile): Step[] {
+/** The steps of a block's statements; `open` is where the first one's leading text begins. */
+function steps(list: readonly ts.Statement[], file: ts.SourceFile, open: number): Step[] {
   list.forEach((s, i) => {
     const next = list[i + 1];
     // `v = v++` then `[0].join()`: the TypeScript parser inserts a `;` there, esbuild reads
@@ -190,16 +214,30 @@ function steps(list: readonly ts.Statement[], file: ts.SourceFile): Step[] {
       }
     }
   });
-  return list.map((s) => located(step(s, file), s, file));
+  let lead = open;
+  return list.map((s) => {
+    const located = locate(step(s, file), s, file, lead);
+    lead = located.layout?.trail ?? lead;
+    return located;
+  });
 }
 
-/** Adds the statement's span and the comments written above it. */
-function located(value: Step, node: ts.Node, file: ts.SourceFile): Step {
+/**
+ * Adds the statement's span, the comments written above it, and its layout: the text from `lead`
+ * (the end of the previous line's statement and comments) to the end of its own line (WP-831).
+ */
+function locate(value: Step, node: ts.Statement, file: ts.SourceFile, lead: number): Step {
+  const text = file.text;
   const span = { start: node.getStart(file), end: node.getEnd() };
-  const ranges = ts.getLeadingCommentRanges(file.text, node.getFullStart()) ?? [];
-  if (ranges.length === 0) return { ...value, span };
-  const note = ranges.map((r) => file.text.slice(r.pos, r.end)).join('\n');
-  return { ...value, note, span };
+  const layout: StepLayout = { lead, ...span, trail: lineEnd(file, span.end) };
+  if (needsTerminator(node) && !node.getText(file).endsWith(';')) layout.asi = true;
+  if (value.kind === 'loop' && ts.isForOfStatement(node) && ts.isBlock(node.statement)) {
+    layout.head = blockLayout(node.statement, file);
+  }
+  const ranges = ts.getLeadingCommentRanges(text, node.getFullStart()) ?? [];
+  if (ranges.length === 0) return { ...value, span, layout };
+  const note = ranges.map((r) => text.slice(r.pos, r.end)).join('\n');
+  return { ...value, note, span, layout };
 }
 
 /** Statements that end with `;`, written or inserted automatically. */
@@ -273,7 +311,7 @@ function step(node: ts.Statement, file: ts.SourceFile): Step {
       kind: 'loop',
       item: decl.name.text,
       over: expr(node.expression, file),
-      body: steps(node.statement.statements, file),
+      body: steps(node.statement.statements, file, blockLayout(node.statement, file).open),
     };
   }
   if (ts.isIfStatement(node) && !node.elseStatement) {
@@ -307,7 +345,7 @@ function expr(node: ts.Expression, file: ts.SourceFile): Expr {
     return openChain(inner) || comma ? code : expr(inner, file);
   }
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return { kind: 'lit', value: node.text };
+    return literal(node.text, node, file);
   }
   if (ts.isTemplateExpression(node)) {
     return {
@@ -319,7 +357,7 @@ function expr(node: ts.Expression, file: ts.SourceFile): Expr {
   if (ts.isNumericLiteral(node)) {
     // `1e999` is Infinity, which prints as an identifier a script may shadow.
     const value = Number(node.text);
-    return Number.isFinite(value) ? { kind: 'lit', value } : code;
+    return Number.isFinite(value) ? literal(value, node, file) : code;
   }
   if (node.kind === ts.SyntaxKind.TrueKeyword) return { kind: 'lit', value: true };
   if (node.kind === ts.SyntaxKind.FalseKeyword) return { kind: 'lit', value: false };
@@ -368,6 +406,12 @@ function expr(node: ts.Expression, file: ts.SourceFile): Expr {
     }
   }
   return code;
+}
+
+/** A literal, with its source spelling when the printer would spell it differently (WP-831). */
+function literal(value: string | number, node: ts.Expression, file: ts.SourceFile): Expr {
+  const raw = node.getText(file);
+  return raw === spell(value) ? { kind: 'lit', value } : { kind: 'lit', value, raw };
 }
 
 /**

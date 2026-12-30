@@ -350,17 +350,27 @@ function statement(depth: number, loops: string[]): fc.Arbitrary<string> {
           loopItems,
           fc.boolean(),
           fc.array(statement(depth - 1, [...loops, label]), { minLength: 1, maxLength: 3 }),
+          endComment,
         )
-        .map(([items, labelled, body]) => {
+        .map(([items, labelled, body, end]) => {
           // A label only where `continue label` can name it; an unlabelled loop names the outer one.
           const head =
             labelled || body.some((s) => s.includes(`continue ${label}`)) ? `${label}: ` : '';
-          return `${head}for (const it of ${items}) {\n${indent(body.join('\n'))}\n}`;
+          return `${head}for (const it of ${items}) {\n${indent([...body, end].join('\n').trimEnd())}\n}`;
         }),
     );
   }
-  return fc.oneof(...parts);
+  // WP-831: blank lines before and comments after a statement, which a span-preserving print keeps.
+  return fc
+    .tuple(fc.constantFrom('', '', '', '\n'), fc.oneof(...parts), trailingComment)
+    .map(([blank, s, after]) => `${blank}${s}${after}`);
 }
+
+/** A comment after a statement on its line (WP-831). */
+const trailingComment = fc.constantFrom('', '', '', '', ' // after', ' /* after */');
+
+/** Comments after the last statement of a block (WP-831). */
+const endComment = fc.constantFrom('', '', '', '// end of block', '/* end\n   of block */');
 
 const indent = (text: string): string =>
   text
@@ -385,9 +395,11 @@ function show(value: unknown): string {
 }
 `;
 
-/** A whole mapping module. */
-/** A mapping module running `body` (statements) after the names the generator uses are bound. */
-export function generatedScript(body: string[]): string {
+/**
+ * A mapping module running `body` (statements) after the names the generator uses are bound;
+ * `end` follows the last statement of `map`.
+ */
+export function generatedScript(body: string[], end = ''): string {
   const lines = [
     'const out = ctx.newDoc();',
     'const r: unknown[] = [];',
@@ -400,6 +412,7 @@ export function generatedScript(body: string[]): string {
     ...body,
     "out.set('header', { orderNumber: show(r), orderDate: show(v) });",
     'return out;',
+    ...(end === '' ? [] : [end]),
   ];
   return `${PREAMBLE}
 export default defineMapping({
@@ -421,8 +434,9 @@ export const mappingScript: fc.Arbitrary<string> = fc
       { weight: 40, arbitrary: fc.constant(null) },
       fc.constantFrom('r.push(a ?? v || 1);', 'r.push(a && v ?? 1);'),
     ),
+    endComment,
   )
-  .map(([body, mix]) => generatedScript(mix === null ? body : [...body, mix]));
+  .map(([body, mix, end]) => generatedScript(mix === null ? body : [...body, mix], end));
 
 /** Indents the body, and gives each line's `@` names one number unique in the script. */
 function numbered(body: string): string {

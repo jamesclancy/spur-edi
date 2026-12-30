@@ -23,15 +23,18 @@ export {
 } from './edit.ts';
 export {
   type BinaryOp,
+  type BlockLayout,
   type Expr,
   isParseFailure,
   type Level,
   type MappingGraph,
+  type MappingLayout,
   type MessageRef,
   type ParseFailure,
   READ_METHODS,
   type Span,
   type Step,
+  type StepLayout,
   WRITE_METHODS,
 } from './model.ts';
-export { printMapping, printStep } from './print.ts';
+export { type PrintOptions, printMapping, printStep } from './print.ts';

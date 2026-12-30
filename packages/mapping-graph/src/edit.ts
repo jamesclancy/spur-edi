@@ -3,7 +3,9 @@
 // failure that says why the edit would break the script; the graph given is never changed.
 // Statement order is behaviour (spike finding 5), so a step goes to a defined place and a move
 // never crosses a step it depends on. A step whose content changes loses its source span, so a
-// span-preserving printer (WP-831) reprints it; untouched and moved steps keep theirs.
+// span-preserving printer (WP-831) reprints it; untouched and moved steps keep theirs. Every step
+// keeps its layout, which places the comments around it; no edit here changes a loop's item or
+// source, so a loop keeps its head too.
 // No runtime dependency (Q-970).
 import { type Expr, type MappingGraph, type Step, WRITE_METHODS } from './model.ts';
 

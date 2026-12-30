@@ -2,10 +2,24 @@ import type { ScriptInput } from '@spur/ports';
 import { scriptInput } from '@spur/ports/contract';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
-import { isParseFailure, printMapping } from '../src/index.ts';
+import {
+  isParseFailure,
+  type MappingGraph,
+  printMapping,
+  type Step,
+  stepAt,
+} from '../src/index.ts';
 import { parseMapping } from '../src/parse.ts';
+import { applyEdit, type EditChoice, editChoice, type GeneratedEdit } from './edits.ts';
 import { generatedScript, mappingInput, mappingScript } from './generate.ts';
-import { behaviour, closeSandbox, readRepoFile, withoutSpans } from './helpers.ts';
+import {
+  behaviour,
+  closeSandbox,
+  loadSample,
+  readRepoFile,
+  SAMPLES,
+  withoutSpans,
+} from './helpers.ts';
 
 afterAll(closeSandbox);
 
@@ -161,4 +175,173 @@ describe('WP-830 AC3 regressions found by the property', () => {
       await sameAsPrinted(generatedScript(body), BGM(fields));
     });
   }
+});
+
+// WP-831: the span-preserving printer over the same generated scripts, unedited (AC1) and after
+// one random edit through the canvas's edit operations (AC2, AC4).
+
+/** The graph without layout, and with a code step's automatic `;` written out. */
+function normal(graph: MappingGraph): MappingGraph {
+  const fix = (steps: Step[]): Step[] =>
+    steps.map((s) => {
+      if (s.kind === 'loop') return { ...s, body: fix(s.body) };
+      if (s.kind === 'code' && s.semicolon) {
+        const { semicolon: _semicolon, ...rest } = s;
+        return { ...rest, text: `${s.text};` };
+      }
+      return s;
+    });
+  const plain = withoutSpans(graph);
+  return { ...plain, body: fix(plain.body) };
+}
+
+/**
+ * Whether a step that shared a line with the step before it now follows another one: the printer
+ * then gives it a line of its own, which changes that line too.
+ */
+function splitsLine(graph: MappingGraph, source: string): boolean {
+  const walk = (body: readonly Step[], open: number | null): boolean => {
+    let after = open;
+    for (const s of body) {
+      const l = s.layout;
+      if (l && l.lead !== after && !source.slice(l.lead, l.start).includes('\n')) return true;
+      if (s.kind === 'loop' && walk(s.body, l?.head?.open ?? null)) return true;
+      after = l ? l.trail : null;
+    }
+    return false;
+  };
+  return walk(graph.body, graph.layout?.body.open ?? null);
+}
+
+/** The text with the piece of `step` (its line break, comments, statement and trailing comment) cut. */
+function cut(text: string, step: Step | undefined): string {
+  if (!step?.layout) throw new Error('the edited step has no layout');
+  return text.slice(0, step.layout.lead) + text.slice(step.layout.trail);
+}
+
+/**
+ * AC2: the printed text, without the edited step's piece, is the source without that step's
+ * piece, but for one `;` the statement before it may need (automatic semicolon insertion).
+ */
+function onlyThatStep(source: string, graph: MappingGraph, edit: GeneratedEdit, printed: string) {
+  const after = parseMapping(printed) as MappingGraph;
+  if (splitsLine(edit.graph, source)) return;
+  const before = edit.from ? cut(source, stepAt(graph, edit.from)) : source;
+  const now = edit.to ? cut(printed, stepAt(after, edit.to)) : printed;
+  if (now === before) return;
+  let d = 0;
+  while (now[d] === before[d]) d += 1;
+  expect(now[d], 'only a `;` may be added outside the edited step').toBe(';');
+  expect(now.slice(d + 1)).toBe(before.slice(d));
+}
+
+// The WP-831 properties parse every case two or three times. Without SPUR_PROPERTY_RUNS (the
+// shared, coverage-run CI test shard) they run 100 cases; the dedicated CI job and the nightly
+// job set SPUR_PROPERTY_RUNS and run them at that count, like the WP-830 property.
+const textRuns = process.env.SPUR_PROPERTY_RUNS ? runs : 100;
+const timeout = (perCase: number) => Math.max(120_000, textRuns * perCase);
+
+/** Generated scripts, a quarter of them with Windows line endings (review round 1). */
+const anyScript = fc
+  .tuple(mappingScript, fc.nat(3))
+  .map(([source, n]) => (n === 0 ? source.replace(/\n/g, '\r\n') : source));
+
+/** A line feed not after a carriage return. */
+const BARE_LF = /(?<!\r)\n/;
+
+function editedAsPrinted(source: string, choice: EditChoice) {
+  const graph = parseMapping(source);
+  if (isParseFailure(graph)) return;
+  const edit = applyEdit(graph, choice);
+  if (!edit) return;
+  const printed = printMapping(edit.graph, { original: source });
+  const again = parseMapping(printed);
+  if (isParseFailure(again)) throw new Error(`the printed script does not parse: ${again.reason}`);
+  expect(normal(again)).toEqual(normal(edit.graph));
+  // New and reprinted lines end as the source's lines do, so the file keeps one line ending.
+  if (source.includes('\r\n')) expect(printed).not.toMatch(BARE_LF);
+  // The edited script is a script like any other: unedited, it prints byte for byte.
+  expect(printMapping(again, { original: printed })).toBe(printed);
+  onlyThatStep(source, graph, edit, printed);
+  return { printed, edit };
+}
+
+describe('WP-831 AC1 generated scripts print byte for byte', () => {
+  it(
+    `WP-831 AC1 REQ-WEB-015 parse then print with the original gives the input bytes (${textRuns} cases)`,
+    async () => {
+      await fc.assert(
+        fc.property(anyScript, (source) => {
+          const graph = parseMapping(source);
+          if (isParseFailure(graph)) return;
+          expect(printMapping(graph, { original: source })).toBe(source);
+        }),
+        { numRuns: textRuns, ...replay },
+      );
+    },
+    timeout(100),
+  );
+});
+
+describe('WP-831 AC2 AC4 random single-step edits', () => {
+  it(
+    `WP-831 AC2 REQ-WEB-015 an edit changes only the edited step's text, and parse(print(g)) is g (${textRuns} cases)`,
+    async () => {
+      await fc.assert(
+        fc.property(anyScript, editChoice, (source, choice) => {
+          editedAsPrinted(source, choice);
+        }),
+        { numRuns: textRuns, ...replay },
+      );
+    },
+    timeout(200),
+  );
+
+  it(
+    `WP-831 AC2 REQ-WEB-015 the same holds for edits of the WP-207 samples, with LF and CRLF (${textRuns} cases)`,
+    async () => {
+      const samples = SAMPLES.map((name) => loadSample(name).source);
+      const sources = [...samples, ...samples.map((s) => s.replace(/\n/g, '\r\n'))];
+      await fc.assert(
+        fc.property(fc.constantFrom(...sources), editChoice, (source, choice) => {
+          editedAsPrinted(source, choice);
+        }),
+        { numRuns: textRuns, ...replay },
+      );
+    },
+    timeout(200),
+  );
+
+  it(
+    `WP-831 AC4 REQ-WEB-015 generate and compare holds with span reuse: an edited script behaves as its library print (${textRuns} cases)`,
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(anyScript, editChoice, mappingInput, async (source, choice, input) => {
+          const result = editedAsPrinted(source, choice);
+          if (!result) return;
+          expect(await behaviour(result.printed, input)).toEqual(
+            await behaviour(printMapping(result.edit.graph), input),
+          );
+        }),
+        { numRuns: textRuns, ...replay },
+      );
+    },
+    Math.max(300_000, textRuns * 300),
+  );
+
+  it('WP-831 AC2 the edit generator mostly makes an edit of each kind', {
+    timeout: 120_000,
+  }, async () => {
+    const cases = await fc.sample(fc.tuple(mappingScript, editChoice), { numRuns: 300, seed: 831 });
+    const kinds: Record<string, number> = {};
+    for (const [source, choice] of cases) {
+      const graph = parseMapping(source);
+      if (isParseFailure(graph)) continue;
+      const edit = applyEdit(graph, choice);
+      if (edit) kinds[edit.kind] = (kinds[edit.kind] ?? 0) + 1;
+    }
+    for (const kind of ['remove', 'move', 'insert', 'change']) {
+      expect(kinds[kind] ?? 0, kind).toBeGreaterThanOrEqual(15);
+    }
+  });
 });

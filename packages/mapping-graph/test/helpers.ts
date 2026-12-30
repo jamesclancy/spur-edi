@@ -72,16 +72,17 @@ export function graphOf(source: string): MappingGraph {
   return result;
 }
 
-/** The graph without source spans, which differ between a script and its printed form. */
+/** The graph without source spans and layouts, which differ between a script and its printed form. */
 export function withoutSpans(graph: MappingGraph): MappingGraph {
   const strip = (steps: Step[]): Step[] =>
     steps.map((s) => {
-      const { span: _span, ...rest } = s;
+      const { span: _span, layout: _layout, ...rest } = s;
       if (rest.kind === 'loop') return { ...rest, body: strip(rest.body) };
       if (rest.kind === 'guard') return { ...rest, stop: strip([rest.stop])[0] as Step };
       return rest;
     });
-  return { ...graph, body: strip(graph.body) };
+  const { layout: _layout, ...rest } = graph;
+  return { ...rest, body: strip(graph.body) };
 }
 
 /** Prints the parsed script, and checks that print-parse-print is a fixed point. */

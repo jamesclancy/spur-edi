@@ -15,6 +15,49 @@ export interface Span {
   end: number;
 }
 
+/**
+ * Where a block's text sits in the parsed source (WP-831): `open` is the end of the line that
+ * opens it (after the `{` and any comments on that line), `tail` the end of its last statement's
+ * line (its own `open` when it is empty), and `close` the offset of its `}`. The text from
+ * `tail` to `close` holds the comments after the last statement.
+ */
+export interface BlockLayout {
+  open: number;
+  tail: number;
+  close: number;
+}
+
+/**
+ * Where a step's text and the text around it sit in the parsed source (WP-831). `[lead, start)`
+ * holds the line break, the comments above the step (its `note`) and its indentation;
+ * `[start, end)` is the statement; `[end, trail)` the comments after it on its line. `asi` marks a
+ * statement ended by automatic semicolon insertion. A loop's `head` places its body; its head text
+ * is `[start, head.open)`.
+ *
+ * Unlike `span`, a layout stays when the step's content changes, so a reprinted step keeps the
+ * comments around it. An edit that changes a loop's `item` or `over` drops the loop's `head`.
+ */
+export interface StepLayout {
+  lead: number;
+  start: number;
+  end: number;
+  trail: number;
+  asi?: true;
+  head?: BlockLayout;
+}
+
+/**
+ * Where the parsed module's text sits (WP-831): `start` is the offset of `export default`, `body`
+ * places `map`'s body, and `length` and `hash` identify the source, so a printer given another
+ * text as the original ignores the layout. An edit that changes `from`, `to` or `params` drops it.
+ */
+export interface MappingLayout {
+  start: number;
+  body: BlockLayout;
+  length: number;
+  hash: number;
+}
+
 export interface MappingGraph {
   kind: 'mapping';
   /** Imports, helpers and comments before `export default`, verbatim. */
@@ -24,6 +67,8 @@ export interface MappingGraph {
   /** `map`'s two parameters as written, usually `inn` and `ctx`. */
   params: [string, string];
   body: Step[];
+  /** Set by the parser, for the span-preserving printer (WP-831). */
+  layout?: MappingLayout;
 }
 
 /** Why a script has no graph: not one `defineMapping` default export, or a syntax error. */
@@ -36,7 +81,9 @@ export interface ParseFailure {
 /**
  * One statement of `map`, in source order: order is behaviour (`setBusinessRef`, counter call
  * indexes, state reads after writes), so steps never move. `note` holds the comments written above
- * the statement; `span` is the statement's text in the parsed source.
+ * the statement; `span` is the statement's text in the parsed source. An edit that changes a step
+ * drops its `span` (and, for a step inside a loop, the loop's), so the printer reprints it;
+ * `layout` places the text around it (WP-831).
  */
 export type Step = (
   | { kind: 'bind'; name: string; mutable: boolean; value: Expr }
@@ -51,13 +98,16 @@ export type Step = (
    * start with a token that would otherwise continue it.
    */
   | { kind: 'code'; text: string; semicolon?: true }
-) & { note?: string; span?: Span };
+) & { note?: string; span?: Span; layout?: StepLayout };
 
 export type BinaryOp = '||' | '&&' | '??' | '===' | '!==' | '+';
 
 export type Expr =
-  /** A finite number, a string, a boolean or null. */
-  | { kind: 'lit'; value: string | number | boolean | null }
+  /**
+   * A finite number, a string, a boolean or null. `raw` is the literal as written when the printer
+   * would spell it differently (`0x10`, `"x"`); the printer keeps it while it still means `value`.
+   */
+  | { kind: 'lit'; value: string | number | boolean | null; raw?: string }
   /** An identifier or a plain property chain: `po`, `ctx.partners.from.code`. */
   | { kind: 'ref'; path: string[] }
   /** `target.method(args)`, `target?.method(args)`, or `method(args)` when target is null. */
@@ -99,6 +149,15 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
 ]);
 /** Doc and DocNode methods that write the output tree. */
 export const WRITE_METHODS: ReadonlySet<string> = new Set(['add', 'set']);
+
+/** FNV-1a over the UTF-16 code units of a source, to tell the parsed text from another. */
+export function hashSource(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash;
+}
 
 export const isParseFailure = (result: MappingGraph | ParseFailure): result is ParseFailure =>
   result.kind === 'failure';
