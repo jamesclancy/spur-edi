@@ -212,6 +212,7 @@ describe('URL filters', () => {
     expect(last('ArtifactList')).toEqual({
       first: 50,
       after: 'c1',
+      scoped: false,
       filter: {
         from: '2026-12-21T00:00:00.000Z',
         to: '2026-12-21T23:59:59.000Z',
@@ -298,7 +299,7 @@ describe('role gating', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://dl.test/a1'));
     await user.click(screen.getByRole('button', { name: 'Retry ORDERS PO-1' }));
     expect(await screen.findByText(/Retry started run run-new \(RETRY, RUNNING\)/)).toBeTruthy();
-    expect(last('RetryArtifacts')).toEqual({ ids: ['a1'] });
+    expect(last('RetryArtifacts')).toEqual({ ids: ['a1'], scoped: false });
     await user.click(screen.getByRole('button', { name: 'Discard ORDERS PO-2' }));
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Discard' });
@@ -323,7 +324,7 @@ describe('role gating', () => {
     renderAs('OPERATOR', <OutboundScreen />);
     await user.click(await screen.findByRole('button', { name: 'Resend out-1.edi' }));
     expect(await screen.findByText(/Resend started run run-new \(RESEND/)).toBeTruthy();
-    expect(last('ResendArtifacts')).toEqual({ ids: ['a1'], channelId: null });
+    expect(last('ResendArtifacts')).toEqual({ ids: ['a1'], channelId: null, scoped: false });
     expect(
       screen.getByRole('button', { name: 'Resend to… another channel: out-2.edi' }),
     ).toBeTruthy();
@@ -395,7 +396,7 @@ describe('Outbound resend to another channel', () => {
     await user.selectOptions(within(dialog).getByLabelText('Channel'), 'c4');
     await user.click(confirm);
     expect(await screen.findByText(/Resend started run run-new/)).toBeTruthy();
-    expect(last('ResendArtifacts')).toEqual({ ids: ['a1'], channelId: 'c4' });
+    expect(last('ResendArtifacts')).toEqual({ ids: ['a1'], channelId: 'c4', scoped: false });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

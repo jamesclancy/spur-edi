@@ -9,6 +9,7 @@ import { clientQuery } from './client-graphql';
 import {
   ActionResult,
   type ArtifactRow,
+  CHANNEL_COLUMN,
   describeRun,
   failedMessage,
   LoadError,
@@ -16,7 +17,7 @@ import {
   useArtifactList,
 } from './monitoring';
 import { PayloadDialog } from './payload/payload-viewer';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
 const BASE: Partial<ArtifactFilter> = { direction: 'IN', kind: 'FILE' };
@@ -37,12 +38,16 @@ export async function downloadArtifact(tenant: string, id: string): Promise<void
 /** Files received (section 14 Inbound): download and reprocess for operators, trace for all. */
 export function InboundScreen() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ArtifactRow | null>(null);
   const reprocess = async (row: ArtifactRow) => {
     try {
-      const data = await clientQuery(ReprocessArtifactsMutation, tenant, { ids: [row.id] });
+      const data = await clientQuery(ReprocessArtifactsMutation, tenant, {
+        ids: [row.id],
+        scoped,
+      });
       const errors = data.reprocessArtifacts.errors.map((e) => e.message).join('; ');
       setResult(errors || describeRun('Reprocess', data.reprocessArtifacts.run));
     } catch (error) {
@@ -59,7 +64,8 @@ export function InboundScreen() {
     },
     { id: 'filename', header: 'Filename', cell: ({ row }) => row.original.filename ?? '—' },
     { id: 'byteSize', header: 'Bytes', cell: ({ row }) => row.original.byteSize ?? '—' },
-    { id: 'channel', header: 'Channel', cell: ({ row }) => row.original.channel?.code ?? '—' },
+    // REQ-SEC-015, Q-1041: a scoped member cannot read channels.
+    ...(scoped ? [] : [CHANNEL_COLUMN]),
     { id: 'stage', header: 'Stage', cell: ({ row }) => row.original.stage },
     { id: 'status', header: 'Status', cell: ({ row }) => row.original.status },
     {

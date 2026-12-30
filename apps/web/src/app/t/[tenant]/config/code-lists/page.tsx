@@ -1,4 +1,5 @@
 import { CodeListsScreen } from '../../../../../components/config/code-lists-screen';
+import { scopedRefusal } from '../../../../../components/screen-placeholder';
 import { ConfigCodeListsQuery } from '../../../../../lib/code-list-documents';
 import { serverQuery } from '../../../../../server/graphql';
 import { membershipFor } from '../../membership';
@@ -19,6 +20,8 @@ export default async function CodeListsPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'code-lists']);
+  if (refused) return refused;
   const data = await serverQuery(ConfigCodeListsQuery, undefined, { tenant });
   const search = one(query.search)?.toLowerCase();
   const lists = data.codeLists.filter(

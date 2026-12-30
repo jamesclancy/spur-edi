@@ -1,4 +1,5 @@
 import { GrammarReference } from '../../../../../../../components/grammars/grammar-reference';
+import { scopedRefusal } from '../../../../../../../components/screen-placeholder';
 
 export const metadata = { title: 'Grammar reference' };
 
@@ -6,8 +7,10 @@ export const metadata = { title: 'Grammar reference' };
 export default async function GrammarReferencePage({
   params,
 }: {
-  params: Promise<{ id: string }>;
+  params: Promise<{ tenant: string; id: string }>;
 }) {
-  const { id } = await params;
+  const { tenant, id } = await params;
+  const refused = await scopedRefusal(tenant, ['config', 'grammars']);
+  if (refused) return refused;
   return <GrammarReference id={id} />;
 }

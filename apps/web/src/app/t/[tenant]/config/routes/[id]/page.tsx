@@ -1,5 +1,6 @@
 import { ItemNotFound } from '../../../../../../components/config/item-not-found';
 import { RouteItem } from '../../../../../../components/config/routes-screen';
+import { scopedRefusal } from '../../../../../../components/screen-placeholder';
 import { ConfigRoutesQuery } from '../../../../../../lib/routing-documents';
 import { serverQuery } from '../../../../../../server/graphql';
 import { loadRoutingChoices } from '../../../../../../server/routing-options';
@@ -15,6 +16,8 @@ export default async function RoutePage({ params }: Props) {
   const { tenant, id } = await params;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'routes']);
+  if (refused) return refused;
   const [data, choices] = await Promise.all([
     serverQuery(ConfigRoutesQuery, undefined, { tenant }),
     loadRoutingChoices(tenant),

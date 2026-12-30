@@ -1,6 +1,7 @@
 'use client';
 import { cn, focusRing } from '@spur/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId } from 'react';
 import type { ArtifactFilter, ArtifactListQuery as ListData } from '../gql/graphql';
@@ -9,7 +10,7 @@ import { ArtifactListQuery } from '../lib/monitoring-queries';
 import { isCursorParam, scopedParams, unscopedParams } from '../lib/scoped-params';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 
 /** Monitoring lists refresh this often while the tab is visible (REQ-WEB-006). */
 export const REFRESH_MS = 5_000;
@@ -28,22 +29,34 @@ export const refreshOptions = {
 export type ArtifactRow = ListData['artifacts']['edges'][number]['node'];
 
 /**
+ * The channel column of the file lists. Left out for a partner-scoped member, whose list asks
+ * for no channel because the API refuses it (REQ-SEC-015, Q-1041).
+ */
+export const CHANNEL_COLUMN: ColumnDef<ArtifactRow> = {
+  id: 'channel',
+  header: 'Channel',
+  cell: ({ row }) => row.original.channel?.code ?? '—',
+};
+
+/**
  * One server page of artifacts for the screen's fixed filter and the URL (REQ-WEB-005). With a
  * `prefix`, the list reads its filters and cursor from `<prefix>` params and the shared window.
  */
 export function useArtifactList(base: Partial<ArtifactFilter>, prefix?: string) {
   const tenant = useTenant();
+  const scoped = useScoped();
   const params = useSearchParams();
   // The unprefixed list ignores prefixed params, so paging another section does not refetch it.
   const key = (prefix ? scopedParams(params, prefix) : unscopedParams(params)).toString();
   const query = useQuery({
-    queryKey: ['ArtifactList', tenant, base, key],
+    queryKey: ['ArtifactList', tenant, base, key, scoped],
     queryFn: () => {
       const search = new URLSearchParams(key);
       return clientQuery(ArtifactListQuery, tenant, {
         filter: artifactFilterFrom(search, base, systemClock.now()),
         first: PAGE_SIZE,
         after: search.get('after'),
+        scoped,
       });
     },
     placeholderData: keepPreviousData,
@@ -115,7 +128,8 @@ export interface RunSummary {
   id: string;
   trigger: string;
   status: string;
-  counts: { pending: number; ok: number; error: number };
+  /** Left out for a partner-scoped member: the run counts out-of-scope artifacts (Q-1041). */
+  counts?: { pending: number; ok: number; error: number };
 }
 
 /** What an action started or changed, announced politely to screen readers. */
@@ -129,8 +143,10 @@ export function ActionResult({ text }: { text: string | null }) {
 
 export function describeRun(action: string, run: RunSummary | null | undefined): string {
   if (!run) return `${action}: no run started`;
+  const started = `${action} started run ${run.id} (${run.trigger}, ${run.status})`;
+  if (!run.counts) return started;
   const { pending, ok, error } = run.counts;
-  return `${action} started run ${run.id} (${run.trigger}, ${run.status}): ${pending} pending, ${ok} ok, ${error} error`;
+  return `${started}: ${pending} pending, ${ok} ok, ${error} error`;
 }
 
 /** Text for the status region when an action request fails (network or GraphQL error). */

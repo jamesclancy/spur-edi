@@ -206,6 +206,7 @@ describe('WP-507b rejected files in the Errors queue', () => {
     expect(await screen.findByText(/Retry started run run-9/)).toBeTruthy();
     expect(calls.find((c) => c.operationName === 'RetryArtifacts')?.variables).toEqual({
       ids: ['e1'],
+      scoped: false,
     });
     expect(screen.getByRole('button', { name: 'Discard selected (0)' })).toBeTruthy();
   });
@@ -224,6 +225,7 @@ describe('WP-507b rejected files in the Errors queue', () => {
     expect(calls.find((c) => c.operationName === 'ResendArtifacts')?.variables).toEqual({
       ids: ['r1', 'r2'],
       channelId: null,
+      scoped: false,
     });
     const row = within(rejectedTable()).getByText('sent-2.edi').closest('tr') as HTMLElement;
     expect(within(row).getByText('not sent yet')).toBeTruthy();
@@ -245,6 +247,7 @@ describe('WP-507b rejected files in the Errors queue', () => {
     expect(calls.find((c) => c.operationName === 'ResendArtifacts')?.variables).toEqual({
       ids: ['r1'],
       channelId: 'c4',
+      scoped: false,
     });
   });
 

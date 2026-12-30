@@ -6,6 +6,7 @@ import { AdminMembersQuery, TenantMcpPayloadAccessQuery } from '../../../../../l
 import { AdminInvitationsQuery } from '../../../../../lib/invitations';
 import { systemClock } from '../../../../../server/clock';
 import { serverQuery } from '../../../../../server/graphql';
+import { loadPartnerGroups } from '../../../../../server/partner-groups';
 import { membershipFor } from '../../membership';
 
 export const metadata = { title: 'Users' };
@@ -19,18 +20,20 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 /**
  * Members of the tenant, one server page at a time (REQ-WEB-005), and its pending invitations
- * (WP-805); fetched only for admins.
+ * (WP-805), with the partner groups the scope editor offers (WP-808); fetched only for admins.
  */
 async function Members({ tenant, after }: { tenant: string; after: string | undefined }) {
-  const [{ members }, { invitations }] = await Promise.all([
+  const [{ members }, { invitations }, groups] = await Promise.all([
     serverQuery(AdminMembersQuery, { first: 50, after }, { tenant }),
     serverQuery(AdminInvitationsQuery, {}, { tenant }),
+    loadPartnerGroups(tenant),
   ]);
   return (
     <UsersScreen
       members={members.edges.map((e) => e.node)}
       pageInfo={members.pageInfo}
       invitations={invitations}
+      groups={groups.map(({ id, code, name }) => ({ id, code, name }))}
       now={systemClock.now().toISOString()}
     />
   );

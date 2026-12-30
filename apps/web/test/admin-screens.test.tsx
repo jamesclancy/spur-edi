@@ -90,8 +90,8 @@ const ops = (op: string) => calls.filter((c) => c.operationName === op).map((c) 
 
 describe('AC1 users', () => {
   const members = [
-    { role: 'ADMIN' as const, user: ADA },
-    { role: 'OPERATOR' as const, user: OTTO },
+    { role: 'ADMIN' as const, user: ADA, scope: null },
+    { role: 'OPERATOR' as const, user: OTTO, scope: null },
   ];
 
   it('REQ-WEB-005 AC1 lists members with their role and pages on the server', async () => {
@@ -235,8 +235,8 @@ describe('AC1 users', () => {
 
 describe('WP-803 AC5 remove member', () => {
   const members = [
-    { role: 'ADMIN' as const, user: ADA },
-    { role: 'OPERATOR' as const, user: OTTO },
+    { role: 'ADMIN' as const, user: ADA, scope: null },
+    { role: 'OPERATOR' as const, user: OTTO, scope: null },
   ];
   const removeButtons = () => screen.queryAllByRole('button', { name: /^Remove / });
 
@@ -281,7 +281,11 @@ describe('WP-803 AC5 remove member', () => {
   it('WP-803 AC5 with two admins each may be removed', () => {
     const two = [
       ...members,
-      { role: 'ADMIN' as const, user: { ...OTTO, id: 'u3', email: 'eve@acme.example' } },
+      {
+        role: 'ADMIN' as const,
+        user: { ...OTTO, id: 'u3', email: 'eve@acme.example' },
+        scope: null,
+      },
     ];
     renderAdmin(
       <UsersScreen
@@ -345,8 +349,8 @@ describe('WP-803 AC5 remove member', () => {
 describe('WP-841 AC6 AC7 remove and role dialogs', () => {
   const PAT = { id: 'u4', email: 'pat@acme.example', name: '' };
   const members = [
-    { role: 'ADMIN' as const, user: ADA },
-    { role: 'OPERATOR' as const, user: PAT },
+    { role: 'ADMIN' as const, user: ADA, scope: null },
+    { role: 'OPERATOR' as const, user: PAT, scope: null },
   ];
   const description = (dialog: HTMLElement) =>
     text(document.getElementById(dialog.getAttribute('aria-describedby') ?? ''));
@@ -396,7 +400,7 @@ describe('WP-841 AC6 AC7 remove and role dialogs', () => {
   });
 
   it('WP-841 AC7 a member with a name is still named by name in both dialogs', async () => {
-    const two = [...members, { role: 'ADMIN' as const, user: { ...ADA, id: 'u5' } }];
+    const two = [...members, { role: 'ADMIN' as const, user: { ...ADA, id: 'u5' }, scope: null }];
     renderAdmin(
       <UsersScreen
         members={two}

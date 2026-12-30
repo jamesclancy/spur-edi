@@ -21,6 +21,7 @@ import {
   ActionResult,
   ARTIFACT_STATUS_OPTIONS,
   type ArtifactRow,
+  CHANNEL_COLUMN,
   describeRun,
   failedMessage,
   LoadError,
@@ -29,7 +30,7 @@ import {
   useArtifactList,
 } from './monitoring';
 import { PayloadDialog } from './payload/payload-viewer';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
 const BASE: Partial<ArtifactFilter> = { direction: 'OUT', kind: 'FILE' };
@@ -52,6 +53,7 @@ const nameOf = (r: ArtifactRow) => r.filename ?? r.controlRef ?? r.id;
 /** Files sent and their acknowledgement state (section 14 Outbound): resend for operators. */
 export function OutboundScreen() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
   const [moving, setMoving] = useState<ArtifactRow | null>(null);
@@ -61,6 +63,7 @@ export function OutboundScreen() {
       const { resendArtifacts: p } = await clientQuery(ResendArtifactsMutation, tenant, {
         ids: [row.id],
         channelId: channelId ?? null,
+        scoped,
       });
       const errors = p.errors.map((e) => e.message).join('; ');
       setResult(errors || describeRun('Resend', p.run));
@@ -78,7 +81,8 @@ export function OutboundScreen() {
     },
     { id: 'filename', header: 'Filename', cell: ({ row }) => row.original.filename ?? '—' },
     { id: 'partner', header: 'Partner', cell: ({ row }) => row.original.toPartner?.code ?? '—' },
-    { id: 'channel', header: 'Channel', cell: ({ row }) => row.original.channel?.code ?? '—' },
+    // REQ-SEC-015, Q-1041: a scoped member cannot read channels.
+    ...(scoped ? [] : [CHANNEL_COLUMN]),
     { id: 'stage', header: 'Stage', cell: ({ row }) => row.original.stage },
     { id: 'status', header: 'Status', cell: ({ row }) => row.original.status },
     { id: 'ackState', header: 'Ack state', cell: ({ row }) => row.original.ackState },
@@ -112,16 +116,19 @@ export function OutboundScreen() {
                 Resend
               </Button>
             </RoleGate>
-            <RoleGate capability="resend">
-              <Button
-                variant="secondary"
-                // SC 2.5.3 Label in Name: the name starts with the visible text.
-                aria-label={`Resend to… another channel: ${name}`}
-                onClick={() => setMoving(row.original)}
-              >
-                Resend to…
-              </Button>
-            </RoleGate>
+            {/* Q-1036: a scoped member resends through the file's own channel only. */}
+            {!scoped && (
+              <RoleGate capability="resend">
+                <Button
+                  variant="secondary"
+                  // SC 2.5.3 Label in Name: the name starts with the visible text.
+                  aria-label={`Resend to… another channel: ${name}`}
+                  onClick={() => setMoving(row.original)}
+                >
+                  Resend to…
+                </Button>
+              </RoleGate>
+            )}
             <Link
               className="self-center underline"
               href={`/t/${tenant}/trace/${row.original.id}`}

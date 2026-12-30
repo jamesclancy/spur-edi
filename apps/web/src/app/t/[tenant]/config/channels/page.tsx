@@ -1,4 +1,5 @@
 import { ChannelsScreen } from '../../../../../components/config/channels-screen';
+import { scopedRefusal } from '../../../../../components/screen-placeholder';
 import { ConfigChannelsQuery } from '../../../../../lib/config-documents';
 import { FORM_SCHEMAS } from '../../../../../lib/generated-forms';
 import { serverQuery } from '../../../../../server/graphql';
@@ -20,6 +21,8 @@ export default async function ChannelsPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'channels']);
+  if (refused) return refused;
   const direction = one(query.direction);
   const type = one(query.type);
   const data = await serverQuery(

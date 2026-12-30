@@ -33,6 +33,18 @@ export const AdminInvitationsQuery = graphql(`
         name
         email
       }
+      scope {
+        partners {
+          id
+          code
+          name
+        }
+        partnerGroups {
+          id
+          code
+          name
+        }
+      }
     }
   }
 `);

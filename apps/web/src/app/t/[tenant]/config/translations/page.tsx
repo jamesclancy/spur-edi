@@ -1,4 +1,5 @@
 import { TranslationsScreen } from '../../../../../components/config/translations-screen';
+import { scopedRefusal } from '../../../../../components/screen-placeholder';
 import type { Editype } from '../../../../../gql/graphql';
 import { EDITYPES } from '../../../../../lib/routing-forms';
 import { ConfigTranslationRulesQuery } from '../../../../../lib/rule-documents';
@@ -22,6 +23,8 @@ export default async function TranslationsPage({ params, searchParams }: Props) 
   const query = await searchParams;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'translations']);
+  if (refused) return refused;
   const editype = one(query.editype);
   const active = one(query.active);
   const [data, choices] = await Promise.all([

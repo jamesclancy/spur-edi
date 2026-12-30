@@ -40,9 +40,33 @@ export const SCREENS: readonly Screen[] = [
   { title: 'Alert rules', path: 'admin/alert-rules', minRole: 'ADMIN', group: 'Admin' },
 ];
 
-/** Screens whose minimum role is at or below `role` (REQ-WEB-004). */
-export function visibleScreens(role: Role): Screen[] {
-  return SCREENS.filter((s) => roleAtLeast(role, s.minRole));
+// Q-1062: runs carry no partner, so `runs` and `run` answer FORBIDDEN to a scoped member
+// (Q-1041), and the Runs screen is left out, although WP-808 deliverable 2 lists it.
+/**
+ * The screens a partner-scoped member may open (REQ-SEC-015, WP-808): monitoring and their
+ * partners. Every other config, counter and admin screen reads data the API refuses them.
+ */
+export const SCOPED_SCREEN_PATHS: ReadonlySet<string> = new Set([
+  '',
+  'errors',
+  'inbound',
+  'documents',
+  'outbound',
+  'trace',
+  'config/partners',
+]);
+
+/**
+ * True when a member with `role`, partner-scoped when `scoped`, may open `screen`: its minimum
+ * role (REQ-WEB-004) and, for a scoped member, the scoped screens (REQ-SEC-015).
+ */
+export function screenAllowed(screen: Screen, role: Role, scoped = false): boolean {
+  return roleAtLeast(role, screen.minRole) && (!scoped || SCOPED_SCREEN_PATHS.has(screen.path));
+}
+
+/** Screens the member may open (REQ-WEB-004; REQ-SEC-015 when `scoped`). */
+export function visibleScreens(role: Role, scoped = false): Screen[] {
+  return SCREENS.filter((s) => screenAllowed(s, role, scoped));
 }
 
 /**

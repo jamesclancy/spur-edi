@@ -206,6 +206,7 @@ describe('role gating', () => {
     expect(await screen.findByText(/Reprocess started run run-1/)).toBeTruthy();
     expect(calls.find((c) => c.operationName === 'ReprocessArtifacts')?.variables).toEqual({
       ids: ['a2'],
+      scoped: false,
     });
   });
 
@@ -244,6 +245,7 @@ describe('Errors work queue', () => {
     expect(await screen.findByText(/Retry started run run-1 \(RETRY, RUNNING\)/)).toBeTruthy();
     expect(calls.find((c) => c.operationName === 'RetryArtifacts')?.variables).toEqual({
       ids: ['a2', 'a1'], // rows are sorted by group: MAPPING_ERROR first
+      scoped: false,
     });
   });
 

@@ -11,6 +11,7 @@ import {
 import { ConfigDialog } from '../config/config-dialog';
 import { useConfigClient } from '../config/use-config-client';
 import { UrlDataTable } from '../url-data-table';
+import { ScopeSummary } from './scope-editor';
 
 export type InvitationRow = AdminInvitationsQuery['invitations'][number];
 
@@ -78,6 +79,11 @@ export function PendingInvitations({
           columns={[
             { id: 'email', header: 'Email', cell: ({ row }) => row.original.email },
             { id: 'role', header: 'Role', cell: ({ row }) => roleLabel(row.original.role) },
+            {
+              id: 'scope',
+              header: 'Scope',
+              cell: ({ row }) => <ScopeSummary scope={row.original.scope} />,
+            },
             {
               id: 'invitedBy',
               header: 'Invited by',

@@ -29,7 +29,7 @@ import {
   useArtifactList,
   useSetParams,
 } from './monitoring';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { RejectedSection } from './rejected-files';
 import { UrlDataTable } from './url-data-table';
 
@@ -45,6 +45,7 @@ const partnerOf = (r: ArtifactRow) => r.fromPartner ?? r.toPartner ?? null;
  */
 export function ErrorsScreen() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const params = useSearchParams();
   const setParams = useSetParams();
   const list = useArtifactList(BASE);
@@ -71,7 +72,10 @@ export function ErrorsScreen() {
   };
   const retry = async () => {
     try {
-      const { retryArtifacts: p } = await clientQuery(RetryArtifactsMutation, tenant, { ids });
+      const { retryArtifacts: p } = await clientQuery(RetryArtifactsMutation, tenant, {
+        ids,
+        scoped,
+      });
       finish(describeRun('Retry', p.run), errorsById(ids, p.errors));
     } catch (error) {
       setResult(failedMessage('Retry', error));

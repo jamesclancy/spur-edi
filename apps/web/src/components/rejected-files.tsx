@@ -12,13 +12,14 @@ import { codeOf, ERRORS_FILTERS, type GroupBy, GroupLinks, groupRows } from './e
 import {
   ActionResult,
   type ArtifactRow,
+  CHANNEL_COLUMN,
   describeRun,
   failedMessage,
   LoadError,
   useArtifactList,
 } from './monitoring';
 import { ResendDialog } from './outbound-screen';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
 /** Sent files whose latest acknowledgement rejected them (Q-258 point 2, CR-034, Q-290). */
@@ -40,6 +41,7 @@ const nameOf = (r: ArtifactRow) => r.filename ?? r.controlRef ?? r.id;
  */
 export function RejectedSection({ groupBy }: { groupBy: GroupBy }) {
   const tenant = useTenant();
+  const scoped = useScoped();
   const headingId = useId();
   const params = useSearchParams();
   const canResend = useCan('resend');
@@ -65,6 +67,7 @@ export function RejectedSection({ groupBy }: { groupBy: GroupBy }) {
       const { resendArtifacts: p } = await clientQuery(ResendArtifactsMutation, tenant, {
         ids,
         channelId,
+        scoped,
       });
       const errors = errorsById(ids, p.errors);
       setResult([describeRun('Resend', p.run), errors.get('')].filter(Boolean).join('. '));
@@ -109,7 +112,8 @@ export function RejectedSection({ groupBy }: { groupBy: GroupBy }) {
     { id: 'message', header: 'Message', cell: ({ row }) => row.original.error?.message ?? '—' },
     { id: 'partner', header: 'Partner', cell: ({ row }) => partnerOf(row.original)?.code ?? '—' },
     { id: 'what', header: 'File', cell: ({ row }) => nameOf(row.original) },
-    { id: 'channel', header: 'Channel', cell: ({ row }) => row.original.channel?.code ?? '—' },
+    // REQ-SEC-015, Q-1041: a scoped member cannot read channels.
+    ...(scoped ? [] : [CHANNEL_COLUMN]),
     {
       id: 'links',
       header: 'Open',
@@ -155,11 +159,14 @@ export function RejectedSection({ groupBy }: { groupBy: GroupBy }) {
             Resend selected ({ids.length})
           </Button>
         </RoleGate>
-        <RoleGate capability="resend">
-          <Button variant="secondary" disabled={ids.length === 0} onClick={() => setMoving(true)}>
-            Resend selected to another channel
-          </Button>
-        </RoleGate>
+        {/* Q-1036: a scoped member resends through the file's own channel only. */}
+        {!scoped && (
+          <RoleGate capability="resend">
+            <Button variant="secondary" disabled={ids.length === 0} onClick={() => setMoving(true)}>
+              Resend selected to another channel
+            </Button>
+          </RoleGate>
+        )}
       </div>
       <ActionResult text={result} />
       <LoadError error={list.error} />

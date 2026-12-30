@@ -10,14 +10,27 @@ export function useTenant(): string {
   return use(TenantContext);
 }
 
-/** Client-side context for one tenant: TanStack Query, role, tenant, toasts and tooltips. */
+const ScopedContext = createContext<boolean>(false);
+
+/**
+ * True for a partner-scoped member (REQ-SEC-015): screens then leave out the fields and controls
+ * the API refuses them (Q-1041), rather than showing an error. The API enforces the scope anyway.
+ */
+export function useScoped(): boolean {
+  return use(ScopedContext);
+}
+
+/** Client-side context for one tenant: TanStack Query, role, scope, tenant, toasts and tooltips. */
 export function TenantProviders({
   tenant,
   role,
+  scoped = false,
   children,
 }: {
   tenant: string;
   role: Role;
+  /** The membership has a partner scope (REQ-SEC-015). */
+  scoped?: boolean;
   children: ReactNode;
 }) {
   const [queryClient] = useState(
@@ -26,14 +39,16 @@ export function TenantProviders({
   return (
     <QueryClientProvider client={queryClient}>
       <TenantContext value={tenant}>
-        <RoleProvider value={role}>
-          <TooltipProvider>
-            <ToastProvider>
-              {children}
-              <ToastViewport />
-            </ToastProvider>
-          </TooltipProvider>
-        </RoleProvider>
+        <ScopedContext value={scoped}>
+          <RoleProvider value={role}>
+            <TooltipProvider>
+              <ToastProvider>
+                {children}
+                <ToastViewport />
+              </ToastProvider>
+            </TooltipProvider>
+          </RoleProvider>
+        </ScopedContext>
       </TenantContext>
     </QueryClientProvider>
   );

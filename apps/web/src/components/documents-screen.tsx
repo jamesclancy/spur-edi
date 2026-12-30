@@ -32,7 +32,7 @@ import {
   useArtifactList,
 } from './monitoring';
 import { PayloadViewer } from './payload/payload-viewer';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
 
 const BASE: Partial<ArtifactFilter> = { kind: 'DOCUMENT' };
@@ -51,6 +51,7 @@ const nameOf = (r: Pick<ArtifactRow, 'id' | 'businessRef' | 'messageType'>) =>
 /** Parsed and translated documents (section 14 Documents): details, retry and discard. */
 export function DocumentsScreen() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const list = useArtifactList(BASE);
   const [result, setResult] = useState<string | null>(null);
   const [open, setOpen] = useState<ArtifactRow | null>(null);
@@ -63,6 +64,7 @@ export function DocumentsScreen() {
     try {
       const { retryArtifacts: p } = await clientQuery(RetryArtifactsMutation, tenant, {
         ids: [row.id],
+        scoped,
       });
       report(describeRun('Retry', p.run), errorsById([row.id], p.errors));
     } catch (error) {

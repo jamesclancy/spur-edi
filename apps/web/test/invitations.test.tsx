@@ -37,7 +37,7 @@ let headersSent: Record<string, string>[] = [];
 /** A well-formed token: 43 base64url characters, as the API issues them. */
 const TOKEN = 'Tk3n_abcdefghijklmnopqrstuvwxyz0123456789-A';
 const ADA = { id: 'u1', email: 'ada@acme.example', name: 'Ada Admin' };
-const MEMBERS = [{ role: 'ADMIN' as const, user: ADA }];
+const MEMBERS = [{ role: 'ADMIN' as const, user: ADA, scope: null }];
 const IN_A_WEEK = '2027-01-06T12:00:00.000Z';
 const PENDING = {
   id: 'i1',
@@ -46,6 +46,7 @@ const PENDING = {
   createdAt: '2026-12-30T12:00:00.000Z',
   expiresAt: IN_A_WEEK,
   invitedBy: { id: 'u1', name: 'Ada Admin', email: ADA.email },
+  scope: null,
 };
 const EXPIRED = {
   ...PENDING,

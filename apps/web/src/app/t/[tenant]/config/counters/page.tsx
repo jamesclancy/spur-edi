@@ -1,4 +1,5 @@
 import { CountersScreen } from '../../../../../components/config/counters-screen';
+import { scopedRefusal } from '../../../../../components/screen-placeholder';
 import { ConfigCountersQuery } from '../../../../../lib/counter-documents';
 import { serverQuery } from '../../../../../server/graphql';
 import { membershipFor } from '../../membership';
@@ -21,6 +22,8 @@ export default async function CountersPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'counters']);
+  if (refused) return refused;
   const data = await serverQuery(ConfigCountersQuery, { prefix: one(query.prefix) }, { tenant });
   return <CountersScreen counters={data.counters} />;
 }

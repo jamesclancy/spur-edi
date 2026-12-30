@@ -2,7 +2,7 @@ import { graphql } from '../gql';
 
 /** One page of artifacts for a monitoring list (REQ-WEB-005, REQ-API-011). */
 export const ArtifactListQuery = graphql(`
-  query ArtifactList($filter: ArtifactFilter!, $first: Int, $after: String) {
+  query ArtifactList($filter: ArtifactFilter!, $first: Int, $after: String, $scoped: Boolean!) {
     artifacts(filter: $filter, first: $first, after: $after) {
       pageInfo {
         hasNextPage
@@ -32,7 +32,7 @@ export const ArtifactListQuery = graphql(`
             id
             code
           }
-          channel {
+          channel @skip(if: $scoped) {
             id
             code
           }
@@ -41,7 +41,7 @@ export const ArtifactListQuery = graphql(`
             message
             details
           }
-          mappingVersion {
+          mappingVersion @skip(if: $scoped) {
             id
             version
             mapping {
@@ -65,13 +65,13 @@ export const ArtifactDownloadQuery = graphql(`
 `);
 
 export const RetryArtifactsMutation = graphql(`
-  mutation RetryArtifacts($ids: [ID!]!) {
+  mutation RetryArtifacts($ids: [ID!]!, $scoped: Boolean!) {
     retryArtifacts(ids: $ids) {
       run {
         id
         trigger
         status
-        counts {
+        counts @skip(if: $scoped) {
           pending
           ok
           error
@@ -87,13 +87,13 @@ export const RetryArtifactsMutation = graphql(`
 `);
 
 export const ReprocessArtifactsMutation = graphql(`
-  mutation ReprocessArtifacts($ids: [ID!]!) {
+  mutation ReprocessArtifacts($ids: [ID!]!, $scoped: Boolean!) {
     reprocessArtifacts(ids: $ids) {
       run {
         id
         trigger
         status
-        counts {
+        counts @skip(if: $scoped) {
           pending
           ok
           error
@@ -123,7 +123,12 @@ export const DiscardArtifactsMutation = graphql(`
 
 /** Everything the Dashboard shows (section 14, Q-078). */
 export const DashboardQuery = graphql(`
-  query Dashboard($from: DateTime!, $to: DateTime!, $bucket: StatsBucket!) {
+  query Dashboard(
+    $from: DateTime!
+    $to: DateTime!
+    $bucket: StatsBucket!
+    $scoped: Boolean!
+  ) {
     stats(from: $from, to: $to, bucket: $bucket) {
       totals {
         filesReceived
@@ -144,7 +149,7 @@ export const DashboardQuery = graphql(`
         count
       }
     }
-    channels {
+    channels @skip(if: $scoped) {
       id
       code
       name
@@ -152,7 +157,7 @@ export const DashboardQuery = graphql(`
       active
       lastSuccessAt
     }
-    runs(first: 5) {
+    runs(first: 5) @skip(if: $scoped) {
       edges {
         node {
           id

@@ -1,5 +1,6 @@
 import { ItemNotFound } from '../../../../../../components/config/item-not-found';
 import { RuleItem } from '../../../../../../components/config/translations-screen';
+import { scopedRefusal } from '../../../../../../components/screen-placeholder';
 import { ConfigTranslationRulesQuery } from '../../../../../../lib/rule-documents';
 import { serverQuery } from '../../../../../../server/graphql';
 import { loadRoutingChoices } from '../../../../../../server/routing-options';
@@ -15,6 +16,8 @@ export default async function TranslationRulePage({ params }: Props) {
   const { tenant, id } = await params;
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
+  const refused = await scopedRefusal(tenant, ['config', 'translations']);
+  if (refused) return refused;
   const [data, choices] = await Promise.all([
     serverQuery(ConfigTranslationRulesQuery, { filter: null }, { tenant }),
     loadRoutingChoices(tenant),

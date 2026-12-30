@@ -12,15 +12,24 @@ const GROUPS: NavGroup[] = ['Monitoring', 'Config', 'Admin'];
 export interface AppShellProps {
   tenant: string;
   role: Role;
+  /** The membership has a partner scope: only the scoped screens are listed (REQ-SEC-015). */
+  scoped?: boolean;
   userName: string;
   tenants: { slug: string; name: string }[];
   children: ReactNode;
 }
 
 /** Header, grouped navigation for the screens the role may see (REQ-WEB-004), and content. */
-export function AppShell({ tenant, role, userName, tenants, children }: AppShellProps) {
+export function AppShell({
+  tenant,
+  role,
+  scoped = false,
+  userName,
+  tenants,
+  children,
+}: AppShellProps) {
   const pathname = usePathname();
-  const screens = visibleScreens(role);
+  const screens = visibleScreens(role, scoped);
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -35,6 +44,7 @@ export function AppShell({ tenant, role, userName, tenants, children }: AppShell
         <CommandPalette />
         <span className="ml-auto text-sm text-fg-muted">
           {userName} · {role.toLowerCase()}
+          {scoped ? ' · scoped' : ''}
         </span>
         <ThemeToggle />
         <form action="/auth/logout" method="post">

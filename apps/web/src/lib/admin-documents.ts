@@ -3,8 +3,9 @@ import { graphql } from '../gql';
 // Typed documents for the admin screens (WP-512, section 13): users, API keys, config bundles
 // and the audit log. The API key secret is read only from `CreateApiKey` (REQ-SEC-005).
 
+// REQ-API-007: the default page of 50 keeps the cost of the scopes within the limit (Q-179).
 export const AdminMembersQuery = graphql(`
-  query AdminMembers($first: Int, $after: String) {
+  query AdminMembers($first: Int = 50, $after: String) {
     members(first: $first, after: $after) {
       pageInfo {
         hasNextPage
@@ -18,6 +19,18 @@ export const AdminMembersQuery = graphql(`
             email
             name
           }
+          scope {
+            partners {
+              id
+              code
+              name
+            }
+            partnerGroups {
+              id
+              code
+              name
+            }
+          }
         }
       }
     }
@@ -25,8 +38,8 @@ export const AdminMembersQuery = graphql(`
 `);
 
 export const InviteUserMutation = graphql(`
-  mutation InviteUser($email: String!, $role: Role!) {
-    inviteUser(email: $email, role: $role) {
+  mutation InviteUser($email: String!, $role: Role!, $scope: MembershipScopeInput) {
+    inviteUser(email: $email, role: $role, scope: $scope) {
       membership {
         role
         user {
@@ -55,6 +68,36 @@ export const SetRoleMutation = graphql(`
         role
         user {
           id
+        }
+      }
+      errors {
+        field
+        code
+        message
+      }
+    }
+  }
+`);
+
+/**
+ * CR-090 (WP-808): sets or clears (null) a member's partner scope. The API refuses a scope on an
+ * Admin or Developer (REQ-SEC-015).
+ */
+export const SetMemberScopeMutation = graphql(`
+  mutation SetMemberScope($userId: ID!, $scope: MembershipScopeInput) {
+    setMemberScope(userId: $userId, scope: $scope) {
+      membership {
+        role
+        user {
+          id
+        }
+        scope {
+          partners {
+            id
+          }
+          partnerGroups {
+            id
+          }
         }
       }
       errors {

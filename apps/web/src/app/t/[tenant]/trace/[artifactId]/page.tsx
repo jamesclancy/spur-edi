@@ -18,11 +18,13 @@ export default async function TracePage({ params }: Props) {
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout already shows the not-authorized page
   const id = decodeURIComponent(artifactId);
-  const data = await serverQuery(TraceQuery, { artifactId: id }, { tenant }).catch(
-    (error: unknown) => {
-      if (error instanceof GraphQLRequestError && error.code === 'NOT_FOUND') notFound();
-      throw error;
-    },
-  );
+  const data = await serverQuery(
+    TraceQuery,
+    { artifactId: id, scoped: membership.scope != null },
+    { tenant },
+  ).catch((error: unknown) => {
+    if (error instanceof GraphQLRequestError && error.code === 'NOT_FOUND') notFound();
+    throw error;
+  });
   return <TraceView tenant={tenant} artifactId={id} trace={data.trace} />;
 }

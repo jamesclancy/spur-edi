@@ -2,7 +2,7 @@ import { graphql } from '../gql';
 
 /** The lineage of an artifact, read from the tracking store so it is current (REQ-API-011). */
 export const TraceQuery = graphql(`
-  query Trace($artifactId: ID!) {
+  query Trace($artifactId: ID!, $scoped: Boolean!) {
     trace(artifactId: $artifactId) {
       root {
         id
@@ -34,17 +34,17 @@ export const TraceQuery = graphql(`
           code
           name
         }
-        route {
+        route @skip(if: $scoped) {
           id
           code
           name
         }
-        channel {
+        channel @skip(if: $scoped) {
           id
           code
           name
         }
-        mappingVersion {
+        mappingVersion @skip(if: $scoped) {
           id
           version
           status

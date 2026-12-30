@@ -6,12 +6,25 @@ import { failure, ROLE_OPTIONS, roleLabel } from '../../lib/admin';
 import {
   InviteUserMutation,
   RemoveMemberMutation,
+  SetMemberScopeMutation,
   SetRoleMutation,
 } from '../../lib/admin-documents';
 import { ConfigDialog } from '../config/config-dialog';
 import { useConfigClient } from '../config/use-config-client';
 import { UrlDataTable } from '../url-data-table';
 import { type InvitationRow, PendingInvitations } from './pending-invitations';
+import {
+  EMPTY_SCOPE,
+  SCOPE_ROLE_NOTE,
+  SCOPED_ROLES,
+  ScopeEditor,
+  type ScopeOption,
+  ScopeSummary,
+  type ScopeValue,
+  scopeInput,
+  scopeIsSet,
+  scopeValueOf,
+} from './scope-editor';
 
 export type MemberRow = AdminMembersQuery['members']['edges'][number]['node'];
 
@@ -32,28 +45,35 @@ export function isLastAdmin(member: MemberRow, members: readonly MemberRow[]): b
   return member.role === 'ADMIN' && members.filter((m) => m.role === 'ADMIN').length <= 1;
 }
 
+/** Roles a member with a partner scope cannot be given (Q-966). */
+const refusedWithScope = (role: Role, scoped: boolean) => scoped && !SCOPED_ROLES.has(role);
+
 /**
- * Users (section 14 Users and keys): members with role, invite by email (WP-805), pending
- * invitations, change role (REQ-WEB-005) and remove (REQ-WEB-014, WP-803).
+ * Users (section 14 Users and keys): members with role and partner scope (WP-808), invite by
+ * email (WP-805), pending invitations, change role (REQ-WEB-005) and remove (REQ-WEB-014, WP-803).
  */
 export function UsersScreen({
   members,
   pageInfo,
   invitations,
+  groups = [],
   now,
 }: {
   members: MemberRow[];
   pageInfo: { hasNextPage: boolean; endCursor?: string | null };
   invitations: InvitationRow[];
+  /** The tenant's partner groups, for the scope editor. */
+  groups?: ScopeOption[];
   /** The server's time of rendering, to mark expired invitations. */
   now: string;
 }) {
   const [changing, setChanging] = useState<{ member: MemberRow; role: Role } | null>(null);
   const [removing, setRemoving] = useState<MemberRow | null>(null);
+  const [scoping, setScoping] = useState<MemberRow | null>(null);
   return (
     <RoleGate capability="manageUsers">
       <div className="mt-4 flex flex-col gap-6">
-        <InviteForm />
+        <InviteForm groups={groups} />
         <PendingInvitations invitations={invitations} now={now} />
         <UrlDataTable<MemberRow>
           caption="Members"
@@ -68,6 +88,11 @@ export function UsersScreen({
             { id: 'email', header: 'Email', cell: ({ row }) => row.original.user.email },
             { id: 'role', header: 'Role', cell: ({ row }) => roleLabel(row.original.role) },
             {
+              id: 'scope',
+              header: 'Scope',
+              cell: ({ row }) => <ScopeSummary scope={row.original.scope} />,
+            },
+            {
               id: 'change',
               header: 'Change role',
               cell: ({ row }) => (
@@ -76,6 +101,20 @@ export function UsersScreen({
                   onPick={(role) => setChanging({ member: row.original, role })}
                 />
               ),
+            },
+            {
+              id: 'editScope',
+              header: 'Edit scope',
+              cell: ({ row }) =>
+                SCOPED_ROLES.has(row.original.role) ? (
+                  <Button
+                    variant="secondary"
+                    aria-label={`Edit scope for ${whoOf(row.original)}`}
+                    onClick={() => setScoping(row.original)}
+                  >
+                    Edit scope
+                  </Button>
+                ) : null,
             },
             {
               id: 'remove',
@@ -94,6 +133,9 @@ export function UsersScreen({
           ]}
         />
         {removing && <ConfirmRemove member={removing} onClose={() => setRemoving(null)} />}
+        {scoping && (
+          <ScopeDialog member={scoping} groups={groups} onClose={() => setScoping(null)} />
+        )}
         {changing && (
           <ConfirmRole
             member={changing.member}
@@ -110,6 +152,7 @@ function RoleSelect({ member, onPick }: { member: MemberRow; onPick(role: Role):
   const id = useId();
   const [role, setRole] = useState<Role>(member.role);
   const who = whoOf(member);
+  const scoped = member.scope != null;
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={id} className="sr-only">
@@ -122,7 +165,8 @@ function RoleSelect({ member, onPick }: { member: MemberRow; onPick(role: Role):
         onChange={(e) => setRole(e.target.value as Role)}
       >
         {ROLE_OPTIONS.map((r) => (
-          <option key={r.value} value={r.value}>
+          // AC2: Admin and Developer cannot be scoped (Q-966); clear the scope first.
+          <option key={r.value} value={r.value} disabled={refusedWithScope(r.value, scoped)}>
             {r.label}
           </option>
         ))}
@@ -143,9 +187,14 @@ function RoleSelect({ member, onPick }: { member: MemberRow; onPick(role: Role):
  * Invite by email with a role (CR-089): a verified user becomes a member at once; anyone else gets
  * an email with a single-use link.
  */
-function InviteForm() {
+function InviteForm({ groups }: { groups: ScopeOption[] }) {
   const id = useId();
   const { send, done } = useConfigClient();
+  const [role, setRole] = useState<Role>('VIEWER');
+  const [scope, setScope] = useState<ScopeValue>(EMPTY_SCOPE);
+  // Remounts the scope editor after an invite, which clears its partner search.
+  const [editorKey, setEditorKey] = useState(0);
+  const scoped = scopeIsSet(scope);
   const [errors, setErrors] = useState<FormUserError[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,7 +203,6 @@ function InviteForm() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const email = String(data.get('email') ?? '').trim();
-    const role = String(data.get('role') ?? 'VIEWER') as Role;
     setStatus(null);
     if (email === '') {
       setErrors([{ field: ['email'], code: 'CONFIG_INVALID', message: 'Enter an email address' }]);
@@ -163,7 +211,12 @@ function InviteForm() {
     }
     setBusy(true);
     try {
-      const { inviteUser } = await send(InviteUserMutation, { email, role });
+      // Q-1042: no scope argument without a scope, so an existing member's scope is kept.
+      const input = SCOPED_ROLES.has(role) ? scopeInput(scope) : null;
+      const { inviteUser } = await send(
+        InviteUserMutation,
+        input ? { email, role, scope: input } : { email, role },
+      );
       setErrors(inviteUser.errors);
       const { membership, invitation } = inviteUser;
       if (inviteUser.errors.length === 0 && (membership || invitation)) {
@@ -173,6 +226,9 @@ function InviteForm() {
             : `Invitation sent to ${invitation?.email}. The link works until ${formatUtc(new Date(invitation?.expiresAt ?? 0))}.`,
         );
         form.reset();
+        setRole('VIEWER');
+        setScope(EMPTY_SCOPE);
+        setEditorKey((k) => k + 1);
         done();
       } else {
         form.querySelector<HTMLInputElement>('[name="email"]')?.focus();
@@ -213,9 +269,16 @@ function InviteForm() {
         </div>
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor={`${id}-role`}>Role</label>
-          <select id={`${id}-role`} name="role" defaultValue="VIEWER" className={selectClass}>
+          <select
+            id={`${id}-role`}
+            name="role"
+            value={role}
+            onChange={(e) => setRole(e.target.value as Role)}
+            className={selectClass}
+          >
             {ROLE_OPTIONS.map((r) => (
-              <option key={r.value} value={r.value}>
+              // AC2: Admin and Developer cannot be scoped (Q-966).
+              <option key={r.value} value={r.value} disabled={refusedWithScope(r.value, scoped)}>
                 {r.label}
               </option>
             ))}
@@ -225,6 +288,13 @@ function InviteForm() {
           Invite
         </Button>
       </div>
+      {SCOPED_ROLES.has(role) ? (
+        <ScopeEditor key={editorKey} value={scope} onChange={setScope} groups={groups} />
+      ) : (
+        <p className="text-sm text-fg-muted">
+          {roleLabel(role)}s cover the whole tenant. {SCOPE_ROLE_NOTE}
+        </p>
+      )}
       {emailError && (
         <p id={`${id}-email-error`} role="alert" className="text-sm text-danger">
           {emailError}
@@ -340,6 +410,74 @@ function ConfirmRemove({ member, onClose }: { member: MemberRow; onClose(): void
         <Button onClick={confirm} disabled={busy}>
           Remove member
         </Button>
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </ConfigDialog>
+  );
+}
+
+/**
+ * Sets or clears a member's partner scope with `setMemberScope` (WP-808 AC1). Saving with nothing
+ * chosen, or "Clear scope", gives the member the whole tenant again.
+ */
+function ScopeDialog({
+  member,
+  groups,
+  onClose,
+}: {
+  member: MemberRow;
+  groups: ScopeOption[];
+  onClose(): void;
+}) {
+  const { send, done } = useConfigClient();
+  const [value, setValue] = useState<ScopeValue>(() => scopeValueOf(member.scope));
+  const [errors, setErrors] = useState<FormUserError[]>([]);
+  const [busy, setBusy] = useState(false);
+  const who = whoOf(member);
+  const save = async (next: ScopeValue) => {
+    setBusy(true);
+    try {
+      const { setMemberScope } = await send(SetMemberScopeMutation, {
+        userId: member.user.id,
+        scope: scopeInput(next),
+      });
+      setErrors(setMemberScope.errors);
+      if (setMemberScope.errors.length === 0) {
+        done();
+        onClose();
+      }
+    } catch (error) {
+      setErrors([failure(error, 'The scope change')]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ConfigDialog
+      title={`Scope for ${who}`}
+      description={`${who} is ${roleLabel(member.role)}. The change applies from their next request and is audited.`}
+      open
+      onOpenChange={onClose}
+    >
+      {errors.length > 0 && (
+        <ul role="alert" className="mb-3 text-sm text-danger">
+          {errors.map((e) => (
+            <li key={e.message}>{e.message}</li>
+          ))}
+        </ul>
+      )}
+      <ScopeEditor value={value} onChange={setValue} groups={groups} />
+      <div className="mt-3 flex gap-2">
+        <Button onClick={() => save(value)} disabled={busy}>
+          Save scope
+        </Button>
+        {member.scope != null && (
+          <Button variant="secondary" onClick={() => save(EMPTY_SCOPE)} disabled={busy}>
+            Clear scope
+          </Button>
+        )}
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>

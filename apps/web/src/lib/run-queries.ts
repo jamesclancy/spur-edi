@@ -92,13 +92,13 @@ export const OutboundChannelsQuery = graphql(`
 `);
 
 export const ResendArtifactsMutation = graphql(`
-  mutation ResendArtifacts($ids: [ID!]!, $channelId: ID) {
+  mutation ResendArtifacts($ids: [ID!]!, $channelId: ID, $scoped: Boolean!) {
     resendArtifacts(ids: $ids, channelId: $channelId) {
       run {
         id
         trigger
         status
-        counts {
+        counts @skip(if: $scoped) {
           pending
           ok
           error

@@ -16,7 +16,7 @@ import { DashboardQuery } from '../lib/monitoring-queries';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { LoadError, refreshOptions, TimeRangeSelect } from './monitoring';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 import { REJECTED_PREFIX } from './rejected-files';
 
 /**
@@ -60,14 +60,18 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export function DashboardScreen() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const params = useSearchParams();
   const key = params.toString();
   const query = useQuery({
-    queryKey: ['Dashboard', tenant, key],
+    queryKey: ['Dashboard', tenant, key, scoped],
     queryFn: async () => {
       const window = windowFrom(new URLSearchParams(key), systemClock.now());
       const bucket = bucketFor(window);
-      return { window, data: await clientQuery(DashboardQuery, tenant, { ...window, bucket }) };
+      return {
+        window,
+        data: await clientQuery(DashboardQuery, tenant, { ...window, bucket, scoped }),
+      };
     },
     ...refreshOptions,
   });
@@ -113,82 +117,89 @@ export function DashboardScreen() {
               </ul>
             )}
           </Section>
-          <Section title="Channel health">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Channel health</caption>
-              <thead>
-                <tr className="border-b border-border">
-                  <th scope="col" className={th}>
-                    Channel
-                  </th>
-                  <th scope="col" className={th}>
-                    Direction
-                  </th>
-                  <th scope="col" className={th}>
-                    Active
-                  </th>
-                  <th scope="col" className={th}>
-                    Last success
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.channels.map((c) => (
-                  <tr key={c.id} className="border-b border-border">
-                    <td className={td}>
-                      <Link
-                        className="underline"
-                        href={listHref(tenant, c.direction === 'IN' ? 'inbound' : 'outbound', {
-                          ...window,
-                          channelId: c.id,
-                        })}
-                      >
-                        {c.code}
-                      </Link>{' '}
-                      {c.name}
-                    </td>
-                    <td className={td}>{c.direction}</td>
-                    <td className={td}>{c.active ? 'Yes' : 'No'}</td>
-                    <td className={td}>
-                      {c.lastSuccessAt ? <Time value={c.lastSuccessAt} /> : 'Never'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
-          <Section title="Latest runs">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Latest runs</caption>
-              <thead>
-                <tr className="border-b border-border">
-                  {['Started', 'Trigger', 'Status', 'Route', 'Pending', 'OK', 'Error'].map((h) => (
-                    <th key={h} scope="col" className={th}>
-                      {h}
+          {/* REQ-SEC-015, Q-1041: channels and runs answer FORBIDDEN to a scoped member. */}
+          {data.channels && (
+            <Section title="Channel health">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Channel health</caption>
+                <thead>
+                  <tr className="border-b border-border">
+                    <th scope="col" className={th}>
+                      Channel
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.runs.edges.map(({ node: r }) => (
-                  <tr key={r.id} className="border-b border-border">
-                    <td className={td}>
-                      <Time value={r.startedAt} />
-                    </td>
-                    <td className={td}>{r.trigger}</td>
-                    <td className={td}>{r.status}</td>
-                    <td className={td}>{r.route?.code ?? '—'}</td>
-                    <td className={td}>{r.counts.pending}</td>
-                    <td className={td}>{r.counts.ok}</td>
-                    <td className={td}>{r.counts.error}</td>
+                    <th scope="col" className={th}>
+                      Direction
+                    </th>
+                    <th scope="col" className={th}>
+                      Active
+                    </th>
+                    <th scope="col" className={th}>
+                      Last success
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <Link className="text-sm underline" href={`/t/${tenant}/runs`}>
-              All runs
-            </Link>
-          </Section>
+                </thead>
+                <tbody>
+                  {data.channels.map((c) => (
+                    <tr key={c.id} className="border-b border-border">
+                      <td className={td}>
+                        <Link
+                          className="underline"
+                          href={listHref(tenant, c.direction === 'IN' ? 'inbound' : 'outbound', {
+                            ...window,
+                            channelId: c.id,
+                          })}
+                        >
+                          {c.code}
+                        </Link>{' '}
+                        {c.name}
+                      </td>
+                      <td className={td}>{c.direction}</td>
+                      <td className={td}>{c.active ? 'Yes' : 'No'}</td>
+                      <td className={td}>
+                        {c.lastSuccessAt ? <Time value={c.lastSuccessAt} /> : 'Never'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Section>
+          )}
+          {data.runs && (
+            <Section title="Latest runs">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Latest runs</caption>
+                <thead>
+                  <tr className="border-b border-border">
+                    {['Started', 'Trigger', 'Status', 'Route', 'Pending', 'OK', 'Error'].map(
+                      (h) => (
+                        <th key={h} scope="col" className={th}>
+                          {h}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.runs.edges.map(({ node: r }) => (
+                    <tr key={r.id} className="border-b border-border">
+                      <td className={td}>
+                        <Time value={r.startedAt} />
+                      </td>
+                      <td className={td}>{r.trigger}</td>
+                      <td className={td}>{r.status}</td>
+                      <td className={td}>{r.route?.code ?? '—'}</td>
+                      <td className={td}>{r.counts.pending}</td>
+                      <td className={td}>{r.counts.ok}</td>
+                      <td className={td}>{r.counts.error}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <Link className="text-sm underline" href={`/t/${tenant}/runs`}>
+                All runs
+              </Link>
+            </Section>
+          )}
           <Section title={bucket === 'HOUR' ? 'By hour' : 'By day'}>
             <table className="w-full text-sm">
               <caption className="sr-only">Volumes over time</caption>

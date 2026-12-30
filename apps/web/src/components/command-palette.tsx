@@ -20,7 +20,7 @@ import {
 import { artifactItems, configItems, type PaletteItem, partnerItems } from '../lib/palette';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
-import { useTenant } from './providers';
+import { useScoped, useTenant } from './providers';
 
 const DEBOUNCE_MS = 200;
 
@@ -43,6 +43,7 @@ function useDebounced(value: string): string {
  */
 export function CommandPalette() {
   const tenant = useTenant();
+  const scoped = useScoped();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -78,7 +79,8 @@ export function CommandPalette() {
   const configData = useQuery({
     queryKey: ['PaletteConfig', tenant],
     queryFn: () => clientQuery(PaletteConfigQuery, tenant),
-    enabled: open,
+    // REQ-SEC-015: a scoped member reads partners only; the API refuses the other config lists.
+    enabled: open && !scoped,
     staleTime: 60_000,
   });
   const items: PaletteItem[] =

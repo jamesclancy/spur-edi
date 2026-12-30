@@ -36,7 +36,8 @@ export default async function PartnersPage({ params, searchParams }: Props) {
       },
       { tenant },
     ),
-    loadPartnerGroups(tenant),
+    // REQ-SEC-015, Q-1041: `partnerGroups` answers FORBIDDEN to a scoped member.
+    membership.scope == null ? loadPartnerGroups(tenant) : [],
   ]);
   return (
     <PartnersScreen

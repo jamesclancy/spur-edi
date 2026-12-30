@@ -1,11 +1,27 @@
-import { roleAtLeast } from '@spur/ui';
 import { notFound } from 'next/navigation';
-import { type ReactNode, Suspense } from 'react';
+import { type ReactElement, type ReactNode, Suspense } from 'react';
 import { membershipFor } from '../app/t/[tenant]/membership';
-import { screenForPath } from '../lib/nav';
+import { screenAllowed, screenForPath } from '../lib/nav';
 import { NotAuthorized } from './not-authorized';
 
-/** A section 14 screen's heading and content, for members at or above its minimum role. */
+/**
+ * The not-authorized page when a partner-scoped member opens a screen outside their scope
+ * (REQ-SEC-015, WP-808), else null. Pages that read data call it before their first query, so a
+ * direct visit makes no request the API would refuse.
+ */
+export async function scopedRefusal(tenant: string, path: string[]): Promise<ReactElement | null> {
+  const screen = screenForPath(path);
+  const { membership } = await membershipFor(tenant);
+  if (!screen || !membership || membership.scope == null) return null;
+  return screenAllowed(screen, membership.role, true) ? null : (
+    <NotAuthorized what={`the ${screen.title} screen`} />
+  );
+}
+
+/**
+ * A section 14 screen's heading and content, for members at or above its minimum role and, for a
+ * partner-scoped member, inside the scoped screens (REQ-SEC-015).
+ */
 export async function ScreenGate({
   tenant,
   path,
@@ -19,7 +35,7 @@ export async function ScreenGate({
   if (!screen) notFound();
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout already shows the not-authorized page
-  if (!roleAtLeast(membership.role, screen.minRole)) {
+  if (!screenAllowed(screen, membership.role, membership.scope != null)) {
     return <NotAuthorized what={`the ${screen.title} screen`} />;
   }
   return (

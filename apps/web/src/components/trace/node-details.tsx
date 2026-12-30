@@ -19,7 +19,7 @@ import {
 import { ArtifactDownloadQuery, ArtifactTreeQuery } from '../../lib/trace-query';
 import { clientQuery } from '../client-graphql';
 import { PayloadViewer } from '../payload/payload-viewer';
-import { useTenant } from '../providers';
+import { useScoped, useTenant } from '../providers';
 
 const link = cn('rounded underline', focusRing);
 
@@ -145,6 +145,7 @@ export function NodeDetails({
   rootPartners?: NodePartners;
 }) {
   const tenant = useTenant();
+  const scoped = useScoped();
   const mv = node.mappingVersion;
   // The node the payload viewer is open for; selecting another node closes it.
   const [viewing, setViewing] = useState<string | null>(null);
@@ -197,13 +198,18 @@ export function NodeDetails({
         </Row>
         <Row label="Business ref">{node.businessRef}</Row>
         <Row label="Control ref">{node.controlRef}</Row>
-        <Row label="Route">
-          <ConfigLink kind="route" item={node.route} />
-        </Row>
-        <Row label="Channel">
-          <ConfigLink kind="channel" item={node.channel} />
-        </Row>
-        <Row label="Mapping version">{mv ? <MappingVersionLink mv={mv} /> : null}</Row>
+        {/* REQ-SEC-015, Q-1041: a scoped member reads no route, channel or mapping. */}
+        {!scoped && (
+          <>
+            <Row label="Route">
+              <ConfigLink kind="route" item={node.route ?? null} />
+            </Row>
+            <Row label="Channel">
+              <ConfigLink kind="channel" item={node.channel ?? null} />
+            </Row>
+            <Row label="Mapping version">{mv ? <MappingVersionLink mv={mv} /> : null}</Row>
+          </>
+        )}
         <Row label="Run">{`${node.run.id} (${node.run.trigger.toLowerCase()}, ${node.run.status.toLowerCase()})`}</Row>
         {ackLabel(node) && <Row label="Ack state">{ackLabel(node)}</Row>}
         {node.ackDueAt != null && (

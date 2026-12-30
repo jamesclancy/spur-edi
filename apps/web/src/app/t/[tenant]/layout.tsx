@@ -73,11 +73,13 @@ export default async function TenantLayout({
       </main>
     );
   }
+  const scoped = membership.scope != null;
   return (
-    <TenantProviders tenant={tenant} role={membership.role}>
+    <TenantProviders tenant={tenant} role={membership.role} scoped={scoped}>
       <AppShell
         tenant={tenant}
         role={membership.role}
+        scoped={scoped}
         userName={me.user.name ?? me.user.email}
         tenants={me.memberships.map((m) => ({ slug: m.tenant.slug, name: m.tenant.name }))}
       >

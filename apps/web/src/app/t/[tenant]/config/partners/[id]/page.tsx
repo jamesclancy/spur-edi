@@ -18,7 +18,8 @@ export default async function PartnerPage({ params }: Props) {
   if (!membership) return null; // the tenant layout shows the not-authorized page
   const [data, groups] = await Promise.all([
     serverQuery(ConfigPartnerQuery, { id }, { tenant }),
-    loadPartnerGroups(tenant),
+    // REQ-SEC-015, Q-1041: `partnerGroups` answers FORBIDDEN to a scoped member.
+    membership.scope == null ? loadPartnerGroups(tenant) : [],
   ]);
   if (!data.partner) {
     return (
