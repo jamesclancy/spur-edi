@@ -46,6 +46,11 @@ The fix (the API owns the list, or re-applies the enabled providers from the dat
 - WP-809 review note 4: until deliverable 1 binds the provider in the token path, an enabled tenant
   provider on the shared pool can assert any verified email.
 
+Status (spec owner, 2026-12-30, PR #457): the unbound token path (review note 4) and the
+concurrent `setEnabled` race (review note 1) are fixed by WP-810. The deploy reset of the console
+client's provider list moves to WP-810b, a separate P8 work package; tenant SSO stays off in real
+environments until WP-810b lands.
+
 ## Test plan
 Verifier and auth tests with crafted tokens; trigger unit test; component tests; one Playwright
 journey.
