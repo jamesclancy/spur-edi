@@ -12,7 +12,8 @@ export interface Screen {
 }
 
 // SPEC-Q-090: Trace and Mapping studio paths take an id; their navigation entries open the
-// path without it, which shows a placeholder until WP-508 and WP-511 give it content.
+// path without it. Trace opens its landing page (WP-843, app/t/[tenant]/trace/page.tsx), the
+// Mapping studio its list (app/t/[tenant]/config/mappings/page.tsx).
 /** Section 14 screens table: every screen has one navigation entry (two for Users and keys). */
 export const SCREENS: readonly Screen[] = [
   { title: 'Dashboard', path: '', minRole: 'VIEWER', group: 'Monitoring' },

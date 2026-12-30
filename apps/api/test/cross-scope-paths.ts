@@ -44,6 +44,12 @@ export const IN_CHANNEL = '01940000-0000-7000-8000-0000000000c1';
 export const OUT_CHANNEL = '01940000-0000-7000-8000-0000000000c2';
 export const START = '2026-12-21T08:00:00.000Z';
 export const WINDOW = { from: '2026-12-21T00:00:00Z', to: '2026-12-22T00:00:00Z' };
+/**
+ * WP-843 AC6: what the Trace landing page searches for. Every inbound file has the filename
+ * `orders.edi` and this control ref; every document has this business ref.
+ */
+export const CONTROL_REF = '00000017';
+export const BUSINESS_REF = 'PO-4711';
 
 /** One tenant's artifacts: partner P's lineage with an out-of-scope branch to Q, Q's own, none. */
 export interface TenantSeed {
@@ -140,6 +146,7 @@ async function seedTenant(
       stage: 'received',
       channelId: IN_CHANNEL,
       filename: 'orders.edi',
+      controlRef: CONTROL_REF,
       blob: { key },
       ...fields,
     });
@@ -186,6 +193,7 @@ async function seedTenant(
       kind: 'document',
       direction: 'in',
       stage: 'parsed',
+      businessRef: BUSINESS_REF,
       fromPartnerId: P,
       toPartnerId: SELF,
       blob: await bytesIn(fileP),
@@ -207,6 +215,7 @@ async function seedTenant(
       kind: 'document',
       direction: 'out',
       stage: 'translated',
+      businessRef: BUSINESS_REF,
       fromPartnerId: SELF,
       toPartnerId: Q,
       blob: { key: `t/${tenantId}/out/${randomUUID()}` },
@@ -229,6 +238,7 @@ async function seedTenant(
       kind: 'document',
       direction: 'in',
       stage: 'parsed',
+      businessRef: BUSINESS_REF,
       fromPartnerId: Q,
       toPartnerId: SELF,
       blob: await bytesIn(fileQ),

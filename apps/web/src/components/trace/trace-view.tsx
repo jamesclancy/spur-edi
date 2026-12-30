@@ -1,7 +1,13 @@
 'use client';
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@spur/ui';
 import { useCallback, useMemo, useState } from 'react';
-import { nodeTitle, supersededBranches, type TraceData, visibleLineage } from '../../lib/trace';
+import {
+  nodeTitle,
+  rootPartners,
+  supersededBranches,
+  type TraceData,
+  visibleLineage,
+} from '../../lib/trace';
 import { EventTimeline } from './event-timeline';
 import { LineageGraph } from './lineage-graph';
 import { LineageList } from './lineage-list';
@@ -20,6 +26,7 @@ export function TraceView({ tenant, artifactId, trace }: TraceViewProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const branches = useMemo(() => supersededBranches(trace), [trace]);
   const visible = useMemo(() => visibleLineage(trace, collapsed), [trace, collapsed]);
+  const root = useMemo(() => ({ id: trace.root.id, partners: rootPartners(trace) }), [trace]);
   const toggleBranch = useCallback((headId: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -37,6 +44,7 @@ export function TraceView({ tenant, artifactId, trace }: TraceViewProps) {
     branches,
     onSelect: setSelectedId,
     onToggleBranch: toggleBranch,
+    root,
   };
   return (
     <div className="flex flex-col gap-6">
@@ -67,7 +75,11 @@ export function TraceView({ tenant, artifactId, trace }: TraceViewProps) {
         </section>
         <aside aria-label="Node details">
           {selected ? (
-            <NodeDetails node={selected} currentId={artifactId} />
+            <NodeDetails
+              node={selected}
+              currentId={artifactId}
+              rootPartners={selected.id === root.id ? root.partners : undefined}
+            />
           ) : (
             <p className="text-sm text-fg-muted">Select a node to see its details.</p>
           )}

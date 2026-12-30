@@ -1,7 +1,12 @@
 import type { TraceData, TraceNode } from '../src/lib/trace.ts';
 
 // A mock lineage shaped like the WP-008 fixtures: inbound file, documents, translated documents
-// and outbound files, with one superseded branch (a reprocessed parse and its child).
+// and outbound files, with one superseded branch (a reprocessed parse and its child). As in the
+// tracking store, the received file has no partners and its documents RetailCo → Acme (Q-1047).
+
+export const RETAILCO = { id: 'p-retailco', code: 'RETAILCO', name: 'RetailCo' };
+export const ACME = { id: 'p-acme', code: 'ACME', name: 'Acme' };
+export const GLOBEX = { id: 'p-globex', code: 'GLOBEX', name: 'Globex' };
 
 const at = (h: number, m = 0) =>
   `2026-12-21T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00.000Z`;
@@ -55,6 +60,8 @@ export const MOCK_TRACE: TraceData = {
       direction: 'IN',
       stage: 'PARSED',
       status: 'SUPERSEDED',
+      fromPartner: RETAILCO,
+      toPartner: ACME,
       createdAt: at(8, 2),
       events: [{ at: at(8, 2), level: 'INFO', code: null, message: 'Parsed (old)' }],
     }),
@@ -71,6 +78,8 @@ export const MOCK_TRACE: TraceData = {
       direction: 'IN',
       stage: 'PARSED',
       status: 'OK',
+      fromPartner: RETAILCO,
+      toPartner: ACME,
       createdAt: at(8, 31),
       events: [{ at: at(8, 31), level: 'INFO', code: null, message: 'Parsed' }],
     }),

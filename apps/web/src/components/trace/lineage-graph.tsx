@@ -17,7 +17,9 @@ import { useMemo } from 'react';
 import {
   type CollapsedBranch,
   layoutLineage,
+  type NodePartners,
   nodeTitle,
+  partnersFor,
   STAGE_LABEL,
   STAGES,
   type SupersededBranch,
@@ -34,6 +36,8 @@ type Shared = {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onToggleBranch: (headId: string) => void;
+  /** The trace root and the partners its card shows (WP-843, Q-1047). */
+  root?: { id: string; partners: NodePartners };
 };
 
 type ArtifactNodeData = Shared & { node: TraceNode; branchHead: boolean };
@@ -58,7 +62,7 @@ const small = cn(
 );
 
 function ArtifactCard({ data }: NodeProps<ArtifactFlowNode>) {
-  const { node, tenant, currentId, selectedId, onSelect, onToggleBranch, branchHead } = data;
+  const { node, tenant, currentId, selectedId, onSelect, onToggleBranch, branchHead, root } = data;
   const superseded = node.status === 'SUPERSEDED';
   const current = node.id === currentId;
   const title = nodeTitle(node);
@@ -80,7 +84,7 @@ function ArtifactCard({ data }: NodeProps<ArtifactFlowNode>) {
         <h3 className="text-sm font-semibold break-all">{title}</h3>
         {current && <span className="shrink-0 text-xs font-medium text-accent">This artifact</span>}
       </header>
-      <NodeFacts node={node} />
+      <NodeFacts node={node} partners={partnersFor(node, root)} />
       <div className="nodrag mt-1 flex flex-wrap gap-1">
         <button
           type="button"

@@ -2,19 +2,24 @@ import { StatusBadge } from '@spur/ui';
 import {
   ackLabel,
   kindLabel,
+  type NodePartners,
+  partnersFor,
   STAGE_LABEL,
   STATUS_LABEL,
   statusTone,
   type TraceNode,
 } from '../../lib/trace';
 
-const partner = (p: TraceNode['fromPartner']) => p?.code ?? '–';
+import { PartnerPair } from './partner-name';
 
-/** The key facts of a node card: kind, stage, status (colour and text), type, partners, refs. */
-export function NodeFacts({ node }: { node: TraceNode }) {
+/**
+ * The key facts of a node card: kind, stage, status (colour and text), type, partners by name,
+ * refs. `partners` replaces the node's own, for the received file (Q-1047).
+ */
+export function NodeFacts({ node, partners }: { node: TraceNode; partners?: NodePartners }) {
   const ack = ackLabel(node);
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
       <dt className="text-fg-muted">Kind</dt>
       <dd>{kindLabel(node)}</dd>
       <dt className="text-fg-muted">Stage</dt>
@@ -26,8 +31,8 @@ export function NodeFacts({ node }: { node: TraceNode }) {
       <dt className="text-fg-muted">Type</dt>
       <dd>{[node.editype, node.messageType].filter(Boolean).join(' ') || '–'}</dd>
       <dt className="text-fg-muted">Partners</dt>
-      <dd>
-        {partner(node.fromPartner)} → {partner(node.toPartner)}
+      <dd className="min-w-0">
+        <PartnerPair partners={partners ?? partnersFor(node, undefined)} />
       </dd>
       <dt className="text-fg-muted">Business ref</dt>
       <dd>{node.businessRef ?? '–'}</dd>

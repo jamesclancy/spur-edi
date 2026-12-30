@@ -304,3 +304,49 @@ export function filterTimeline(
 export function traceHref(tenant: string, artifactId: string): string {
   return `/t/${encodeURIComponent(tenant)}/trace/${encodeURIComponent(artifactId)}`;
 }
+
+// ----- partners of the received file -----
+
+type Partner = TraceNode['fromPartner'];
+
+/**
+ * The partners a node card and its details show. `stored` is the node's own; for the root,
+ * `derived` is the pair its inbound documents agree on, `several` when they differ, `none` when no
+ * document names a partner.
+ */
+export type NodePartners =
+  | { kind: 'stored'; from: Partner; to: Partner }
+  | { kind: 'derived'; from: Partner; to: Partner }
+  | { kind: 'several' }
+  | { kind: 'none' };
+
+/**
+ * SPEC-Q-1047: the received file's partners, derived from the inbound documents of the loaded
+ * trace (partners come from the envelope at parse time, and one file can hold several
+ * interchanges). Partners stored on the root win. A missing side counts as a value, so an unknown
+ * sender on one document and a known one on another is a difference. The trace holds only nodes
+ * the API returned to this member, so this cannot reveal an out-of-scope partner.
+ */
+export function rootPartners(trace: Pick<TraceData, 'root' | 'nodes'>): NodePartners {
+  const root = trace.nodes.find((n) => n.id === trace.root.id);
+  if (!root) return { kind: 'none' };
+  if (root.fromPartner || root.toPartner) {
+    return { kind: 'stored', from: root.fromPartner, to: root.toPartner };
+  }
+  const docs = trace.nodes.filter((n) => n.kind === 'DOCUMENT' && n.direction === 'IN');
+  const known = docs.filter((d) => d.fromPartner || d.toPartner);
+  const [first] = known;
+  if (!first) return { kind: 'none' };
+  const key = (d: TraceNode) => `${d.fromPartner?.id ?? ''}\u0000${d.toPartner?.id ?? ''}`;
+  if (docs.some((d) => key(d) !== key(first))) return { kind: 'several' };
+  return { kind: 'derived', from: first.fromPartner, to: first.toPartner };
+}
+
+/** The partners to show for a node: the root's derived ones for the root, else its own. */
+export function partnersFor(
+  node: TraceNode,
+  root: { id: string; partners: NodePartners } | undefined,
+): NodePartners {
+  if (root && node.id === root.id) return root.partners;
+  return { kind: 'stored', from: node.fromPartner, to: node.toPartner };
+}

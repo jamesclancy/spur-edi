@@ -8,6 +8,7 @@ import {
   ackLabel,
   asIso,
   kindLabel,
+  type NodePartners,
   nodeTitle,
   STAGE_LABEL,
   STATUS_LABEL,
@@ -46,6 +47,34 @@ function ConfigLink({
       {`${item.name} (${item.code})`}
     </Link>
   );
+}
+
+type Side = 'from' | 'to';
+
+/**
+ * A partner row: the node's own partner, or for the received file the partners derived from its
+ * documents (Q-1047), linked the same way and marked as derived.
+ */
+function PartnerCell({
+  node,
+  side,
+  partners,
+}: {
+  node: TraceNode;
+  side: Side;
+  partners?: NodePartners;
+}) {
+  if (partners?.kind === 'several') return <>Several partners</>;
+  if (partners?.kind === 'derived') {
+    return (
+      <>
+        <ConfigLink kind="partner" item={partners[side]} />{' '}
+        <span className="text-fg-muted">(from its documents)</span>
+      </>
+    );
+  }
+  const own = side === 'from' ? node.fromPartner : node.toPartner;
+  return <ConfigLink kind="partner" item={partners?.kind === 'none' ? null : own} />;
 }
 
 /** A mapping version linked to the Mapping studio at that version (CR-020). */
@@ -102,8 +131,19 @@ function TreeView({ id }: { id: string }) {
   );
 }
 
-/** Every Artifact field of the selected node, its error, links and role-gated actions (AC2). */
-export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: string }) {
+/**
+ * Every Artifact field of the selected node, its error, links and role-gated actions (AC2).
+ * `rootPartners` is given for the received file (WP-843, Q-1047).
+ */
+export function NodeDetails({
+  node,
+  currentId,
+  rootPartners,
+}: {
+  node: TraceNode;
+  currentId: string;
+  rootPartners?: NodePartners;
+}) {
   const tenant = useTenant();
   const mv = node.mappingVersion;
   // The node the payload viewer is open for; selecting another node closes it.
@@ -150,10 +190,10 @@ export function NodeDetails({ node, currentId }: { node: TraceNode; currentId: s
         <Row label="Filename">{node.filename}</Row>
         <Row label="Size">{node.byteSize == null ? null : `${node.byteSize} bytes`}</Row>
         <Row label="From partner">
-          <ConfigLink kind="partner" item={node.fromPartner} />
+          <PartnerCell node={node} side="from" partners={rootPartners} />
         </Row>
         <Row label="To partner">
-          <ConfigLink kind="partner" item={node.toPartner} />
+          <PartnerCell node={node} side="to" partners={rootPartners} />
         </Row>
         <Row label="Business ref">{node.businessRef}</Row>
         <Row label="Control ref">{node.controlRef}</Row>

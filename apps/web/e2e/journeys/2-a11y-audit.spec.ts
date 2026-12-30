@@ -27,7 +27,9 @@ const SCREENS: Screen[] = [
   { screen: 'Inbound', path: 'inbound' },
   { screen: 'Documents', path: 'documents' },
   { screen: 'Outbound', path: 'outbound' },
-  { screen: 'Trace', path: 'inbound', itemLink: '/t/acme/trace/' },
+  // WP-843: the Trace landing page, then a trace opened from its recent inbound files.
+  { screen: 'Trace', path: 'trace' },
+  { screen: 'Trace item', path: 'trace', itemLink: '/t/acme/trace/' },
   { screen: 'Runs', path: 'runs' },
   { screen: 'Partners', path: 'config/partners' },
   { screen: 'Partners item', path: 'config/partners', itemLink: '/t/acme/config/partners/' },

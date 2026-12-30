@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { SCOPED_ACTION_MESSAGE, type Sources, scopeSources } from '@spur/graphql';
 import { describe, expect, it } from 'vitest';
 import {
+  BUSINESS_REF,
+  CONTROL_REF,
   CROSS_SCOPE_PATHS,
   crossScopeStack,
   IN_CHANNEL,
@@ -522,4 +524,82 @@ describe('WP-839 AC5 REQ-SEC-015 REQ-MCP-010 a scoped Operator over MCP', () => 
       expect(JSON.stringify(s.audits)).not.toContain(s.acme.fileQ);
     },
   );
+});
+
+// WP-843 AC6: the Trace landing page's operations, as the console sends them
+// (apps/web/src/lib/trace-query.ts: TraceSearch and TraceRecentFiles, whose rows share these fields).
+const TRACE_SEARCH_ROW = `fragment TraceSearchRow on Artifact { id kind direction status
+  businessRef controlRef filename createdAt fromPartner { id code name } toPartner { id code name } }`;
+const searchAlias = (alias: string, field: string, include = '') =>
+  `${alias}: artifacts(filter: { ${field}: $q, from: $from, to: $to }, first: 20) ${include} {
+    pageInfo { hasNextPage } edges { node { ...TraceSearchRow } } }`;
+const TRACE_SEARCH = `query TraceSearch($q: String!, $from: DateTime!, $to: DateTime!,
+  $byFile: Boolean!, $id: ID!, $byId: Boolean!) {
+  ${searchAlias('byRef', 'businessRef')}
+  ${searchAlias('byControl', 'controlRef')}
+  ${searchAlias('byFile', 'filename', '@include(if: $byFile)')}
+  byId: artifact(id: $id) @include(if: $byId) { ...TraceSearchRow } } ${TRACE_SEARCH_ROW}`;
+const TRACE_RECENT_FILES = `query TraceRecentFiles($from: DateTime!, $to: DateTime!) {
+  artifacts(filter: { kind: FILE, direction: IN, from: $from, to: $to }, first: 10) {
+    edges { node { ...TraceSearchRow } } } } ${TRACE_SEARCH_ROW}`;
+
+type Conn = { edges: { node: { id: string } }[] };
+const ids = (conn: Conn | undefined) => (conn?.edges ?? []).map((e) => e.node.id).sort();
+const searchVars = (q: string, byId = false) => ({ q, ...WINDOW, byFile: true, id: q, byId });
+
+describe('REQ-SEC-015 Q-966 WP-843 AC6 the Trace landing page of a scoped member', () => {
+  const searches = [
+    { name: 'businessRef', alias: 'byRef', q: BUSINESS_REF },
+    { name: 'controlRef', alias: 'byControl', q: CONTROL_REF },
+    { name: 'filename', alias: 'byFile', q: 'orders' },
+  ] as const;
+
+  it.each(searches)(
+    'REQ-SEC-015 Q-966 WP-843 AC6 the $name search lists only P’s artifacts; Ada gets all',
+    async ({ alias, q }) => {
+      const s = await crossScopeStack();
+      const scoped = await s.call(TRACE_SEARCH, searchVars(q));
+      expect(scoped.body.errors).toBeUndefined();
+      const unscoped = await s.call(TRACE_SEARCH, searchVars(q), 'unscoped');
+      expect(unscoped.body.errors).toBeUndefined();
+      const all = ids(unscoped.body.data[alias]);
+      const mine = ids(scoped.body.data[alias]);
+      expect(mine.length).toBeGreaterThan(0);
+      expect(mine).toEqual(all.filter((id) => inScope(s.acme).includes(id)));
+      // The search does reach out-of-scope artifacts, so the check above is not vacuous.
+      expect(all.some((id) => outOfScope(s.acme).includes(id))).toBe(true);
+      for (const id of outOfScope(s.acme)) expect(JSON.stringify(scoped.body)).not.toContain(id);
+    },
+  );
+
+  it('REQ-SEC-015 Q-966 WP-843 AC6 the recent files list holds no Q file and no partnerless file', async () => {
+    const s = await crossScopeStack();
+    const scoped = await s.call(TRACE_RECENT_FILES, WINDOW);
+    expect(scoped.body.errors).toBeUndefined();
+    expect(ids(scoped.body.data.artifacts)).toEqual([s.acme.fileP]);
+    const unscoped = await s.call(TRACE_RECENT_FILES, WINDOW, 'unscoped');
+    expect(ids(unscoped.body.data.artifacts)).toEqual(
+      [s.acme.fileP, s.acme.fileQ, s.acme.fileN].sort(),
+    );
+  });
+
+  it('REQ-SEC-015 REQ-SEC-001 WP-843 AC6 the id lookup answers an out-of-scope id exactly as an unknown one', async () => {
+    const s = await crossScopeStack();
+    const unknown = randomUUID();
+    const none = await s.call(TRACE_SEARCH, searchVars(unknown, true));
+    expect(none.body.errors).toBeUndefined();
+    expect(none.body.data.byId).toBeNull();
+    for (const [i, id] of outOfScope(s.acme).entries()) {
+      const mine = await s.call(TRACE_SEARCH, searchVars(id, true));
+      expect(normalized(mine.body, id)).toEqual(normalized(none.body, unknown));
+      const other = outOfScope(s.globex)[i] as string;
+      const foreign = await s.call(TRACE_SEARCH, searchVars(other, true));
+      expect(normalized(mine.body, id)).toEqual(normalized(foreign.body, other));
+      // Ada finds it, so the null above comes from the scope.
+      const ada = await s.call(TRACE_SEARCH, searchVars(id, true), 'unscoped');
+      expect(ada.body.data.byId?.id).toBe(id);
+    }
+    const ok = await s.call(TRACE_SEARCH, searchVars(s.acme.docP, true));
+    expect(ok.body.data.byId).toMatchObject({ id: s.acme.docP, businessRef: BUSINESS_REF });
+  });
 });
