@@ -6,20 +6,13 @@ import {
   withTenant,
 } from '@spur/db';
 import { type Editype, isSpurError, newId } from '@spur/domain';
-import {
-  codeListLookup,
-  createCodecRegistry,
-  createFieldValidator,
-  type Issue,
-  parseDocument,
-} from '@spur/edi-core';
+import { checkSample, type SampleIssue } from '@spur/engine';
 import {
   canonicalJson,
   type GrammarDocument,
   type GrammarRefString,
   grammarSource,
   loadGrammar,
-  type StructureNode,
   sha256Hex,
   validateGrammar,
 } from '@spur/grammar';
@@ -32,7 +25,6 @@ import {
   type ValidationIssueShape,
 } from '@spur/graphql';
 import type { BlobStore, Clock } from '@spur/ports';
-import { parseDocuments } from '@spur/script-runtime/test-bench';
 import {
   type ConfigPublisher,
   compileOrRefuse,
@@ -80,6 +72,7 @@ export function toGrammarRec(row: GrammarRow): GrammarRec {
     description: text(body.description),
     body,
     checksum: row.checksum,
+    ...(row.archivedAt == null ? {} : { archivedAt: row.archivedAt.toISOString() }),
   };
 }
 
@@ -128,17 +121,17 @@ const refuse = (field: string[], code: string, message: string): never => {
   throw new Refused([{ field, code, message }]);
 };
 
-/** An edi-core issue in the GraphQL `ValidationIssue` shape (REQ-GRM-004). */
-export function issueShape(i: Issue): ValidationIssueShape {
+/** A sample issue in the GraphQL `ValidationIssue` shape (REQ-GRM-004). */
+export function sampleIssueShape(i: SampleIssue): ValidationIssueShape {
   return {
     code: i.code,
     severity: i.severity,
     message: i.message,
-    recordId: i.recordId ?? null,
-    path: i.nodePath ?? null,
-    fieldAddr: i.field ?? null,
-    line: i.segment ?? null,
-    byteOffset: i.offset ?? null,
+    recordId: i.recordId,
+    path: i.path,
+    fieldAddr: i.field,
+    line: i.segment,
+    byteOffset: i.byteOffset,
   };
 }
 
@@ -401,36 +394,13 @@ export function databaseGrammarsSource(
         if (!isSpurError(error) || error.code !== 'GRAMMAR_INVALID') throw error;
         return failedParse('GRAMMAR_INVALID', error.message);
       }
-      const validateFields = createFieldValidator({ codeLists: codeListLookup(loaded.codeLists) });
-      const options = { registry: createCodecRegistry(), validateFields };
-      // SPEC-Q-245 SPEC-Q-249: the sample is split into documents at `documentStart` only when
-      // that record is a top-level record of the structure (UNH in the EDIFACT packs); a grammar
-      // whose structure holds the envelope too (the X12 sample pack: ST inside ISA and GS) is
-      // parsed whole, as one document. The test bench applies the same rule.
-      const start = grammar.grammar.envelope?.documentStart;
-      const parsed =
-        start === undefined || isTopLevelRecord(grammar.grammar.structure, start)
-          ? parseDocuments(bytes, grammar, options)
-          : (({ tree, issues }) => ({ trees: [tree], issues }))(
-              parseDocument(bytes, grammar, options),
-            );
-      // SPEC-Q-245: as in the test bench (Q-242), a code list the tenant does not have is not
-      // checked; the grammar names lists (`edifact_1001`) a tenant rarely loads.
-      const issues = parsed.issues.filter((i) => i.kind !== 'codeList.missing').map(issueShape);
-      const trees = parsed.trees.filter((t) => t !== null && t !== undefined);
-      // `ok` means at least one document parsed (REQ-GRM-004): an empty sample, or one with no
-      // document in it, is not valid.
-      if (trees.length === 0 || bytes.byteLength === 0) {
-        issues.push(
-          failedParse('NO_DOCUMENT', 'The sample holds no document')
-            .issues[0] as ValidationIssueShape,
-        );
-      }
+      // WP-821: the same check as `POST /sync/{tenant}/validate`, so both report the same issues.
+      const checked = checkSample(grammar, loaded.codeLists, bytes);
       return {
-        ok: !issues.some((i) => i.severity === 'error'),
-        documents: bytes.byteLength === 0 ? 0 : trees.length,
-        tree: bytes.byteLength === 0 ? null : (trees[0] ?? null),
-        issues,
+        ok: checked.ok,
+        documents: checked.documents,
+        tree: checked.tree,
+        issues: checked.issues.map(sampleIssueShape),
       };
     },
   };
@@ -506,11 +476,6 @@ function extendsOwnVersion(
  */
 export function nextDraftVersion(current: number | null, maxVersion: number): number {
   return current !== null && current >= maxVersion ? current : maxVersion + 1;
-}
-
-/** True when `record` is a record node at the top level of the structure. */
-function isTopLevelRecord(nodes: readonly StructureNode[] | undefined, record: string): boolean {
-  return (nodes ?? []).some((n) => n.record === record);
 }
 
 function failedParse(code: string, message: string): ParseResultShape {

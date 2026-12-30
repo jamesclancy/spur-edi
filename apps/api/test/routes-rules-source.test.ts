@@ -337,7 +337,7 @@ describe('WP-502b rules source', () => {
     const w = world(async () => compiled);
     const general = ok(await w.rules.upsert(ruleInput(), w.record));
     const specific = ok(await w.rules.upsert(ruleInput({ fromGroupId: GROUP }), w.record));
-    const compiledOf = (r: RuleRow) => ({
+    const compiledOf = (r: Omit<RuleRow, 'archivedAt'>) => ({
       id: r.id,
       fromEditype: r.fromEditype,
       fromMessageType: r.fromMessageType,

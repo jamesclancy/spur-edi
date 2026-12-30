@@ -20,6 +20,7 @@ import {
   recordChangeAudit,
   type UserErrorShape,
   validate,
+  withArchivedAt,
 } from '@spur/graphql';
 import type { CompiledChannel, SecretStore, TrackingStore } from '@spur/ports';
 import {
@@ -59,7 +60,7 @@ export interface ChannelsDeps extends ConfigArea {
 export const DEFAULT_TIMEZONE = 'UTC';
 
 const toRec = ({ secretRef, ...row }: ChannelRow): ChannelRec => ({
-  ...row,
+  ...withArchivedAt(row),
   direction: row.direction as Direction,
   hasSecret: secretRef !== null,
   lastSuccessAt: null,

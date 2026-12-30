@@ -15,6 +15,7 @@ import {
   recordChangeAudit,
   type TranslationResolutionShape,
   type UserErrorShape,
+  withArchivedAt,
 } from '@spur/graphql';
 import {
   type ConfigArea,
@@ -32,7 +33,10 @@ export interface RulesDeps extends ConfigArea {
   partners: PartnersRepository;
 }
 
-const ruleRec = (row: RuleRow): RuleRec => ({ ...row, fromEditype: row.fromEditype as Editype });
+const ruleRec = (row: RuleRow): RuleRec => ({
+  ...withArchivedAt(row),
+  fromEditype: row.fromEditype as Editype,
+});
 
 const unresolvable = (field: string[], message: string): UserErrorShape => ({
   field,
@@ -121,7 +125,16 @@ export function databaseRulesSource(deps: RulesDeps, tenantId: string | null): R
           }
           const existing = row === undefined ? null : ruleRec(row);
           // SPEC-Q-268: a left-out field keeps the stored value, else takes the default.
-          const { id: _, ...stored } = existing ?? { id: null, ...NEW_RULE };
+          // CR-087: an upsert never writes the archive state.
+          const {
+            id: _,
+            archivedAt: _a,
+            ...stored
+          } = existing ?? {
+            id: null,
+            archivedAt: null,
+            ...NEW_RULE,
+          };
           const fields: RuleFields = { ...NEW_RULE, ...stored, ...defined(input) };
           refuseIf(await check(tx, fields));
 

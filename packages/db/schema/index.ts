@@ -197,6 +197,7 @@ export const partner = pgTable(
     active: boolean('active').notNull(),
     ackSlaMinutes: integer('ack_sla_minutes'), // null: tenant default, then 24 hours (CR-032)
     attributes: jsonb('attributes').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     unique('partner_tenant_id_code_key').on(t.tenantId, t.code),
@@ -233,6 +234,7 @@ export const partnerGroup = pgTable(
     tenantId: tenantRef(),
     code: text('code').notNull(),
     name: text('name').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [unique('partner_group_tenant_id_id_key').on(t.tenantId, t.id)],
 );
@@ -259,6 +261,7 @@ export const envelopeProfile = pgTable(
     partnerId: uuid('partner_id'),
     editype: text('editype').notNull(),
     settings: jsonb('settings').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     unique('envelope_profile_tenant_id_id_key').on(t.tenantId, t.id),
@@ -285,6 +288,7 @@ export const grammar = pgTable(
     extendsId: uuid('extends_id').references((): AnyPgColumn => grammar.id),
     body: jsonb('body').notNull(),
     checksum: text('checksum').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     unique('grammar_tenant_id_editype_message_type_version_key')
@@ -307,6 +311,7 @@ export const mapping = pgTable(
     toMessageType: text('to_message_type').notNull(),
     // SPEC-Q-020: nullable, a new mapping has no version yet.
     currentVersionId: uuid('current_version_id'),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t): PgTableExtraConfigValue[] => [
     unique('mapping_tenant_id_id_key').on(t.tenantId, t.id),
@@ -369,6 +374,7 @@ export const translationRule = pgTable(
     pinnedVersionId: uuid('pinned_version_id'),
     priority: integer('priority').notNull().default(0),
     active: boolean('active').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     tenantFk('translation_rule_from_partner_fk', t.tenantId, t.fromPartnerId, partner),
@@ -389,6 +395,7 @@ export const codeList = pgTable(
     name: text('name').notNull(),
     columns: text('columns').array().notNull(),
     updatedAt: timestamptz('updated_at').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [unique('code_list_tenant_id_id_key').on(t.tenantId, t.id)],
 );
@@ -426,6 +433,7 @@ export const channel = pgTable(
     filenameTemplate: text('filename_template'),
     archive: boolean('archive').notNull(),
     active: boolean('active').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     unique('channel_tenant_id_id_key').on(t.tenantId, t.id),
@@ -443,6 +451,7 @@ export const route = pgTable(
     mode: text('mode').notNull(),
     active: boolean('active').notNull(),
     settings: jsonb('settings').notNull(),
+    archivedAt: timestamptz('archived_at'), // CR-087: null means not archived
   },
   (t) => [
     unique('route_tenant_id_id_key').on(t.tenantId, t.id),

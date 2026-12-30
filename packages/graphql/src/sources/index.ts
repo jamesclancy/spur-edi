@@ -12,6 +12,7 @@ import type {
   WebhookSubscription,
 } from '@spur/domain';
 import DataLoader from 'dataloader';
+import type { ArchivePayloadRec, ConfigKind, ConfigUsageRec } from '../archive.ts';
 import type { AuditEntry } from '../audit.ts';
 import type {
   ApiKeyRec,
@@ -83,6 +84,8 @@ export interface PartnerListFilter {
   groupId?: string | null;
   /** CR-090: only these partners (a scoped principal's scope); an empty list matches none. */
   partnerIds?: readonly string[];
+  /** CR-087: archived partners too; left out by default. */
+  includeArchived?: boolean;
 }
 /** The rows of one page; `limit` may ask for one more, to see whether a page follows. */
 export interface PageSlice {
@@ -129,7 +132,12 @@ export interface PartnersSource {
   envelopeProfilesOfPartners(partnerIds: readonly string[]): Promise<EnvelopeProfileRec[][]>;
   listPartners(filter: PartnerListFilter, slice: PageSlice): Promise<PartnerRec[]>;
   /** Every group, members or not, ordered by code (CR-024); `search` matches code or name. */
-  listPartnerGroups(search: string | null, slice: PageSlice): Promise<PartnerGroupRec[]>;
+  listPartnerGroups(
+    search: string | null,
+    slice: PageSlice,
+    /** CR-087: archived groups too; left out by default. */
+    includeArchived?: boolean,
+  ): Promise<PartnerGroupRec[]>;
   upsertPartner(input: PartnerWrite, record: RecordAudit): Promise<SourceResult<PartnerRec>>;
   /** Refused while anything references the partner (Q-074); null when it is not visible. */
   deletePartner(id: string, record: RecordAudit): Promise<SourceResult<PartnerRec> | null>;
@@ -963,6 +971,20 @@ export interface UploadsSource {
  * their own read and write methods, the real implementations, and move their resolvers off
  * `ctx.data`.
  */
+/**
+ * Archive and restore of the nine config item kinds, and where-used (WP-822, CR-087,
+ * REQ-API-012). Each archive or restore is audited and publishes one config snapshot. Every
+ * method answers null when the id names no item of the kind in the tenant.
+ */
+export interface ArchiveSource {
+  /** Active and archived items that refer to the item. */
+  usages(kind: ConfigKind, id: string): Promise<ConfigUsageRec[] | null>;
+  /** Refused with IN_USE while an unarchived item refers to it; archiving twice changes nothing. */
+  archive(kind: ConfigKind, id: string, record: RecordAudit): Promise<ArchivePayloadRec | null>;
+  /** Refused with CONFLICT on a code or rule-tie collision; the item stays inactive. */
+  restore(kind: ConfigKind, id: string, record: RecordAudit): Promise<ArchivePayloadRec | null>;
+}
+
 export interface Sources {
   identity: IdentitySource;
   partners: PartnersSource;
@@ -984,6 +1006,7 @@ export interface Sources {
   uploads: UploadsSource;
   alerts: AlertRulesSource;
   webhooks: WebhooksSource;
+  archive: ArchiveSource;
 }
 
 /** Per-request DataLoaders, each over a batch method of its source (REQ-API-007). */

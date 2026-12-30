@@ -10,12 +10,14 @@ import {
   connectionOf,
   done,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   nameSchema,
   notFound,
   page,
   pageArgs,
   payloadOf,
+  unarchived,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -30,7 +32,7 @@ const CodeListEntry = builder.objectRef<CodeListEntryRec>('CodeListEntry').imple
 });
 const CodeListEntryConnection = connectionOf(CodeListEntry);
 
-const CodeList = builder.objectRef<CodeListRec>('CodeList').implement({
+export const CodeList = builder.objectRef<CodeListRec>('CodeList').implement({
   fields: (t) => ({
     id: t.exposeID('id'),
     code: t.exposeString('code'),
@@ -105,7 +107,12 @@ const payload = (result: SourceResult<CodeListRec>) =>
   'ok' in result ? done('codeList', result.ok) : failed('codeList', result.errors);
 
 builder.queryFields((t) => ({
-  codeLists: t.field({ type: [CodeList], resolve: (_, __, ctx) => ctx.sources.codeLists.list() }),
+  codeLists: t.field({
+    type: [CodeList],
+    args: { includeArchived: t.arg.boolean(INCLUDE_ARCHIVED) },
+    resolve: async (_, { includeArchived }, ctx) =>
+      unarchived(await ctx.sources.codeLists.list(), includeArchived),
+  }),
   codeList: t.field({
     type: CodeList,
     nullable: true,

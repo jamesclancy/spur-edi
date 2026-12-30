@@ -1,5 +1,6 @@
 import {
   type EnvelopeProfileRow,
+  type PartnerGroupRow,
   type PartnerRow,
   type PartnersRepository,
   type TenantTx,
@@ -14,6 +15,7 @@ import {
   type PartnerRec,
   type PartnersSource,
   recordChangeAudit,
+  withArchivedAt,
 } from '@spur/graphql';
 import {
   type ConfigArea,
@@ -29,10 +31,10 @@ export interface PartnersDeps extends ConfigArea {
   partners: PartnersRepository;
 }
 
-const partnerRec = (row: PartnerRow): PartnerRec => row;
-const groupRec = (row: PartnerGroupRec): PartnerGroupRec => row;
+const partnerRec = (row: PartnerRow): PartnerRec => withArchivedAt(row);
+const groupRec = (row: PartnerGroupRow): PartnerGroupRec => withArchivedAt(row);
 const profileRec = (row: EnvelopeProfileRow): EnvelopeProfileRec => ({
-  ...row,
+  ...withArchivedAt(row),
   editype: row.editype as Editype,
 });
 // Q-262: reactivating a partner or changing a group's members can make two rules tie.
@@ -65,7 +67,7 @@ export function databasePartnersSource(
       inTenant(async (tx) => inOrder(ids, await repo.getProfiles(tx, ids), profileRec)),
     groupsOfPartners: (ids) =>
       inTenant(async (tx) => {
-        const groups = await repo.groupsOf(tx, ids);
+        const groups = (await repo.groupsOf(tx, ids)).map(groupRec);
         return ids.map((id) => groups.filter((g) => g.memberIds.includes(id)));
       }),
     envelopeProfilesOfPartners: (ids) =>
@@ -73,8 +75,12 @@ export function databasePartnersSource(
         const profiles = (await repo.profilesOf(tx, ids)).map(profileRec);
         return ids.map((id) => profiles.filter((p) => p.partnerId === id));
       }),
-    listPartners: (filter, slice) => inTenant((tx) => repo.list(tx, filter, slice)),
-    listPartnerGroups: (search, slice) => inTenant((tx) => repo.listGroups(tx, search, slice)),
+    listPartners: (filter, slice) =>
+      inTenant(async (tx) => (await repo.list(tx, filter, slice)).map(partnerRec)),
+    listPartnerGroups: (search, slice, includeArchived) =>
+      inTenant(async (tx) =>
+        (await repo.listGroups(tx, search, slice, includeArchived)).map(groupRec),
+      ),
 
     upsertPartner: ({ id, identifiers, ackSlaMinutes, ...input }, record) =>
       changeTied(TIE_ON_ACTIVE, async (tx, tenant) => {
@@ -124,8 +130,11 @@ export function databasePartnersSource(
             identifiers.map((i) => ({ ...i, id: ids.get(identifierKey(i)) ?? newId(clock) })),
           );
         }
-        const saved = (await repo.getMany(tx, [partnerId]))[0] as PartnerRow;
-        await record(recordChangeAudit('upsertPartner', 'partner', existing, saved), tx);
+        const saved = partnerRec((await repo.getMany(tx, [partnerId]))[0] as PartnerRow);
+        await record(
+          recordChangeAudit('upsertPartner', 'partner', existing && partnerRec(existing), saved),
+          tx,
+        );
         return saved;
       }),
 
@@ -145,10 +154,10 @@ export function databasePartnersSource(
           }
           await repo.delete(tx, id);
           await record(
-            recordChangeAudit('deletePartner', 'partner', partner as PartnerRow, null),
+            recordChangeAudit('deletePartner', 'partner', partnerRec(partner as PartnerRow), null),
             tx,
           );
-          return partner as PartnerRow;
+          return partnerRec(partner as PartnerRow);
         },
         { field: ['id'] },
       );
@@ -174,8 +183,16 @@ export function databasePartnersSource(
 
         const groupId = existing?.id ?? newId(clock);
         await repo.saveGroup(tx, tenant, { ...input, id: groupId }, existing === null);
-        const saved = (await repo.getGroups(tx, [groupId]))[0] as PartnerGroupRec;
-        await record(recordChangeAudit('upsertPartnerGroup', 'partner_group', existing, saved), tx);
+        const saved = groupRec((await repo.getGroups(tx, [groupId]))[0] as PartnerGroupRow);
+        await record(
+          recordChangeAudit(
+            'upsertPartnerGroup',
+            'partner_group',
+            existing && groupRec(existing),
+            saved,
+          ),
+          tx,
+        );
         return saved;
       }),
 
