@@ -118,6 +118,7 @@ function toMapping(
     draftVersionId: own.find((v) => v.status === 'draft')?.id ?? null,
     versions: own,
     testCases: cases.filter((c) => c.mappingId === row.id).map(toCase),
+    ...(row.archivedAt == null ? {} : { archivedAt: row.archivedAt.toISOString() }),
   };
 }
 

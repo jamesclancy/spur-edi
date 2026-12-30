@@ -431,6 +431,58 @@ describe('WP-012 compile against PostgreSQL', () => {
     }
   });
 
+  it('WP-822 AC2 REQ-ARC-006 archived rows of every kind are left out (CR-087)', async () => {
+    const at = new Date('2026-12-20T00:00:00Z');
+    const archived = [
+      gid('acme', G.codeList),
+      gid('acme', G.grammar),
+      gid('acme', G.channelIn),
+      gid('acme', G.profile),
+      SEED_IDS.groups.acme,
+      SEED_IDS.partners.acme.bigbox,
+    ];
+    class Rollback extends Error {}
+    await expect(
+      withTenant(app.db, ACME, async (tx) => {
+        await tx
+          .update(codeList)
+          .set({ archivedAt: at })
+          .where(eq(codeList.id, archived[0] as string));
+        await tx
+          .update(grammar)
+          .set({ archivedAt: at })
+          .where(eq(grammar.id, archived[1] as string));
+        await tx
+          .update(channel)
+          .set({ archivedAt: at })
+          .where(eq(channel.id, archived[2] as string));
+        await tx
+          .update(envelopeProfile)
+          .set({ archivedAt: at })
+          .where(eq(envelopeProfile.id, archived[3] as string));
+        await tx
+          .update(partnerGroup)
+          .set({ archivedAt: at })
+          .where(eq(partnerGroup.id, archived[4] as string));
+        await tx
+          .update(partner)
+          .set({ archivedAt: at })
+          .where(eq(partner.id, archived[5] as string));
+        // The nested transaction of the compiler is a savepoint of this one.
+        const c = await compileTenantConfig(tx as unknown as Database, ACME, clock);
+        expect(c.codeLists).toEqual([]);
+        expect(c.grammars.map((g) => g.id)).toEqual([SHARED_GRAMMAR]);
+        expect(c.channels.map((ch) => ch.code)).toEqual(['HTTP-OUT']);
+        expect(c.envelopeProfiles).toEqual([]);
+        expect(c.partnerGroups).toEqual([]);
+        expect(c.partners.map((p) => p.code)).toEqual(['RETAILCO', 'SELF']);
+        const json = canonicalJson(c);
+        for (const id of archived) expect(json).not.toContain(id);
+        throw new Rollback();
+      }),
+    ).rejects.toBeInstanceOf(Rollback);
+  });
+
   it('REQ-SCR-010 WP-012 AC5 rules use the pinned version when pinned, else the latest published; drafts never appear', async () => {
     const c = await compileTenantConfig(app.db, ACME, clock);
     const rules = new Map(c.translationRules.map((r) => [r.id, r.mappingVersionId]));

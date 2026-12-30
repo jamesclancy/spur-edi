@@ -79,6 +79,9 @@ const MUTATION_ROLES: Record<string, Role | 'by-purpose' | 'authenticated'> = {
   revokeApiKey: MATRIX.access,
   // CR-087, section 15 "Invitations, member removal": admins remove members (WP-803).
   removeMember: MATRIX.access,
+  // CR-087, section 15 "Archive and restore config items": Developer and Admin (WP-822).
+  archiveConfigItem: MATRIX.editConfig,
+  restoreConfigItem: MATRIX.editConfig,
   // CR-090 (WP-807): admins set and clear a member's partner scope.
   setMemberScope: MATRIX.access,
   // CR-089 (WP-804): admins invite, resend and revoke; any signed-in user accepts.

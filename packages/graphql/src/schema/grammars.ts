@@ -10,9 +10,11 @@ import {
   done,
   EditypeEnum,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   notFound,
   payloadOf,
+  unarchived,
   validate,
   vocabEnum,
 } from './common.ts';
@@ -77,12 +79,19 @@ const payload = (result: SourceResult<GrammarRec>) =>
 builder.queryFields((t) => ({
   grammars: t.field({
     type: [Grammar],
-    args: { editype: t.arg({ type: EditypeEnum }), search: t.arg.string() },
-    resolve: (_, { editype, search }, ctx) =>
-      ctx.sources.grammars.list({
-        ...(editype == null ? {} : { editype }),
-        ...(search ? { search } : {}),
-      }),
+    args: {
+      editype: t.arg({ type: EditypeEnum }),
+      search: t.arg.string(),
+      includeArchived: t.arg.boolean(INCLUDE_ARCHIVED),
+    },
+    resolve: async (_, { editype, search, includeArchived }, ctx) =>
+      unarchived(
+        await ctx.sources.grammars.list({
+          ...(editype == null ? {} : { editype }),
+          ...(search ? { search } : {}),
+        }),
+        includeArchived,
+      ),
   }),
   grammar: t.field({
     type: Grammar,

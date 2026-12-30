@@ -20,6 +20,7 @@ import {
   done,
   EditypeEnum,
   failed,
+  INCLUDE_ARCHIVED,
   idSchema,
   nameSchema,
   notFound,
@@ -27,6 +28,7 @@ import {
   pageArgs,
   pageFrom,
   payloadOf,
+  unarchived,
   validate,
 } from './common.ts';
 
@@ -60,7 +62,9 @@ Partner.implement({
     }),
     envelopeProfiles: t.field({
       type: [EnvelopeProfile],
-      resolve: (p, _, ctx) => ctx.loaders.envelopeProfilesOfPartner.load(p.id),
+      args: { includeArchived: t.arg.boolean(INCLUDE_ARCHIVED) },
+      resolve: async (p, { includeArchived }, ctx) =>
+        unarchived(await ctx.loaders.envelopeProfilesOfPartner.load(p.id), includeArchived),
     }),
   }),
 });
@@ -211,16 +215,33 @@ const profilePayload = (r: SourceResult<EnvelopeProfileRec>) =>
 builder.queryFields((t) => ({
   partners: t.field({
     type: PartnerConnection,
-    args: { filter: t.arg({ type: PartnerFilter }), ...pageArgs() },
-    resolve: (_, { filter, ...args }, ctx) =>
-      pageFrom(args, (slice) => ctx.sources.partners.listPartners(filter ?? {}, slice)),
+    args: {
+      filter: t.arg({ type: PartnerFilter }),
+      includeArchived: t.arg.boolean(INCLUDE_ARCHIVED),
+      ...pageArgs(),
+    },
+    resolve: (_, { filter, includeArchived, ...args }, ctx) =>
+      pageFrom(args, (slice) =>
+        ctx.sources.partners.listPartners(
+          { ...filter, includeArchived: includeArchived === true },
+          slice,
+        ),
+      ),
   }),
   partnerGroups: t.field({
     type: PartnerGroupConnection,
-    args: { filter: t.arg({ type: PartnerGroupFilter }), ...pageArgs() },
-    resolve: (_, { filter, ...args }, ctx) =>
+    args: {
+      filter: t.arg({ type: PartnerGroupFilter }),
+      includeArchived: t.arg.boolean(INCLUDE_ARCHIVED),
+      ...pageArgs(),
+    },
+    resolve: (_, { filter, includeArchived, ...args }, ctx) =>
       pageFrom(args, (slice) =>
-        ctx.sources.partners.listPartnerGroups(filter?.search ?? null, slice),
+        ctx.sources.partners.listPartnerGroups(
+          filter?.search ?? null,
+          slice,
+          includeArchived === true,
+        ),
       ),
   }),
   partner: t.field({

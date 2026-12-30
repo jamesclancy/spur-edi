@@ -30,6 +30,7 @@ import {
 } from '../../schema/index.ts';
 import { insertValidated, updateValidated } from '../jsonb.ts';
 import type { TenantTx } from '../tenant.ts';
+import { type ConfigKind, createArchiveRepository } from './archive.ts';
 import {
   ackLegIdOf,
   acknowledgementOf,
@@ -451,7 +452,24 @@ export interface ApplyOptions {
    * transaction can be keyed by the mapping id. Others take `newId()`.
    */
   mappingIds?: ReadonlyMap<string, string>;
+  /**
+   * CR-087, Q-964: codes of archived entities (`readConfig`'s `archived`). An import that writes
+   * one restores it; a grammar comes back with every version of its message type.
+   */
+  archived?: Partial<Record<BundleEntityType, ReadonlySet<string>>>;
 }
+
+const ARCHIVE_KIND: Record<BundleEntityType, ConfigKind> = {
+  partners: 'PARTNER',
+  partnerGroups: 'PARTNER_GROUP',
+  envelopeProfiles: 'ENVELOPE_PROFILE',
+  channels: 'CHANNEL',
+  routes: 'ROUTE',
+  rules: 'TRANSLATION_RULE',
+  grammars: 'GRAMMAR',
+  mappings: 'MAPPING',
+  codeLists: 'CODE_LIST',
+};
 
 const TABLES: Record<BundleEntityType, string> = {
   partners: 'partner',
@@ -805,6 +823,9 @@ export async function applyConfigImport(
           await writeLegs(tx, t, id, r, owner, ref, options, !isNew);
           break;
         }
+      }
+      if (!isNew && options.archived?.[type]?.has(c) === true) {
+        await createArchiveRepository().setArchived(tx, ARCHIVE_KIND[type], id, null);
       }
     } catch (error) {
       throw withOwner(owner, error);

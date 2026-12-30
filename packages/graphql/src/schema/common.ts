@@ -82,6 +82,17 @@ export const UserError = builder.objectRef<UserErrorShape>('UserError').implemen
   }),
 });
 
+/** CR-087: a list field's `includeArchived: Boolean = false`; archived items are left out. */
+export const INCLUDE_ARCHIVED = { defaultValue: false } as const;
+
+/** The records not archived, unless `includeArchived` (REQ-API-012). */
+export function unarchived<T extends { archivedAt?: string | null }>(
+  records: readonly T[],
+  includeArchived: boolean | null | undefined,
+): T[] {
+  return includeArchived === true ? [...records] : records.filter((r) => r.archivedAt == null);
+}
+
 export const DeletePayload = builder
   .objectRef<{ deletedId: string | null; errors: UserErrorShape[] }>('DeletePayload')
   .implement({

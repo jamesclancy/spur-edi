@@ -47,6 +47,7 @@ const QUERY_ARGS: Record<string, Record<string, unknown>> = {
   stats: { from, to, bucket: 'HOUR' },
   webhookDeliveries: { subscriptionId: I.webhook[0] },
   invitationPreview: { token: MOCK_INVITATION_TOKEN },
+  usages: { kind: 'CHANNEL', id: I.channel[1] },
   signInOptions: { email: 'otto@acme.example' },
 };
 
@@ -174,6 +175,9 @@ const MUTATION_ARGS: Record<string, Record<string, unknown>> = {
   rotateWebhookSecret: { id: I.webhook[0] },
   sendTestWebhook: { id: I.webhook[0] },
   deleteWebhookSubscription: { id: I.webhook[0] },
+  // CR-087 (WP-822): a code list no mapping names archives, then comes back.
+  archiveConfigItem: { kind: 'CODE_LIST', id: I.codeList[0] },
+  restoreConfigItem: { kind: 'CODE_LIST', id: I.codeList[0] },
 };
 
 const MAX_DEPTH = 2;

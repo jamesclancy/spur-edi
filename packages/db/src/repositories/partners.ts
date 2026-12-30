@@ -6,6 +6,7 @@ import {
   exists,
   ilike,
   inArray,
+  isNull,
   ne,
   notInArray,
   or,
@@ -34,16 +35,26 @@ export type PartnerIdentifierRow = Pick<
   typeof partnerIdentifier.$inferSelect,
   'id' | 'standard' | 'qualifier' | 'value'
 >;
-export type PartnerFields = Omit<typeof partner.$inferSelect, 'id' | 'tenantId'>;
-export type PartnerRow = PartnerFields & { id: string; identifiers: PartnerIdentifierRow[] };
+export type PartnerFields = Omit<typeof partner.$inferSelect, 'id' | 'tenantId' | 'archivedAt'>;
+export type PartnerRow = PartnerFields & {
+  id: string;
+  identifiers: PartnerIdentifierRow[];
+  /** CR-087: null or absent when not archived. */
+  archivedAt?: Date | null;
+};
 export interface PartnerGroupRow {
   id: string;
   code: string;
   name: string;
   memberIds: string[];
+  /** CR-087: null when not archived; `saveGroup` never writes it. */
+  archivedAt?: Date | null;
 }
-export type EnvelopeProfileFields = Omit<typeof envelopeProfile.$inferSelect, 'id' | 'tenantId'>;
-export type EnvelopeProfileRow = EnvelopeProfileFields & { id: string };
+export type EnvelopeProfileFields = Omit<
+  typeof envelopeProfile.$inferSelect,
+  'id' | 'tenantId' | 'archivedAt'
+>;
+export type EnvelopeProfileRow = EnvelopeProfileFields & { id: string; archivedAt?: Date | null };
 
 export interface PartnerListFilter {
   /** Case-insensitive part of the code or name. */
@@ -53,6 +64,8 @@ export interface PartnerListFilter {
   groupId?: string | null;
   /** CR-090: only these partners (a scoped principal's scope); an empty list matches none. */
   partnerIds?: readonly string[];
+  /** CR-087: archived partners too; left out by default. */
+  includeArchived?: boolean;
 }
 export interface PageSlice {
   offset: number;
@@ -87,7 +100,12 @@ export interface PartnersRepository {
   delete(tx: TenantTx, id: string): Promise<void>;
 
   /** Groups by code, with or without members (CR-024). */
-  listGroups(tx: TenantTx, search: string | null, slice: PageSlice): Promise<PartnerGroupRow[]>;
+  listGroups(
+    tx: TenantTx,
+    search: string | null,
+    slice: PageSlice,
+    includeArchived?: boolean,
+  ): Promise<PartnerGroupRow[]>;
   getGroups(tx: TenantTx, ids: readonly string[]): Promise<PartnerGroupRow[]>;
   /** The groups that have any of these partners as a member, by code. */
   groupsOf(tx: TenantTx, partnerIds: readonly string[]): Promise<PartnerGroupRow[]>;
@@ -119,6 +137,7 @@ const profileColumns = {
   partnerId: envelopeProfile.partnerId,
   editype: envelopeProfile.editype,
   settings: envelopeProfile.settings,
+  archivedAt: envelopeProfile.archivedAt,
 };
 
 export function createPartnersRepository(): PartnersRepository {
@@ -163,10 +182,11 @@ export function createPartnersRepository(): PartnersRepository {
         ),
       )
       .orderBy(asc(partnerGroupMember.partnerId));
-    return rows.map(({ id, code, name }) => ({
+    return rows.map(({ id, code, name, archivedAt }) => ({
       id,
       code,
       name,
+      archivedAt,
       memberIds: members.filter((m) => m.groupId === id).map((m) => m.partnerId),
     }));
   };
@@ -179,7 +199,14 @@ export function createPartnersRepository(): PartnersRepository {
     const found = await tx
       .select({ id: table.id })
       .from(table)
-      .where(and(eq(table.code, code), exceptId === null ? undefined : ne(table.id, exceptId)))
+      .where(
+        and(
+          eq(table.code, code),
+          exceptId === null ? undefined : ne(table.id, exceptId),
+          // CR-087: an archived group's code is free; partner codes stay unique in the database.
+          table === partnerGroup ? isNull(partnerGroup.archivedAt) : undefined,
+        ),
+      )
       .limit(1);
     return found.length > 0;
   };
@@ -209,6 +236,7 @@ export function createPartnersRepository(): PartnersRepository {
             matches(filter.search, partner.code, partner.name),
             filter.active == null ? undefined : eq(partner.active, filter.active),
             filter.isSelf == null ? undefined : eq(partner.isSelf, filter.isSelf),
+            filter.includeArchived === true ? undefined : isNull(partner.archivedAt),
             filter.groupId == null ? undefined : inGroup(filter.groupId),
             only === undefined ? undefined : inArray(partner.id, only),
           ),
@@ -315,11 +343,16 @@ export function createPartnersRepository(): PartnersRepository {
       await tx.delete(partner).where(eq(partner.id, id));
     },
 
-    async listGroups(tx, search, { offset, limit }) {
+    async listGroups(tx, search, { offset, limit }, includeArchived = false) {
       const rows = await tx
         .select()
         .from(partnerGroup)
-        .where(matches(search, partnerGroup.code, partnerGroup.name))
+        .where(
+          and(
+            matches(search, partnerGroup.code, partnerGroup.name),
+            includeArchived ? undefined : isNull(partnerGroup.archivedAt),
+          ),
+        )
         .orderBy(...byCode(partnerGroup.code, partnerGroup.id))
         .limit(limit)
         .offset(offset);
