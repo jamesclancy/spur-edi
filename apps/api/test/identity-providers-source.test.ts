@@ -8,6 +8,8 @@ import type {
 import { SpurError } from '@spur/domain';
 import { type AuditEntry, MAX_EMAIL_DOMAINS } from '@spur/graphql';
 import type { IdentityProviderAdmin } from '@spur/ports';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it, vi } from 'vitest';
 import {
   databaseIdentityProvidersSource,
@@ -83,7 +85,14 @@ function sourceOf(
     stubTestDomains?: boolean;
   } = {},
 ) {
-  const tx = { execute: async () => ({ rows: [] }) };
+  const executed: string[] = [];
+  const dialect = new PgDialect();
+  const tx = {
+    execute: async (query: SQL) => {
+      executed.push(dialect.sqlToQuery(query).sql);
+      return { rows: [] };
+    },
+  };
   const db = { transaction: async (fn: (t: unknown) => unknown) => fn(tx) } as unknown as Database;
   const audits: AuditEntry[] = [];
   const record = async (entry: AuditEntry) => {
@@ -103,7 +112,7 @@ function sourceOf(
     },
     options.tenantId === undefined ? T.acme : options.tenantId,
   );
-  return { source, audits, record, resolveTxt };
+  return { source, audits, record, resolveTxt, executed };
 }
 
 const codeOf = (result: unknown) => (result as { errors?: { code: string }[] }).errors?.[0]?.code;
@@ -159,6 +168,22 @@ describe('WP-809 databaseIdentityProvidersSource', () => {
     ]);
     expect(audits[0]?.after).toMatchObject({ url: OIDC.url, clientId: 'c' });
     expect(JSON.stringify(audits)).not.toContain('s3cret');
+  });
+
+  it('WP-810 Q-1067c set, enable and remove each take the provider-list lock first', async () => {
+    const { source, record, executed } = sourceOf();
+    const locks = () => executed.filter((q) => q.includes('pg_advisory_xact_lock')).length;
+    for (const [step, change] of [
+      ['set', () => source.set(OIDC, record)],
+      ['setEnabled', () => source.setEnabled(true, record)],
+      ['remove', () => source.remove(record)],
+    ] as const) {
+      executed.length = 0;
+      await change();
+      const work = executed.filter((q) => !q.includes('set_config('));
+      expect(work[0], step).toContain('pg_advisory_xact_lock(hashtextextended(');
+      expect(locks(), step).toBe(1);
+    }
   });
 
   it('WP-809 AC3 claims are idempotent and limited', async () => {

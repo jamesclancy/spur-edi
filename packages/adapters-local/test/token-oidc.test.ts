@@ -247,6 +247,10 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
         'a tenant user name with another provider',
         { username: `${TENANT_IDP}_ada`, spur_idp: 'Okta' },
       ],
+      [
+        'a tenant user name with another tenant provider claim',
+        { username: `${TENANT_IDP}_ada`, spur_idp: 'spur-bbbbbbbbbbbbbbbbbbbbbbbbbb' },
+      ],
     ])('WP-810 AC1 REQ-SEC-016 refuses %s (fail closed)', async (_, claims) => {
       expect(await rejection(await token({ aud: AUDIENCE, ...claims }))).toBe('NOT_FOUND');
     });
