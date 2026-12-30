@@ -89,6 +89,23 @@ describe('WP-810 AC2 REQ-SEC-014 invitations and tenant providers', () => {
     expect(world.invitations?.[0]?.acceptedAt).toBeNull();
   });
 
+  it('WP-810 AC2 REQ-SEC-015 a bound, partner-scoped member of another tenant gets NOT_FOUND too', async () => {
+    const { world, token } = worldWithInvite();
+    // Partner 4 is globex's own; the user is a scoped operator there, bound to globex's provider.
+    world.memberships.push({ tenantId: globex, userId: NEWBIE, role: 'operator', scope: null });
+    const scoped = createStubContext(world, fixedClock(FIXTURE_NOW), {
+      ...STUB_PRINCIPAL,
+      userId: NEWBIE,
+      tenantId: globex,
+      role: 'operator',
+      partnerScope: [I.partner[3] as string],
+      identityProvider: identityProviderName(globex),
+    });
+    expect(codeOf(await run(PREVIEW, { token }, scoped))).toBe('NOT_FOUND');
+    expect(codeOf(await run(ACCEPT, { token }, scoped))).toBe('NOT_FOUND');
+    expect(world.invitations?.[0]?.acceptedAt).toBeNull();
+  });
+
   it.each([
     ['the inviting tenant provider', identityProviderName(acme)],
     ['a platform provider', 'ExampleIdP'],
