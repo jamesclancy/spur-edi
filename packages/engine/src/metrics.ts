@@ -24,6 +24,10 @@ export const METRIC_UNITS = {
   WebhookEnqueueFailed: 'Count',
   /** Webhook events the indexer dropped: out of bounds, or an image not matching its key. */
   WebhookEventsDropped: 'Count',
+  /** Synchronous validate and translate calls, by `endpoint` and `outcome` (REQ-API-015). */
+  SyncCalls: 'Count',
+  /** Their duration, by `endpoint` and `outcome`. */
+  SyncDurationMs: 'Milliseconds',
 } as const;
 export type MetricName = keyof typeof METRIC_UNITS;
 

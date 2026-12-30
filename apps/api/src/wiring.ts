@@ -53,6 +53,7 @@ import {
 import { importExecutorFor, type RealSourcesDeps, realSources } from './sources/index.ts';
 import { scheduleSyncFor } from './sources/schedules.ts';
 import { databaseMfaPolicy } from './sources/tenant-settings.ts';
+import { createSyncHandler } from './sync.ts';
 
 export interface Api {
   env: ApiEnv;
@@ -68,6 +69,8 @@ export interface Api {
    * `enforceRateLimit`.
    */
   rateLimiter: RateLimiter;
+  /** WP-821 `/sync/{tenant}/{validate|translate}` (REQ-API-015), for both entry points. */
+  sync: (request: Request) => Promise<Response>;
   close(): Promise<void>;
 }
 
@@ -315,26 +318,28 @@ export function buildApi(
     env.SPUR_MCP_PERSISTED_DOCUMENTS,
   );
   const identityProvidersRepo = createIdentityProvidersRepository(db.db);
+  const authenticator = createAuthenticator({
+    verifier,
+    repo,
+    clock: adapters.clock,
+    userinfo,
+    profiles: createMembersRepository(db.db),
+    // CR-041: read per request from the tenant's own row.
+    mfaPolicy: databaseMfaPolicy(db.db),
+    // WP-810, SPEC-Q-1077: the email a tenant provider asserts must be of its own domain.
+    providerForDomain: (domain) => identityProvidersRepo.providerForDomain(domain),
+    logger,
+  });
+  const mcpClientIds = new Set(env.SPUR_MCP_CLIENT_IDS);
   const yoga = createApiServer({
     rateLimiter,
-    authenticator: createAuthenticator({
-      verifier,
-      repo,
-      clock: adapters.clock,
-      userinfo,
-      profiles: createMembersRepository(db.db),
-      // CR-041: read per request from the tenant's own row.
-      mfaPolicy: databaseMfaPolicy(db.db),
-      // WP-810, SPEC-Q-1077: the email a tenant provider asserts must be of its own domain.
-      providerForDomain: (domain) => identityProvidersRepo.providerForDomain(domain),
-      logger,
-    }),
+    authenticator,
     clock: adapters.clock,
     production: env.SPUR_ENV === 'production',
     persistedDocuments: trusted.documents,
     mcpDocuments: trusted.mcp,
     // CR-094: tokens of these OAuth clients are MCP requests (the hosted server's, WP-819).
-    mcpClientIds: new Set(env.SPUR_MCP_CLIENT_IDS),
+    mcpClientIds,
     limits: { maxCost: env.SPUR_API_MAX_COST },
     blobs: adapters.blobs,
     // Q-716: with retention tagging on, the console must also send the staging tag header.
@@ -350,7 +355,29 @@ export function buildApi(
     },
   });
   const inbound = createInboundHandler({ ...engine, runs });
-  return { env, yoga, inbound, adapters, pool: db.pool, rateLimiter, close: () => db.close() };
+  // REQ-API-015: the snapshot and the sandbox only; every write goes to the call's own stores.
+  const sync = createSyncHandler({
+    authenticator,
+    rateLimiter,
+    snapshots: adapters.configSnapshots,
+    secrets: adapters.secrets,
+    scripts: adapters.scripts,
+    channels: engine.channels,
+    clock: adapters.clock,
+    logger,
+    metrics: stdoutMetrics,
+    mcpClientIds,
+  });
+  return {
+    env,
+    yoga,
+    inbound,
+    adapters,
+    pool: db.pool,
+    rateLimiter,
+    sync,
+    close: () => db.close(),
+  };
 }
 
 /** The `import` function's work (WP-720): one import job over the API's stores. */

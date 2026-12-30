@@ -1,5 +1,6 @@
 // The `api` Lambda entry behind the API Gateway HTTP API (WP-602b, REQ-ARC-005): the same Yoga
-// instance as the local server, with `/graphql`, `/healthz` and `/readyz`.
+// instance as the local server, with `/graphql`, `/healthz` and `/readyz`, and the synchronous
+// `POST /sync/{tenant}/{validate|translate}` endpoints (WP-821).
 import {
   type DatabaseUrlOptions,
   invalidateDatabaseUrl,
@@ -192,6 +193,8 @@ export function createApiLambda(
     }
     readyzFailedAt = undefined;
     try {
+      // REQ-API-015 (WP-821): the synchronous endpoints authenticate and limit themselves.
+      if (pathname.startsWith('/sync/')) return await api.sync(request);
       return await api.yoga.fetch(request);
     } finally {
       if (refused) {

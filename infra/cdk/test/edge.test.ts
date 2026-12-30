@@ -132,24 +132,27 @@ describe.each(ENVIRONMENT_NAMES)('edge stack (%s)', (env) => {
     expect(counted(undefined)).toBe(true);
   });
 
-  it('WP-603 AC5 the managed common rule set everywhere, with only its body rules counting on http-in', () => {
+  it('WP-603 AC5 WP-821 the managed common rule set everywhere, with only its body rules counting on http-in and /sync/', () => {
     const groupOf = (name: string) =>
       (rules().find((r) => r.Name === name) as Rule).Statement.ManagedRuleGroupStatement;
     const common = groupOf('AwsCommonRuleSet');
     expect(common).toMatchObject({ VendorName: 'AWS', Name: 'AWSManagedRulesCommonRuleSet' });
-    expect(common.ScopeDownStatement.NotStatement.Statement.ByteMatchStatement.SearchString).toBe(
-      '/inbound/',
-    );
+    // WP-821: `/sync/` bodies are documents too, as on http-in.
+    const prefixes = (statement: {
+      OrStatement: { Statements: { ByteMatchStatement: Record<string, unknown> }[] };
+    }) => statement.OrStatement.Statements.map((s) => s.ByteMatchStatement);
+    const raw = [
+      { PositionalConstraint: 'STARTS_WITH', SearchString: '/inbound/' },
+      { PositionalConstraint: 'STARTS_WITH', SearchString: '/sync/' },
+    ];
+    expect(prefixes(common.ScopeDownStatement.NotStatement.Statement)).toMatchObject(raw);
     expect(common.RuleActionOverrides).toEqual([
       { Name: 'SizeRestrictions_BODY', ActionToUse: { Count: {} } },
     ]);
     const inbound = groupOf('AwsCommonRuleSetInbound');
     expect(inbound).toMatchObject({ VendorName: 'AWS', Name: 'AWSManagedRulesCommonRuleSet' });
-    expect(inbound.ScopeDownStatement.ByteMatchStatement).toMatchObject({
-      PositionalConstraint: 'STARTS_WITH',
-      SearchString: '/inbound/',
-    });
-    // Header, URI and query rules still block on /inbound/; only the body rules count.
+    expect(prefixes(inbound.ScopeDownStatement)).toMatchObject(raw);
+    // Header, URI and query rules still block on /inbound/ and /sync/; only the body rules count.
     expect(inbound.RuleActionOverrides).toEqual(
       COMMON_RULE_SET_BODY_RULES.map((name) => ({ Name: name, ActionToUse: { Count: {} } })),
     );

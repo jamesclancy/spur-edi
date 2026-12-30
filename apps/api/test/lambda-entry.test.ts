@@ -221,6 +221,30 @@ describe('WP-602b Q-692 a rotated database password', () => {
   });
 });
 
+describe('WP-821 REQ-API-010 the synchronous endpoints through createApiLambda', () => {
+  it('REQ-API-015 WP-821 /sync/... goes to the sync handler, everything else to Yoga', async () => {
+    const seen: string[] = [];
+    const handler = createApiLambda(awsEnv(nextArn()), {
+      originSecret: async () => ORIGIN,
+      secrets: fakeSecrets(),
+      check: async () => {},
+      build: () => {
+        const api = fakeApi({ failure: null });
+        return Object.assign(api, {
+          sync: async (request: Request) => {
+            seen.push(`${request.method} ${new URL(request.url).pathname}`);
+            return new Response('{}', { status: 201 });
+          },
+        });
+      },
+    });
+    const sync = await handler(event('/sync/acme/validate', 'POST'));
+    expect(sync.statusCode).toBe(201);
+    expect((await handler(event('/graphql', 'POST'))).statusCode).toBe(200);
+    expect(seen).toEqual(['POST /sync/acme/validate']);
+  });
+});
+
 describe('WP-602b REQ-API-010 AC8 health routes through the Lambda adapter', () => {
   it('REQ-API-010 AC8 GET /healthz answers 200 without a database round trip', async () => {
     const { yoga, repo } = testServer();
