@@ -251,12 +251,13 @@ export function describeJobQueue(
     });
 
     it('REQ-ENG-002 a handler that throws fails its whole batch', async () => {
-      let calls = 0;
+      // A queue may split one send across batches (ElasticMQ hands a two-job send to a waiting
+      // long poll as two batches), so every batch throws on first receive. A job acked from a
+      // batch that threw is never redelivered.
       const r = recorder('process');
       r.handlers.process = async (batch) => {
-        calls++;
         r.batches.push(batch);
-        if (calls === 1) throw new Error('boom');
+        if (batch.some((j) => j.receiveCount === 1)) throw new Error('boom');
         return [];
       };
       await start(r);
@@ -264,6 +265,14 @@ export function describeJobQueue(
       await eventually(() => expect(r.received()).toHaveLength(2));
       await h.advanceSeconds(h.visibilityTimeoutSeconds + 1);
       await eventually(() => expect(r.received()).toHaveLength(4));
+      const receives = r
+        .received()
+        .map((j) => `${(j.job as DocumentJob).artifactId}#${j.receiveCount}`)
+        .sort();
+      const [one, two] = [makeJob(1).artifactId, makeJob(2).artifactId];
+      expect(receives).toEqual([`${one}#1`, `${one}#2`, `${two}#1`, `${two}#2`]);
+      await sleep(50);
+      expect(r.received()).toHaveLength(4);
     });
 
     it('REQ-ENG-002 rejects a malformed job on send with SpurError', async () => {
