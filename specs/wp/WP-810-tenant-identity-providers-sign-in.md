@@ -51,6 +51,11 @@ concurrent `setEnabled` race (review note 1) are fixed by WP-810. The deploy res
 client's provider list moves to WP-810b, a separate P8 work package; tenant SSO stays off in real
 environments until WP-810b lands.
 
+Go-live check (PR #457 review): browsers may apply the CSP `form-action` rule to the redirect chain
+from Cognito on to a tenant's external identity provider, not only to the first hop to Cognito. The
+local mock provider cannot show this. Check it with a real external provider before go-live
+(WP-810b AC11).
+
 ## Test plan
 Verifier and auth tests with crafted tokens; trigger unit test; component tests; one Playwright
 journey.
