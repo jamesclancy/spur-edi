@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { parse } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LoginTransaction } from '../src/server/session';
 
 // WP-810 AC4 (REQ-SEC-016, REQ-WEB-002): sign-in asks for the email first, asks the API which
 // provider to offer, and sends the user to it with the provider hint, or to the platform sign-in.
@@ -20,6 +21,7 @@ vi.mock('openid-client', async (importOriginal) => {
     discovery: vi.fn(async () => ({ serverMetadata: () => ({}) })),
     buildAuthorizationUrl: (_: unknown, params: Record<string, string>) =>
       new URL(`http://issuer.test/authorize?${new URLSearchParams(params)}`),
+    authorizationCodeGrant: async () => ({ access_token: 'a', expiresIn: () => 3600 }),
   };
 });
 
@@ -27,6 +29,9 @@ const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
 
 const login = await import('../src/app/auth/login/route');
+const callback = await import('../src/app/auth/callback/route');
+const { LOGIN_COOKIE, loginOptions } = await import('../src/server/session');
+const { sealData, unsealData } = await import('iron-session');
 const SignInPage = (await import('../src/app/sign-in/page')).default;
 const { SignInOptionsQuery } = await import('../src/lib/sign-in');
 const { signInOptionsFor } = await import('../src/server/sign-in');
@@ -106,6 +111,46 @@ describe('WP-810 AC4 REQ-SEC-016 email-first sign-in', () => {
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  const HOSTILE = [
+    '//evil.example/x',
+    'https://evil.example/x',
+    '/\\evil.example/x',
+    'javascript:alert(1)',
+    '/%2F%2Fevil.example',
+  ];
+
+  it.each(HOSTILE)(
+    'WP-805 AC3 WP-810 the email step stores only a same-origin returnTo (%s)',
+    async (hostile) => {
+      fetchMock.mockResolvedValue(Response.json({ data: { signInOptions: null } }));
+      await submit('ann@elsewhere.example', hostile);
+      const sealed = jar.get(LOGIN_COOKIE)?.value ?? '';
+      const { password } = loginOptions();
+      const stored = await unsealData<LoginTransaction>(sealed, { password: String(password) });
+      expect(stored.returnTo).toBe('/');
+      // A same-origin path is kept as given.
+      await submit('ann@elsewhere.example', '/t/acme/runs?x=1');
+      const kept = await unsealData<LoginTransaction>(jar.get(LOGIN_COOKIE)?.value ?? '', {
+        password: String(password),
+      });
+      expect(kept.returnTo).toBe('/t/acme/runs?x=1');
+    },
+  );
+
+  it.each(HOSTILE)(
+    'WP-810 the callback re-checks a stored returnTo as defence in depth (%s)',
+    async (hostile) => {
+      const { password } = loginOptions();
+      const forged = { codeVerifier: 'v', state: 's', nonce: 'n', returnTo: hostile };
+      jar.set(LOGIN_COOKIE, { value: await sealData(forged, { password: String(password) }) });
+      const res = await callback.GET(
+        new Request('http://localhost:3000/auth/callback?code=c&state=s'),
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('http://localhost:3000/');
+    },
+  );
 
   it('WP-810 REQ-API-006 production sends the persisted document: one signInOptions field, no alias', async () => {
     fetchMock.mockResolvedValue(Response.json({ data: { signInOptions: null } }));
