@@ -54,3 +54,34 @@ describe('WP-816 ADR-013 SDK boundary', () => {
     expect(importers).toEqual([]);
   });
 });
+
+describe('WP-819 AC9 ADR-013 condition 4 no web framework', () => {
+  const HONO = ['hono', '@hono/node-server'];
+  const imports = (source: string, name: string) =>
+    new RegExp(
+      `from\\s+['"]${name.replace('/', '\\/')}(?:/[^'"]*)?['"]|import\\(\\s*['"]${name}`,
+    ).test(source);
+
+  it('WP-819 AC9 no source in the repository, apps/mcp included, imports hono or @hono/node-server', () => {
+    const importers = files
+      .filter((p) => /\.(?:[cm]?[jt]sx?)$/.test(p))
+      .filter((p) => HONO.some((name) => imports(text(p), name)));
+    expect(importers).toEqual([]);
+  });
+
+  it('WP-819 AC9 no package depends on them directly; they come only with the SDK, MIT licensed', () => {
+    const direct = files
+      .filter((p) => p.endsWith('package.json'))
+      .filter((p) => {
+        const json = JSON.parse(text(p)) as Record<string, Record<string, string> | undefined>;
+        return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].some(
+          (k) => HONO.some((name) => json[k]?.[name] !== undefined),
+        );
+      });
+    expect(direct).toEqual([]);
+    const sdk = JSON.parse(text(`apps/mcp/node_modules/${SDK}/package.json`)) as {
+      dependencies: Record<string, string>;
+    };
+    expect(Object.keys(sdk.dependencies)).toEqual(expect.arrayContaining(HONO));
+  });
+});

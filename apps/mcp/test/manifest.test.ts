@@ -212,8 +212,8 @@ const hash = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 describe('WP-816 MCP manifest', () => {
   it('REQ-API-006 AC3 the committed manifest matches codegen output', () => {
     expect(committed).toEqual(generated);
-    // WP-816's three operations, WP-817's twelve, WP-818's four and WP-840's three.
-    expect(Object.keys(committed).length).toBe(22);
+    // WP-816's three operations, WP-817's twelve, WP-818's four, WP-840's three and WP-819's one.
+    expect(Object.keys(committed).length).toBe(23);
   });
 
   it('REQ-MCP-004 AC5 no operation of the MCP manifest selects a payload field outside the allowlist', () => {

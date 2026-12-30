@@ -7,6 +7,7 @@ export default mergeConfig(spurTestConfig({ coverageThreshold: 80 }), {
   // One graphql instance for Pothos and the tests, as in apps/api.
   resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
   test: {
-    coverage: { exclude: ['src/bin.ts', 'src/gql/**'] },
+    exclude: ['test/**/*.int.test.ts'],
+    coverage: { exclude: ['src/bin.ts', 'src/bin-http.ts', 'src/gql/**'] },
   },
 });

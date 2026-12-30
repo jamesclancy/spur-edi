@@ -27,9 +27,16 @@ export interface SentRequest {
 
 export type ToolCallUpdate = Parameters<ToolCallAuditWriter['writeToolCall']>[0];
 
-export function apiHarness(options: { rateLimiter?: RateLimiter } = {}) {
+export function apiHarness(
+  options: { rateLimiter?: RateLimiter } & Pick<
+    NonNullable<Parameters<typeof testServer>[0]>,
+    'authenticator' | 'repo' | 'mcpClientIds' | 'documents'
+  > = {},
+) {
+  const { rateLimiter, ...rest } = options;
   const audit: ToolCallUpdate[] = [];
   const api = testServer({
+    ...rest,
     production: true,
     manifests: [MCP_MANIFEST],
     toolCallWriter: {
@@ -37,7 +44,7 @@ export function apiHarness(options: { rateLimiter?: RateLimiter } = {}) {
         audit.push(update);
       },
     },
-    ...(options.rateLimiter ? { rateLimiter: options.rateLimiter } : {}),
+    ...(rateLimiter ? { rateLimiter } : {}),
   });
   const sent: SentRequest[] = [];
   const fetch: Fetch = async (input, init) => {

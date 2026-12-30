@@ -62,7 +62,7 @@ export const KEY_IDS = {
 
 const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
 const keyPair = await generateKeyPair('RS256');
-const keys = createLocalJWKSet({
+export const keys = createLocalJWKSet({
   keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: 'k1', alg: 'RS256' }],
 });
 

@@ -80,6 +80,11 @@ export const oidcVerifierConfigSchema = z
     issuer: z.url(),
     /** Expected `aud`, or `client_id` for Cognito access tokens (ADR-010). */
     audience: z.string().min(1),
+    /**
+     * Q-1059 (WP-819): the MCP app client ids (`SPUR_MCP_CLIENT_IDS`), also accepted as `aud`, or
+     * as `client_id` in a token without `aud`. Empty by default.
+     */
+    mcpClientIds: z.array(z.string().min(1)).default([]),
     /** JWKS URL; default from the issuer's OpenID discovery document. */
     jwksUri: z.url().optional(),
   })
@@ -89,7 +94,7 @@ export const oidcVerifierConfigSchema = z
   });
 export type OidcVerifierConfig = z.infer<typeof oidcVerifierConfigSchema>;
 
-export interface OidcVerifierOptions extends OidcVerifierConfig {
+export interface OidcVerifierOptions extends z.input<typeof oidcVerifierConfigSchema> {
   /** Key source for tests (jose `createLocalJWKSet`); default the remote JWKS, cached. */
   keys?: JWTVerifyGetKey;
   clock?: Clock;
@@ -199,15 +204,19 @@ export class OidcTokenVerifier implements IdentityVerifier {
       [COGNITO_AMR_CLAIM]: cognitoAmr,
     } = claims.data;
     const audiences = aud === undefined ? [] : [aud].flat();
+    const accepted = [this.#config.audience, ...this.#config.mcpClientIds];
     const audienceOk =
       audiences.length > 0
-        ? audiences.includes(this.#config.audience)
-        : clientId === this.#config.audience;
+        ? audiences.some((a) => accepted.includes(a))
+        : clientId !== undefined && accepted.includes(clientId);
     if (!audienceOk) throw invalid('audience');
     // Cognito ID tokens carry token_use "id"; the API takes access tokens only (REQ-WEB-002).
     if (tokenUse !== undefined && tokenUse !== 'access') throw invalid('token_use');
     // Q-1034: the client from a verified token only, for the API's MCP client rule (CR-094).
-    const client = clientId ?? azp;
+    // Q-1059: a token whose `aud` names an MCP client id is that client's, whatever `client_id`
+    // or `azp` say, so the API always treats it as an MCP request.
+    const mcpAudience = audiences.find((a) => this.#config.mcpClientIds.includes(a));
+    const client = mcpAudience ?? clientId ?? azp;
     return {
       subject: sub,
       ...(email === undefined ? {} : { email }),

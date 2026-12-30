@@ -9,6 +9,7 @@ import {
   Mfa,
   OAuthScope,
   ProviderAttribute,
+  ResourceServerScope,
   StandardThreatProtectionMode,
   UserPool,
   type UserPoolClient,
@@ -38,6 +39,14 @@ import { hostedZoneOf } from './web-stack.ts';
  * (a code grant always returns a refresh token).
  */
 export const CONSOLE_OAUTH_SCOPES = ['openid', 'email', 'profile'] as const;
+
+/**
+ * WP-819: the MCP resource server of the pool and its one scope. The hosted MCP server accepts
+ * only access tokens of the MCP app client that hold `spur-mcp/tools` (REQ-MCP-002).
+ */
+export const MCP_RESOURCE_SERVER = 'spur-mcp';
+export const MCP_SCOPE_NAME = 'tools';
+export const MCP_OAUTH_SCOPE = `${MCP_RESOURCE_SERVER}/${MCP_SCOPE_NAME}`;
 
 /**
  * The console's callback (`apps/web/src/app/auth/callback`) and the logout target its
@@ -112,6 +121,12 @@ export class AuthStack extends SpurStack {
   readonly userinfoUri: string;
   /** The pre-token-generation trigger (WP-711). */
   readonly preTokenFunction: SpurFunction;
+  /**
+   * WP-819: the MCP app client, when the config names one. Its id is the hosted MCP server's
+   * audience (`client_id` of its access tokens) and the API's `SPUR_MCP_CLIENT_IDS` (CR-094).
+   */
+  readonly mcpClient: UserPoolClient | undefined;
+  readonly mcpClientId: string | undefined;
 
   constructor(scope: Construct, id: string, props: AuthStackProps) {
     super(scope, id, props);
@@ -217,11 +232,62 @@ export class AuthStack extends SpurStack {
 
     this.issuer = `https://cognito-idp.${config.region}.amazonaws.com/${this.userPool.userPoolId}`;
     this.clientId = this.consoleClient.userPoolClientId;
+    this.mcpClient = this.addMcpClient(providers);
+    this.mcpClientId = this.mcpClient?.userPoolClientId;
 
     new CfnOutput(this, 'HostedDomain', {
       value: this.hostedDomainUrl,
       description: 'The hosted sign-in domain',
     });
+  }
+
+  /**
+   * WP-819 deliverable 6: the MCP resource server and a public app client for MCP clients, apart
+   * from the console's: authorization code only, no secret (a public client, so the MCP client must
+   * use PKCE, which the MCP authorization spec requires), only the MCP resource's scope, short
+   * access tokens and refresh. The pre-token trigger adds the MFA claim to its tokens too.
+   * Q-1059: the API accepts its tokens too, as audiences listed in `SPUR_MCP_CLIENT_IDS`.
+   */
+  private addMcpClient(
+    providers: readonly (UserPoolIdentityProviderOidc | UserPoolIdentityProviderSaml)[],
+  ): UserPoolClient | undefined {
+    const settings = this.config.auth.mcpClient;
+    if (settings === undefined) return undefined;
+    const name = `spur-${this.config.envName}-mcp`;
+    const scope = new ResourceServerScope({
+      scopeName: MCP_SCOPE_NAME,
+      scopeDescription: 'Call the Spur MCP server as the signed-in user',
+    });
+    const server = this.userPool.addResourceServer('McpResourceServer', {
+      identifier: MCP_RESOURCE_SERVER,
+      userPoolResourceServerName: name,
+      scopes: [scope],
+    });
+    const client = this.userPool.addClient('McpClient', {
+      userPoolClientName: name,
+      generateSecret: false,
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [OAuthScope.resourceServer(server, scope)],
+        callbackUrls: settings.callbackUrls,
+        ...(settings.logoutUrls.length === 0 ? {} : { logoutUrls: settings.logoutUrls }),
+      },
+      supportedIdentityProviders: [
+        UserPoolClientIdentityProvider.COGNITO,
+        ...providers.map((p) => UserPoolClientIdentityProvider.custom(p.providerName)),
+      ],
+      preventUserExistenceErrors: true,
+      enableTokenRevocation: true,
+      accessTokenValidity: Duration.minutes(settings.accessTokenMinutes),
+      idTokenValidity: Duration.minutes(settings.accessTokenMinutes),
+      refreshTokenValidity: Duration.days(settings.refreshTokenDays),
+    });
+    for (const provider of providers) client.node.addDependency(provider);
+    // No password or SRP flow: the hosted pages and refresh only.
+    (client.node.defaultChild as CfnUserPoolClient).explicitAuthFlows = [
+      'ALLOW_REFRESH_TOKEN_AUTH',
+    ];
+    return client;
   }
 
   /**

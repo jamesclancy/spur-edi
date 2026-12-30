@@ -257,6 +257,9 @@ export function buildApi(
   const verifier = new OidcTokenVerifier({
     issuer: env.SPUR_OIDC_ISSUER,
     audience: env.SPUR_OIDC_AUDIENCE,
+    // Q-1059: tokens of the MCP app client (Cognito: `client_id`, no `aud`) are accepted too, and
+    // mcpRequestOf marks them as MCP requests (CR-094).
+    mcpClientIds: env.SPUR_MCP_CLIENT_IDS,
     ...(env.SPUR_OIDC_JWKS_URI ? { jwksUri: env.SPUR_OIDC_JWKS_URI } : {}),
     clock: adapters.clock,
   });

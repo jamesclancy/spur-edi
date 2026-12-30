@@ -611,6 +611,9 @@ importers:
       '@spur/script-runtime':
         specifier: workspace:*
         version: link:../../packages/script-runtime
+      jose:
+        specifier: 'catalog:'
+        version: 6.3.1
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -642,6 +645,9 @@ importers:
       graphql:
         specifier: 'catalog:'
         version: 16.15.0
+      testcontainers:
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

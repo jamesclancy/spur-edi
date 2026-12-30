@@ -73,6 +73,89 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
     expect(await rejection(await token({ aud: AUDIENCE, azp: ['spur-mcp'] }))).toBe('NOT_FOUND');
   });
 
+  describe('WP-819 Q-1059 REQ-MCP-002 MCP app client ids as audiences', () => {
+    const MCP = 'spur-mcp-client';
+    const withMcp = new OidcTokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      mcpClientIds: [MCP],
+      keys,
+      clock,
+    });
+    const cognito = (claims: JWTPayload) => token({ token_use: 'access', ...claims });
+
+    it('WP-819 Q-1059 accepts a token with a listed client_id and no aud', async () => {
+      const identity = await withMcp.verifyIdentity(await cognito({ client_id: MCP }));
+      expect(identity).toMatchObject({ subject: 'user-1', clientId: MCP });
+      // A listed id in `aud` is accepted too.
+      await expect(withMcp.verifyIdentity(await token({ aud: MCP }))).resolves.toMatchObject({
+        subject: 'user-1',
+      });
+    });
+
+    it('WP-819 Q-1059 CR-094 a token accepted through an MCP id in aud reports that client, whatever client_id or azp say', async () => {
+      const client = async (claims: JWTPayload) =>
+        (await withMcp.verifyIdentity(await token(claims))).clientId;
+      expect(await client({ aud: MCP, client_id: 'spur-web' })).toBe(MCP);
+      expect(await client({ aud: [MCP] })).toBe(MCP);
+      expect(await client({ aud: [AUDIENCE, MCP], azp: 'spur-web' })).toBe(MCP);
+      // A console token keeps its own client.
+      expect(await client({ aud: AUDIENCE, client_id: 'spur-web' })).toBe('spur-web');
+    });
+
+    it('WP-819 Q-1059 refuses an unlisted client_id, and an aud naming neither', async () => {
+      expect(await rejection(await cognito({ client_id: 'spur-other' }), withMcp)).toBe(
+        'NOT_FOUND',
+      );
+      expect(await rejection(await token({ aud: 'spur-other', client_id: MCP }), withMcp)).toBe(
+        'NOT_FOUND',
+      );
+    });
+
+    it('WP-819 Q-1059 with no MCP client ids configured, an MCP client token is refused', async () => {
+      expect(await rejection(await cognito({ client_id: MCP }))).toBe('NOT_FOUND');
+      const empty = new OidcTokenVerifier({
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        mcpClientIds: [],
+        keys,
+        clock,
+      });
+      expect(await rejection(await cognito({ client_id: MCP }), empty)).toBe('NOT_FOUND');
+    });
+
+    it('WP-819 Q-1059 console tokens are unaffected', async () => {
+      await expect(withMcp.verifyIdentity(await token({ aud: AUDIENCE }))).resolves.toMatchObject({
+        subject: 'user-1',
+      });
+      await expect(
+        withMcp.verifyIdentity(await cognito({ client_id: AUDIENCE })),
+      ).resolves.toMatchObject({ clientId: AUDIENCE });
+    });
+
+    it('WP-819 Q-1059 an ID token of the MCP client is refused', async () => {
+      expect(await rejection(await token({ client_id: MCP, token_use: 'id' }), withMcp)).toBe(
+        'NOT_FOUND',
+      );
+      expect(await rejection(await token({ aud: MCP, token_use: 'id' }), withMcp)).toBe(
+        'NOT_FOUND',
+      );
+    });
+
+    it('WP-819 Q-1059 the issuer and signature checks still apply', async () => {
+      expect(
+        await rejection(await cognito({ client_id: MCP, iss: 'http://evil.test' }), withMcp),
+      ).toBe('NOT_FOUND');
+      expect(await rejection(await cognito({ client_id: MCP }), withMcp)).toBe('accepted');
+      expect(
+        await rejection(
+          await token({ client_id: MCP, token_use: 'access' }, other.privateKey),
+          withMcp,
+        ),
+      ).toBe('NOT_FOUND');
+    });
+  });
+
   it.each([
     [true, true],
     ['true', true],

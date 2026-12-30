@@ -291,6 +291,10 @@ export class WorkersStack extends SpurStack {
       // WP-603b, Q-730: the user pool's issuer and the console client, which the API checks.
       SPUR_OIDC_ISSUER: props.auth.issuer,
       SPUR_OIDC_AUDIENCE: props.auth.clientId,
+      // WP-819, CR-094: tokens of the MCP app client are MCP requests, whatever headers they send.
+      ...(props.auth.mcpClientId === undefined
+        ? {}
+        : { SPUR_MCP_CLIENT_IDS: props.auth.mcpClientId }),
       ...(config.channelAllowedNetworks.length === 0
         ? {}
         : { SPUR_CHANNEL_ALLOWED_NETWORKS: config.channelAllowedNetworks.join(',') }),

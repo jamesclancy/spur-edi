@@ -3,7 +3,8 @@
 `spur-mcp` lets an AI assistant work with Spur for one tenant over the Model Context Protocol
 (REQ-MCP-001 to REQ-MCP-010, ADR-013): read it, retry, reprocess or resend documents once you
 confirm each call, and, where the tenant allows it, read document trees and file contents. This
-package has the local stdio server (WP-816 to WP-818, WP-840). It is a GraphQL
+package has the local stdio server (WP-816 to WP-818, WP-840) and the hosted streamable HTTP server
+(WP-819). It is a GraphQL
 client of the Spur API and has no business logic of its own: each tool makes requests with your API
 key, so the API applies the same tenant, role and scope checks as the console.
 
@@ -46,6 +47,58 @@ key owner's own machine, as the CLI does. Admins of MFA tenants should give assi
 key, or an `operator` key when needed, never an `admin` key. A key's role is the lower of its
 scope and its creator's role (Q-071). The hosted server (WP-819) accepts only OAuth tokens, to
 which the MFA policy applies.
+
+## Hosted server (WP-819)
+
+`spur-mcp-http` (local Node server) and `src/hosted-lambda.ts` (`handler`, for API Gateway HTTP API
+events; the function, route and WAF are WP-820's) serve the same tools over the protocol's
+streamable HTTP transport, except the local tools (`test_mapping_folder`, `validate_grammar_file`).
+The hosted server is off by default in every deployment (Q-956).
+
+It is an OAuth protected resource (REQ-MCP-002, Q-954, RFC 9728). It publishes its metadata at
+`/.well-known/oauth-protected-resource` and at that path followed by the endpoint's path, naming
+the deployment's issuer. A request without a token gets 401 with
+`WWW-Authenticate: Bearer resource_metadata="..."`. A token is accepted only when it is signed by
+the issuer's keys, names the issuer, is not expired, is for the MCP audience (`aud`, or `client_id`
+for Cognito access tokens), holds one of the MCP scopes and is not an ID token; a valid token without the scope gets 403
+`insufficient_scope`. API keys are always refused. The token is then sent to the API on every request, so the tenant MFA policy and every role
+check apply; a tenant MFA refusal comes back as the tool error `MFA_REQUIRED` (REQ-SEC-002).
+
+A session starts with `initialize`, a valid token and a tenant named on the URL
+(`https://mcp.example/mcp?tenant=<slug>`) or in the `x-spur-tenant` header, which the API's `me`
+must list for the caller. The session is bound to the token's subject and to that tenant: another
+subject's token gets 404 for it, and naming another tenant gets 403 (REQ-MCP-003). Each subject
+may make 60 tool calls a minute across all its sessions; the next is refused with `RATE_LIMITED`
+and the seconds to wait (REQ-MCP-009), on top of the API's own limit. Sessions unused for 30
+minutes are closed. A subject holds at most 10 sessions (a new one closes its least recently used)
+and a process at most 1,000. JSON-RPC batches are refused (protocol 2025-11-25 has none), and a
+request body over 4 MiB is refused with 413 as soon as it passes the limit.
+
+Origin (MCP 2025-11-25 transport, against DNS rebinding): a request that sends an `Origin` header
+is refused with 403 unless that origin is in `SPUR_MCP_ALLOWED_ORIGINS`, which is empty by default.
+Requests without `Origin`, as non-browser MCP clients send them, are served. The server sends no
+CORS headers, so browser-based clients cannot connect yet (WP-820).
+
+| Variable                    | Meaning                                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| `SPUR_API_URL`              | As for the stdio server. No API key is read.                       |
+| `SPUR_MCP_RESOURCE_URL`     | The endpoint's public URL, the metadata's `resource`. https only (http for localhost). |
+| `SPUR_OIDC_ISSUER`          | The deployment's issuer, exactly as in the tokens' `iss`.          |
+| `SPUR_MCP_OIDC_AUDIENCE`    | The MCP audience: the MCP app client's id on Cognito.              |
+| `SPUR_MCP_OIDC_SCOPES`      | The MCP resource's scopes, space or comma separated (`spur-mcp/tools` on Cognito). |
+| `SPUR_OIDC_JWKS_URI`        | Optional. Default from the issuer's discovery document.            |
+| `SPUR_MCP_CALLS_PER_MINUTE` | Optional. Tool calls per subject per minute, default 60.           |
+| `SPUR_MCP_ALLOWED_ORIGINS`  | Optional. Comma-separated browser origins allowed; none by default. |
+| `SPUR_MCP_HTTP_HOST`, `SPUR_MCP_HTTP_PORT` | `spur-mcp-http` only: default `127.0.0.1` and a free port. |
+
+On AWS, `infra/cdk` creates the Cognito resource server `spur-mcp` and a public MCP app client
+(authorization code with PKCE, scope `spur-mcp/tools`, 15-minute access tokens, refresh) when the
+environment's `auth.mcpClient` names the MCP clients' redirect URLs, and passes that client's id to
+the API as `SPUR_MCP_CLIENT_IDS`. The API accepts those ids as token audiences (Q-1059) and treats
+such tokens as MCP requests, so payload access follows the tenant setting (CR-094).
+
+The transport is the SDK's web-standard streamable HTTP transport; the Node server uses Node's own
+`http` module. No code here imports `hono` or `@hono/node-server` (ADR-013 condition 4).
 
 ## Tools
 

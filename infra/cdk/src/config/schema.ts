@@ -159,6 +159,30 @@ const cognitoDomainPrefix = z
 const tokenMinutes = z.number().int().min(5).max(1440);
 
 /**
+ * A redirect URL of an MCP client: https, or http on a loopback host for a client on the user's own
+ * machine (RFC 8252 section 7.3); no fragment.
+ */
+const mcpRedirectUrl = z.url({ protocol: /^https?$/ }).refine((raw) => {
+  const url = new URL(raw);
+  const loopback = /^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+  return url.hash === '' && (url.protocol === 'https:' || loopback);
+}, 'must be https, or http on localhost, with no fragment');
+
+/**
+ * WP-819: the app client of MCP clients (assistants calling the hosted MCP server), separate from
+ * the console's. Absent by default, so no deployment changes until one names its MCP clients'
+ * redirect URLs (Q-956: the hosted server is off by default).
+ */
+const mcpClient = z.strictObject({
+  /** The MCP clients' redirect URLs (Cognito has no dynamic client registration). */
+  callbackUrls: z.array(mcpRedirectUrl).min(1).max(100),
+  logoutUrls: z.array(mcpRedirectUrl).max(100).default([]),
+  /** Short-lived access tokens (deliverable 6); the client refreshes. */
+  accessTokenMinutes: tokenMinutes.default(15),
+  refreshTokenDays: z.number().int().min(1).max(30).default(7),
+});
+
+/**
  * The Cognito user pool and the console's app client (WP-603b, ADR-010, Q-699).
  */
 const auth = z.strictObject({
@@ -193,6 +217,8 @@ const auth = z.strictObject({
     .prefault({}),
   /** Federation; none by default. */
   identityProviders: z.array(identityProvider).default([]),
+  /** WP-819: the MCP app client and resource server; none by default. */
+  mcpClient: mcpClient.optional(),
 });
 
 /** NFR-12: Aurora backups (and so point-in-time recovery) reach back 35 days in prod. */

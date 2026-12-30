@@ -1,8 +1,23 @@
 import { randomUUID } from 'node:crypto';
+import { OidcTokenVerifier } from '@spur/adapters-local';
 import { FIXTURE_IDS, MCP_PAYLOAD_ACCESS_OFF, MCP_SETTING_CHANGE_MESSAGE } from '@spur/graphql';
 import { describe, expect, it } from 'vitest';
+import { createAuthenticator } from '../src/auth.ts';
 import { parseApiEnv } from '../src/config.ts';
-import { FakeRepo, gql, hashOf, sign, T, testServer, U } from './fakes.ts';
+import {
+  AUDIENCE,
+  clock,
+  FakeRepo,
+  FakeUserinfo,
+  gql,
+  hashOf,
+  ISSUER,
+  keys,
+  sign,
+  T,
+  testServer,
+  U,
+} from './fakes.ts';
 
 // WP-839 through the API harness (CR-094, Q-957, REQ-MCP-004, REQ-MCP-010): how the API tells an
 // MCP request without trusting the client, each rule on its own, and the bypass attempts. The
@@ -90,6 +105,41 @@ describe('WP-839 AC2 CR-094 MCP request detection, each rule on its own', () => 
     const { yoga } = server({ production: false });
     const { body } = await gql(yoga, CONSOLE_TREE, await operator({ azp: MCP_CLIENT }), vars);
     expect(reasons(body)).toEqual([MCP_PAYLOAD_ACCESS_OFF, MCP_PAYLOAD_ACCESS_OFF]);
+  });
+
+  it('WP-819 Q-1059 a token accepted through an MCP client id in aud is an MCP request, whatever client_id says', async () => {
+    // As apps/api wiring builds the verifier: the MCP client ids are audiences too.
+    const repo = new FakeRepo();
+    const verifier = new OidcTokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      mcpClientIds: [MCP_CLIENT],
+      keys,
+      clock,
+    });
+    const { yoga } = testServer({
+      repo,
+      mcpClientIds: [MCP_CLIENT],
+      authenticator: createAuthenticator({
+        verifier,
+        repo,
+        clock,
+        userinfo: new FakeUserinfo(),
+        profiles: repo,
+        mfaPolicy: repo,
+      }),
+    });
+    for (const claims of [
+      { aud: MCP_CLIENT, client_id: 'spur-web' },
+      { aud: [MCP_CLIENT] },
+      { aud: [MCP_CLIENT], azp: 'spur-web' },
+    ]) {
+      const { body } = await gql(yoga, CONSOLE_TREE, await operator(claims), vars);
+      expect(reasons(body), JSON.stringify(claims)).toEqual([
+        MCP_PAYLOAD_ACCESS_OFF,
+        MCP_PAYLOAD_ACCESS_OFF,
+      ]);
+    }
   });
 
   it("WP-839 AC2 the console's document is served as before, with its download audit", async () => {

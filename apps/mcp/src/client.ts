@@ -114,16 +114,29 @@ export function persistedBody(document: TypedDocumentString<unknown, unknown>, v
 /** Longest wait for one API request; a hung API then gives UNAVAILABLE, not a stuck session. */
 export const API_TIMEOUT_MS = 30_000;
 
+/** Header naming the tenant a user token acts in (Q-070, apps/api `TENANT_HEADER`). */
+export const TENANT_HEADER = 'x-spur-tenant';
+
 export function createSpurApiClient(options: {
   endpoint: URL;
-  apiKey: string;
+  /**
+   * The bearer: the stdio server's API key, or (WP-819) a function giving the hosted session's
+   * latest access token, read at each request.
+   */
+  apiKey: string | (() => string);
+  /** WP-819: the tenant id a hosted session is bound to, sent on every request (REQ-MCP-003). */
+  tenant?: string;
   fetch?: Fetch;
   /** Default API_TIMEOUT_MS. */
   timeoutMs?: number;
 }): SpurApiClient {
   const fetch: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const { apiKey, tenant } = options;
+  const bearer = typeof apiKey === 'string' ? () => apiKey : apiKey;
   return {
-    secret: options.apiKey,
+    get secret() {
+      return bearer();
+    },
     async request(call, document, variables, schema) {
       const body = persistedBody(document as TypedDocumentString<unknown, unknown>, variables);
       // Once a mutation is sent, any failure but a stated refusal leaves its outcome unknown.
@@ -137,7 +150,8 @@ export function createSpurApiClient(options: {
         response = await fetch(options.endpoint, {
           method: 'POST',
           headers: {
-            authorization: `Bearer ${options.apiKey}`,
+            authorization: `Bearer ${bearer()}`,
+            ...(tenant === undefined ? {} : { [TENANT_HEADER]: tenant }),
             'content-type': 'application/json',
             accept: 'application/graphql-response+json, application/json',
             ...(call === null

@@ -4,15 +4,17 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "The Spur MCP server (P8, ADR-013): `spur-mcp` over stdio, a GraphQL client of the API that sends only the persisted operations of its own manifest (WP-816).",
+  "description": "The Spur MCP server (P8, ADR-013): `spur-mcp` over stdio and `spur-mcp-http` hosted over streamable HTTP with OAuth, a GraphQL client of the API that sends only the persisted operations of its own manifest (WP-816, WP-819).",
   "bin": {
-    "spur-mcp": "./src/bin.ts"
+    "spur-mcp": "./src/bin.ts",
+    "spur-mcp-http": "./src/bin-http.ts"
   },
   "scripts": {
     "codegen": "graphql-codegen --config codegen.ts",
     "manifest:update": "node scripts/update-manifest.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "catalog:",
@@ -22,6 +24,7 @@
     "@spur/grammar": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/script-runtime": "workspace:*",
+    "jose": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -34,6 +37,7 @@
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "graphql": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

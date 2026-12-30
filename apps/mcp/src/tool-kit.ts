@@ -5,6 +5,9 @@ import { dataResult, type TextResult, toolError } from './data-block.ts';
 // What every tool of the MCP server shares (WP-816, WP-817): page sizes, input pieces, the
 // annotations of a read tool, and the runner that puts a result in the data block.
 
+/** The API's `extensions.reason` for a tenant MFA refusal (REQ-SEC-002, CR-041). */
+export const MFA_REQUIRED = 'MFA_REQUIRED';
+
 export const PAGE_DEFAULT = 50;
 export const PAGE_MAX = 200;
 export const DAY_MS = 24 * 3600_000;
@@ -41,7 +44,12 @@ export const toolRunner =
     try {
       return dataResult(await body(args, call), client.secret);
     } catch (error) {
-      if (error instanceof ToolFailure) return toolError(error.code, error.message, client.secret);
+      if (error instanceof ToolFailure) {
+        // REQ-SEC-002 (WP-819): a tenant's MFA refusal names itself, so the user knows to sign in
+        // again with MFA rather than ask for a role.
+        const code = error.reason === MFA_REQUIRED ? MFA_REQUIRED : error.code;
+        return toolError(code, error.message, client.secret);
+      }
       return toolError('INTERNAL', 'Unexpected error', client.secret);
     }
   };

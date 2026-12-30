@@ -283,6 +283,14 @@ export const MappingSourceQuery = graphql(`
 // other mutation field appears. McpMe reads the caller's own effective role (CR-115), which decides
 // whether the write tools are offered.
 
+/**
+ * WP-819: the tenants the hosted server's caller belongs to, asked once with the caller's token
+ * when a session starts; the session is bound to the one the client names (REQ-MCP-003).
+ */
+export const SessionTenantsQuery = graphql(`
+  query McpSessionTenants { me { memberships { tenant { id slug } } } }
+`);
+
 export const MeRoleQuery = graphql(`
   query McpMe { me { role } }
 `);
