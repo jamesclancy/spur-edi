@@ -41,6 +41,8 @@ images, for each of the member's keys in the tenant that it revoked (REQ-API-013
 1. `revokeByCreator(tx, createdBy, at)` in the API key repository: sets `revoked_at` on the
    transaction tenant's keys created by that user that are not yet revoked, and returns each key's row
    before and after (no hash). It runs under `withTenant`, so RLS keeps it to one tenant.
+   Amended by WP-841b: the signature is `revokeByCreator(tx, tenantId, createdBy, at)`, and the
+   UPDATE also names `tenant_id` explicitly besides RLS (section 15, "tenancy is enforced twice").
 2. `removeMember` in `apps/api/src/sources/admin.ts`: after `members.remove` succeeds, revoke the
    member's keys with the clock port's time and record one `revokeApiKey` entry per revoked key, in
    the same transaction; a last-admin refusal or a not-found answer revokes nothing.

@@ -36,6 +36,13 @@ export interface MembersRepository {
    */
   remove(tx: TenantTx, tenantId: string, userId: string): Promise<MemberRow | null>;
   /**
+   * The membership of `userId` in `tenantId`, read `FOR SHARE` so that it cannot be removed or
+   * changed until the transaction ends, or null when there is none or an id is malformed
+   * (WP-841b). Names the tenant as well as running under RLS. A removal that locked the row
+   * first makes this wait until it commits, and then the row is gone.
+   */
+  lockMember(tx: TenantTx, tenantId: string, userId: string): Promise<MemberRow | null>;
+  /**
    * Ids of the app_user rows with this email, across tenants (Q-072). Goes through the
    * security-definer function of migration 0003; returns ids only.
    */
@@ -134,6 +141,17 @@ export function createMembersRepository(db: Database): MembersRepository {
         .delete(membership)
         .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)));
       return before;
+    },
+    async lockMember(tx, tenantId, userId) {
+      if (!idSchema.safeParse(tenantId).success || !idSchema.safeParse(userId).success) {
+        return null;
+      }
+      const [row] = await tx
+        .select({ userId: membership.userId, role: membership.role })
+        .from(membership)
+        .where(and(eq(membership.tenantId, tenantId), eq(membership.userId, userId)))
+        .for('share');
+      return row === undefined ? null : memberRow.parse(row);
     },
     async userIdsByEmail(email) {
       const { rows } = await db.execute(sql`SELECT id FROM spur_app_user_ids_by_email(${email})`);

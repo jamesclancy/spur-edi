@@ -47,6 +47,7 @@ function repos() {
       const i = members.findIndex((m) => m.userId === userId);
       return i < 0 ? null : (members.splice(i, 1)[0] ?? null);
     },
+    lockMember: async (_, __, userId) => members.find((m) => m.userId === userId) ?? null,
     userIdsByEmail: async (email) => (email === 'bob@acme.test' ? [U.bob] : []),
     refreshProfile: async () => {},
   };
@@ -64,7 +65,7 @@ function repos() {
       key.revokedAt ??= at;
       return { ...key };
     },
-    revokeByCreator: async (_, createdBy, at) =>
+    revokeByCreator: async (_, __, createdBy, at) =>
       keys
         .filter((k) => k.createdBy === createdBy && k.revokedAt === null)
         .map((key) => {
@@ -217,6 +218,33 @@ describe('WP-505 database admin source', () => {
     });
     expect(JSON.stringify(entries)).not.toContain(mine.secret);
     expect(JSON.stringify(entries)).not.toContain('scrypt');
+  });
+
+  it('WP-841b AC3 REQ-SEC-005 createApiKey locks the creator membership first; without one it is FORBIDDEN and writes nothing', async () => {
+    const r = repos();
+    const calls: [string, string][] = [];
+    const lockMember = r.all.members.lockMember;
+    r.all.members.lockMember = async (tx, tenantId, userId) => {
+      calls.push([tenantId, userId]);
+      return lockMember(tx, tenantId, userId);
+    };
+    const source = databaseAdminSource(r.all, T.acme, clock);
+    const { entries, record } = recorder();
+    await expect(
+      source.createApiKey({ name: 'x', scopes: ['viewer'], createdById: U.bob }, record),
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
+    expect(r.keys).toEqual([]);
+    expect(entries).toEqual([]);
+    const created = await source.createApiKey(
+      { name: 'a', scopes: ['admin'], createdById: U.ada },
+      record,
+    );
+    expect(created.apiKey.createdById).toBe(U.ada);
+    expect(calls).toEqual([
+      [T.acme, U.bob],
+      [T.acme, U.ada],
+    ]);
+    expect(entries.map((e) => e.entry.action)).toEqual(['createApiKey']);
   });
 
   it('WP-841 AC3 a not-found removal and a last-admin refusal revoke no key', async () => {

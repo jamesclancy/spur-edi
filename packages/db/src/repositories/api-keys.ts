@@ -40,11 +40,18 @@ export interface ApiKeysRepository {
   /** Sets `revoked_at` unless it is already set; returns the key as it is afterwards. */
   revoke(tx: TenantTx, id: string, at: Date): Promise<ApiKeyRow | null>;
   /**
-   * Sets `revoked_at` on the transaction tenant's keys created by `createdBy` that are not yet
-   * revoked, in one statement (WP-841, member removal). Keys already revoked keep their time.
-   * Returns each key it revoked, before and after, by id; none for a malformed id.
+   * Sets `revoked_at` on the keys of `tenantId` created by `createdBy` that are not yet revoked,
+   * in one statement (WP-841, member removal). The statement names the tenant as well as running
+   * under RLS (WP-841b, section 15 "tenancy is enforced twice"), so a tenant other than the
+   * transaction's matches nothing. Keys already revoked keep their time. Returns each key it
+   * revoked, before and after, by id; none for a malformed tenant id or user id.
    */
-  revokeByCreator(tx: TenantTx, createdBy: string, at: Date): Promise<RevokedApiKey[]>;
+  revokeByCreator(
+    tx: TenantTx,
+    tenantId: string,
+    createdBy: string,
+    at: Date,
+  ): Promise<RevokedApiKey[]>;
 }
 
 const columns = {
@@ -78,12 +85,20 @@ export function createApiKeysRepository(): ApiKeysRepository {
         .where(and(eq(apiKey.id, id), isNull(apiKey.revokedAt)));
       return get(tx, id);
     },
-    async revokeByCreator(tx, createdBy, at) {
-      if (!idSchema.safeParse(createdBy).success) return [];
+    async revokeByCreator(tx, tenantId, createdBy, at) {
+      if (!idSchema.safeParse(tenantId).success || !idSchema.safeParse(createdBy).success) {
+        return [];
+      }
       const revoked = await tx
         .update(apiKey)
         .set({ revokedAt: at })
-        .where(and(eq(apiKey.createdBy, createdBy), isNull(apiKey.revokedAt)))
+        .where(
+          and(
+            eq(apiKey.tenantId, tenantId),
+            eq(apiKey.createdBy, createdBy),
+            isNull(apiKey.revokedAt),
+          ),
+        )
         .returning(columns);
       // Only live keys were updated, so before each one differed only in `revoked_at`.
       return revoked

@@ -92,7 +92,7 @@ export function databaseAdminSource(
         await record(memberRemovedAudit(userId, before.role), tx);
         // WP-841: the member's keys in this tenant are revoked with the removal, so re-adding
         // them never brings a key back; each revocation is audited as a manual one is.
-        for (const key of await apiKeys.revokeByCreator(tx, userId, clock.now())) {
+        for (const key of await apiKeys.revokeByCreator(tx, tenant(), userId, clock.now())) {
           await record(apiKeyRevokedAudit(toKey(key.before), toKey(key.after)), tx);
         }
         return membership(userId, before.role);
@@ -101,6 +101,14 @@ export function databaseAdminSource(
     apiKeys: () => inTenant(async (tx) => (await apiKeys.list(tx)).map(toKey)),
     createApiKey: ({ name, scopes, createdById }, record) =>
       inTenant(async (tx) => {
+        // WP-841b: lock the creator's membership before anything else, so a key never outlives
+        // it. If this create locks first, a concurrent removal waits for it to commit, then
+        // revokes the new key. If the removal locks first, this waits, finds no membership and
+        // refuses, with no key, secret or audit entry.
+        if ((await members.lockMember(tx, tenant(), createdById)) === null) {
+          // Q-1023: FORBIDDEN, as auth.ts answers a request for a tenant the user has not joined.
+          throw forbidden('You are not a member of this tenant');
+        }
         const id = newId(clock);
         // REQ-SEC-005: a random 32-byte key; only its salted hash is stored.
         const secret = generateApiKeyFor(id);

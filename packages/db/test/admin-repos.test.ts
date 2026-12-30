@@ -96,6 +96,30 @@ describe('WP-505 members repository', () => {
     expect(sqlOf().some((q) => q.startsWith('delete'))).toBe(false);
   });
 
+  it('WP-841b AC3 AC4 REQ-SEC-005 lockMember reads the member row for share, naming its tenant', async () => {
+    const { db, sqlOf, statements } = fakeDb([[[V, 'admin']], []]);
+    const repo = createMembersRepository(db);
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.lockMember(tx, T, V)).toEqual({ userId: V, role: 'admin' });
+      expect(await repo.lockMember(tx, T, U)).toBeNull();
+    });
+    expect(sqlOf()).toHaveLength(2);
+    expect(sqlOf()[0]).toMatch(
+      /^select "user_id", "role" from "membership" where \("membership"."tenant_id" = \$1 and "membership"."user_id" = \$2\) for share$/,
+    );
+    expect(statements.at(-2)?.params).toEqual([T, U]);
+  });
+
+  it('WP-841b AC2 REQ-SEC-001 lockMember with a malformed tenant id or user id returns null and reads nothing', async () => {
+    const { db, sqlOf } = fakeDb([]);
+    const repo = createMembersRepository(db);
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.lockMember(tx, 'not-a-uuid', V)).toBeNull();
+      expect(await repo.lockMember(tx, T, 'not-a-uuid')).toBeNull();
+    });
+    expect(sqlOf()).toEqual([]);
+  });
+
   it('CR-039 REQ-SEC-013 refreshProfile goes through the security-definer function', async () => {
     const { db, sqlOf, statements } = fakeDb([[]]);
     const repo = createMembersRepository(db);
@@ -162,8 +186,8 @@ describe('WP-505 api key repository', () => {
     ]);
     const repo = createApiKeysRepository();
     const revoked = await withTenant(db, T, async (tx) => {
-      expect(await repo.revokeByCreator(tx, 'not-a-uuid', AT)).toEqual([]);
-      return repo.revokeByCreator(tx, V, AT);
+      expect(await repo.revokeByCreator(tx, T, 'not-a-uuid', AT)).toEqual([]);
+      return repo.revokeByCreator(tx, T, V, AT);
     });
     // In key id order; the before image is the row as it was: live, the rest unchanged.
     expect(revoked.map((r) => r.after.id)).toEqual([K, K2]);
@@ -188,10 +212,30 @@ describe('WP-505 api key repository', () => {
     expect(revoked[1]?.before.lastUsedAt).toEqual(AT);
     expect(sqlOf()).toHaveLength(1);
     expect(sqlOf()[0]).toMatch(
-      /^update "api_key" set "revoked_at" = \$1 where \("api_key"."created_by" = \$2 and "api_key"."revoked_at" is null\) returning /,
+      /^update "api_key" set "revoked_at" = \$1 where \("api_key"."tenant_id" = \$2 and "api_key"."created_by" = \$3 and "api_key"."revoked_at" is null\) returning /,
     );
     expect(sqlOf()[0]).not.toMatch(/key_hash/);
-    expect(statements.at(-2)?.params).toEqual([AT.toISOString(), V]);
+    expect(statements.at(-2)?.params).toEqual([AT.toISOString(), T, V]);
+  });
+
+  it('WP-841b AC1 REQ-SEC-001 section 15 revokeByCreator names its tenant in the update, besides RLS', async () => {
+    const { db, sqlOf, statements } = fakeDb([[]]);
+    const repo = createApiKeysRepository();
+    expect(await withTenant(db, T, (tx) => repo.revokeByCreator(tx, T, V, AT))).toEqual([]);
+    expect(sqlOf()).toHaveLength(1);
+    expect(sqlOf()[0]).toMatch(/ where \("api_key"."tenant_id" = \$2 and /);
+    expect(statements.at(-2)?.params).toEqual([AT.toISOString(), T, V]);
+  });
+
+  it('WP-841b AC2 REQ-SEC-001 REQ-DB-001 revokeByCreator with a malformed tenant id or user id revokes nothing', async () => {
+    const { db, sqlOf } = fakeDb([]);
+    const repo = createApiKeysRepository();
+    await withTenant(db, T, async (tx) => {
+      expect(await repo.revokeByCreator(tx, 'not-a-uuid', V, AT)).toEqual([]);
+      expect(await repo.revokeByCreator(tx, T, 'not-a-uuid', AT)).toEqual([]);
+      expect(await repo.revokeByCreator(tx, '', '', AT)).toEqual([]);
+    });
+    expect(sqlOf()).toEqual([]);
   });
 });
 

@@ -366,8 +366,8 @@ describe('WP-841 AC3 atomicity: a failed revocation or audit rolls the removal b
         const real = createApiKeysRepository();
         return source({
           ...real,
-          revokeByCreator: async (tx, createdBy, at) => {
-            await real.revokeByCreator(tx, createdBy, at);
+          revokeByCreator: async (tx, tenantId, createdBy, at) => {
+            await real.revokeByCreator(tx, tenantId, createdBy, at);
             throw new Error('injected repository failure');
           },
         });
