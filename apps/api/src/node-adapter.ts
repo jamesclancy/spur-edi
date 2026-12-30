@@ -30,27 +30,36 @@ async function writeResponse(res: ServerResponse, response: Response): Promise<v
 }
 
 const INBOUND = /^\/inbound\/[^/]+\/[^/]+\/?(?:\?.*)?$/;
+const SYNC = /^\/sync\//;
 
 export interface LocalServerOptions {
   /** The Yoga instance: `/graphql`, `/healthz`, `/readyz`. */
   graphql: NodeHandler;
   /** WP-405 `http-in` handler for `POST /inbound/{tenant}/{channel}` (Q-052 point 1). */
   inbound?: FetchHandler;
+  /** WP-821 `/sync/{tenant}/{validate|translate}` (REQ-API-015); it authenticates itself. */
+  sync?: FetchHandler;
   port: number;
   host: string;
 }
 
 /**
- * The local API server (section 4): `POST /inbound/...` goes to the http-in handler outside
- * GraphQL and its authentication, with the request unchanged and the handler's response sent
- * as it is; everything else goes to Yoga.
+ * The local API server (section 4): `POST /inbound/...` goes to the http-in handler and
+ * `/sync/...` to the synchronous endpoints (WP-821), outside GraphQL and its authentication, with
+ * the request unchanged and the handler's response sent as it is; everything else goes to Yoga.
  */
 export async function startLocalServer(options: LocalServerOptions): Promise<Server> {
-  const { inbound } = options;
+  const { inbound, sync } = options;
   let base = '';
   const server = createServer((req, res) => {
-    if (inbound && req.method === 'POST' && INBOUND.test(req.url ?? '')) {
-      inbound(toFetchRequest(req, base))
+    const handler =
+      inbound && req.method === 'POST' && INBOUND.test(req.url ?? '')
+        ? inbound
+        : sync && SYNC.test(req.url ?? '')
+          ? sync
+          : undefined;
+    if (handler) {
+      handler(toFetchRequest(req, base))
         .then((response) => writeResponse(res, response))
         .catch(() => {
           if (!res.headersSent) res.statusCode = 500;
