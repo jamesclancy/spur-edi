@@ -38,6 +38,8 @@
 - Golden files change only through `pnpm golden:update`, and the PR explains why.
 - Run `pnpm verify:affected` before opening a PR. It tests the packages you changed and those that depend on them;
   CI runs the full `pnpm verify` and must pass before merge. Do not pass `--force` to turbo unless you suspect a wrong cached result.
+- Local agent runs set `SPUR_COVERAGE=0 SPUR_TEST_WORKERS=2` to skip coverage and cap Vitest workers;
+  CI sets neither and always measures coverage.
 
 ## Commits and authorship
 - Commit and open PRs as the human author running the factory: their git name and email, their own GitHub account.

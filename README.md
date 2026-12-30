@@ -94,7 +94,7 @@ Root scripts:
 | `pnpm typecheck` | `tsc` in every workspace package (Turborepo) |
 | `pnpm lint` | Biome over the whole repository: formatting, lint rules, package boundaries, the `Date.now()` ban |
 | `pnpm format` | Biome formatter, writing changes |
-| `pnpm test` | Vitest unit tests with V8 coverage in every workspace package (Turborepo) |
+| `pnpm test` | Vitest unit tests with V8 coverage in every workspace package (Turborepo); `SPUR_COVERAGE=0` skips coverage and `SPUR_TEST_WORKERS=<n>` caps Vitest workers for a lighter local run (CI sets neither) |
 | `pnpm test:contract` | Contract checks in packages that define them (Turborepo) |
 | `pnpm license:check` | Fails on any dependency, production or development, outside the license allowlist |
 | `pnpm repo:check` | `package.json` rules, marker comments without a `WP-xxx` or `Q-xxx` id, and the wiring of `pnpm verify` and CI |

@@ -31,8 +31,10 @@
         "SPUR_GOLDEN_UPDATE",
         "SPUR_PROPERTY_RUNS",
         "SPUR_PROPERTY_SEED",
-        "SPUR_PROPERTY_PATH"
+        "SPUR_PROPERTY_PATH",
+        "SPUR_COVERAGE"
       ],
+      "passThroughEnv": ["SPUR_TEST_WORKERS"],
       "outputs": ["coverage/**"]
     },
     "test:contract": {
