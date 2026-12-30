@@ -21,8 +21,8 @@ test('WP-829 AC1 AC2 AC4 REQ-WEB-013 the demo partner page shows the go-live che
   await expect(
     item('testExchanged').getByRole('link', { name: 'Open route GLOBEX-ORDERS' }),
   ).toBeVisible();
-  await expect(item('channels').getByRole('link', { name: 'SFTP-IN' })).toBeVisible();
-  await expect(item('channels').getByRole('link', { name: 'AS2-OUT' })).toBeVisible();
+  await expect(item('channels').getByRole('link', { name: 'SFTP-IN', exact: true })).toBeVisible();
+  await expect(item('channels').getByRole('link', { name: 'AS2-OUT', exact: true })).toBeVisible();
   await axeBlocking(page, 'partner go-live checklist', '[data-go-live-checklist]');
   await item('testExchanged').getByRole('link', { name: 'Open route GLOBEX-ORDERS' }).click();
   await expect(page).toHaveURL(/\/config\/routes\/[^/?]+$/);
