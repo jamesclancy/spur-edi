@@ -19,9 +19,10 @@ import {
   parseMcpCallHeaders,
   ROLE_RANK,
 } from '@spur/graphql';
-import type { Clock, ConfigSnapshots, ScriptRuntime, SecretStore } from '@spur/ports';
+import type { Clock, ConfigSnapshots, ScriptRuntime } from '@spur/ports';
 import { z } from 'zod';
 import { type Authenticator, type Session, TENANT_HEADER } from './auth.ts';
+import { placeholderSecrets } from './placeholder-secrets.ts';
 import { enforceRateLimit, type RateLimiter } from './rate-limit.ts';
 
 /** Q-963: the largest body either endpoint reads, 1 MiB; a larger one answers 413. */
@@ -34,13 +35,14 @@ export interface SyncDeps {
   rateLimiter: RateLimiter;
   /** Read only: the tenant's current snapshot. */
   snapshots: Pick<ConfigSnapshots, 'current'>;
-  /** Read only: envelope passwords. */
-  secrets: SecretStore;
   /** The mapping sandbox, with its REQ-SCR-003 limits; it keeps no state between runs (Q-291). */
   scripts: ScriptRuntime;
   channels: ChannelRegistry;
   clock: Clock;
-  /** Tenant, endpoint, outcome, status and duration only: never the body or an output. */
+  /**
+   * Tenant, principal kind, endpoint, outcome, status and duration only: never the body or an
+   * output.
+   */
   logger: Logger;
   metrics: MetricsSink;
   /** OAuth clients whose tokens are MCP requests (CR-094). */
@@ -54,6 +56,12 @@ export interface SyncDeps {
 type Endpoint = 'validate' | 'translate';
 /** The `outcome` dimension: few values, never a tenant or a caller. */
 type Outcome = 'ok' | 'issues' | 'refused' | 'rate_limited' | 'error';
+
+/** What the log line may say about the caller: the tenant and the kind, never who (P8-F01). */
+interface Seen {
+  tenantId?: string;
+  principalKind?: Principal['kind'];
+}
 
 const PATH = /^\/sync\/([^/]+)\/([^/]+)\/?$/;
 
@@ -169,7 +177,7 @@ export function createSyncHandler(deps: SyncDeps): (request: Request) => Promise
     request: Request,
     endpoint: Endpoint,
     pathTenant: string,
-    seen: { tenantId?: string },
+    seen: Seen,
   ): Promise<{ response: Response; outcome: Outcome }> {
     const refused = (response: Response) => ({ response, outcome: 'refused' as const });
     if (request.method !== 'POST') {
@@ -196,6 +204,7 @@ export function createSyncHandler(deps: SyncDeps): (request: Request) => Promise
       throw error;
     }
     const { principal } = session;
+    seen.principalKind = principal.kind;
     if (!(await ownsTenant(session, pathTenant))) return refused(notFound());
     const tenantId = principal.tenantId as string;
     seen.tenantId = tenantId;
@@ -300,7 +309,8 @@ export function createSyncHandler(deps: SyncDeps): (request: Request) => Promise
         snapshots: deps.snapshots,
         scratch: {
           clock,
-          secrets: deps.secrets,
+          // REQ-CH-004 (WP-838b, P8-F01): outputs go back to the caller, so no stored secret.
+          secrets: placeholderSecrets,
           scripts: deps.scripts,
           blobs: new MemoryBlobStore({ clock }),
           tracking: createMemoryTrackingStore({ clock }),
@@ -387,7 +397,7 @@ export function createSyncHandler(deps: SyncDeps): (request: Request) => Promise
       return notFound();
     }
     const started = deps.clock.now().getTime();
-    const seen: { tenantId?: string } = {};
+    const seen: Seen = {};
     let answer: { response: Response; outcome: Outcome };
     try {
       answer = await handle(request, endpoint, pathTenant, seen);
@@ -408,6 +418,7 @@ export function createSyncHandler(deps: SyncDeps): (request: Request) => Promise
     metrics.emit('SyncDurationMs', durationMs, dimensions);
     deps.logger.info('sync call', {
       tenantId: seen.tenantId ?? null,
+      principalKind: seen.principalKind ?? null,
       endpoint,
       outcome: answer.outcome,
       status: answer.response.status,

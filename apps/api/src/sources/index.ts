@@ -220,7 +220,6 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
   const dryRun = {
     snapshots: deps.snapshots,
     blobs: deps.blobs,
-    secrets: deps.secrets,
     runtime: mappingsArea.runtime,
     channelRegistry: deps.channelRegistry,
     clock: deps.clock,
