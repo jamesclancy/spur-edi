@@ -151,8 +151,13 @@ test('WP-836 AC1 the canvas by keyboard: arrows in step order, Space, Space and 
   await arrowTo(page, 'Step 4, output field: header · orderNumber');
   await page.keyboard.press('Space');
   await page.keyboard.press('m');
+  // WP-922: header · orderNumber is already mapped (to `po`), so M asks first; Replace maps it.
+  const ask = page.getByRole('dialog', { name: 'header · orderNumber is already mapped' });
+  await ask.getByRole('button', { name: 'Replace' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(ask).toBeHidden();
   await expect(
-    page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
+    page.getByText('Replaced header · orderNumber in step 4 with BGM · 1004.'),
   ).toBeVisible();
   await expect(page.getByText('Unsaved changes')).toBeVisible();
   // Edges are named by the nodes they join (deliverable 2).

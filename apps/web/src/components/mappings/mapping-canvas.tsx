@@ -32,8 +32,8 @@ import {
   type CanvasKind,
   type CanvasNode,
   canConnect,
-  connectWrite,
-  dropWrite,
+  connectRequest,
+  dropRequest,
   fieldOptions,
   graphToCanvas,
   NODE_HEIGHT,
@@ -52,7 +52,7 @@ import {
 import {
   type CodeListOption,
   lineSourceOptions,
-  mappingLineEdit,
+  mappingLineRequest,
 } from '../../lib/mappings/canvas-forms';
 import {
   blockedMessage,
@@ -69,6 +69,7 @@ import { CanvasStepForm } from './canvas-step-form';
 import { CanvasStepList, type Follow } from './canvas-step-list';
 import { MoveToMenu } from './move-to-menu';
 import { type DragOrigin, type DropState, useStepDrag } from './use-step-drag';
+import { useWriteChoice } from './write-choice-dialog';
 
 // Type aliases, not interfaces: React Flow node data must be assignable to Record<string, unknown>.
 type CardData = {
@@ -291,6 +292,19 @@ export function MappingCanvas({
   // After an edit from the step list, focus follows the step there (canvas-step-list.tsx).
   const follow = useRef<Follow | null>(null);
   const section = useRef<HTMLElement>(null);
+  // WP-922: every write of a field asks first when the field is already mapped.
+  const writes = useWriteChoice(graph, apply, setMessage);
+  const { write } = writes;
+  /** The node wrapper of an output field, found again after an edit renumbers the nodes. */
+  const nodeEl = useCallback(
+    (node: CanvasNode | undefined) => () =>
+      Array.from(
+        section.current?.querySelectorAll<HTMLElement>('[data-testid="canvas-node"]') ?? [],
+      )
+        .find((el) => el.dataset.label === node?.label && el.dataset.dropAt === node?.at.join('.'))
+        ?.closest<HTMLElement>('.react-flow__node') ?? null,
+    [],
+  );
 
   const onDropField = useCallback(
     (target: CanvasNode, event: DragEvent<HTMLElement>) => {
@@ -301,12 +315,13 @@ export function MappingCanvas({
         return;
       }
       const from = { path: data.path, field: data.field };
-      apply(
-        dropWrite(graph, target, from),
-        `Added a mapping line from ${from.path} · ${from.field} to ${target.label}.`,
-      );
+      write(dropRequest(graph, target, from), {
+        done: `Added a mapping line from ${from.path} · ${from.field} to ${target.label}.`,
+        source: `${from.path} · ${from.field}`,
+        returnFocus: nodeEl(target),
+      });
     },
-    [graph, apply],
+    [graph, write, nodeEl],
   );
 
   const editInCode = useCallback(
@@ -462,26 +477,33 @@ export function MappingCanvas({
 
   const onConnect = (c: Connection) => {
     const target = canvas.nodes.find((n) => n.id === c.target);
-    apply(
-      connectWrite(graph, canvas, c.source, c.target),
-      `Added a mapping line to ${target?.label}.`,
-    );
+    write(connectRequest(graph, canvas, c.source, c.target), {
+      done: `Added a mapping line to ${target?.label}.`,
+      source: canvas.nodes.find((n) => n.id === c.source)?.label ?? 'the input field',
+      returnFocus: nodeEl(target),
+    });
   };
 
-  const addLine = () => {
+  /** `back`: where focus returns after a dialog (the node M was pressed on); else the form. */
+  const addLine = (back?: () => HTMLElement | null) => {
     const scope = scopes.find((s) => s.key === scopeKey) ?? scopes[0];
     const from =
       options.inputs.find((o) => o.key === input)?.label ??
       [...sources.variables, ...sources.context].find((o) => o.value === input)?.label;
     const to = options.outputs.find((o) => o.key === output)?.label;
-    apply(
-      mappingLineEdit(graph, canvas, grammars, {
+    const control = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    write(
+      mappingLineRequest(graph, canvas, grammars, {
         input,
         output,
         scope: scope?.scope ?? [],
         filter,
       }),
-      `Added a mapping line from ${from ?? input} to ${to ?? output}.`,
+      {
+        done: `Added a mapping line from ${from ?? input} to ${to ?? output}.`,
+        source: from ?? input,
+        returnFocus: back ?? (() => (control?.isConnected ? control : null)),
+      },
     );
   };
   const onAdd = (event: FormEvent) => {
@@ -525,7 +547,8 @@ export function MappingCanvas({
     if (command === 'map') {
       if (!editable) return;
       event.preventDefault();
-      addLine();
+      const on = canvas.nodes.find((n) => n.id === (event.target as HTMLElement).dataset.id);
+      addLine(on && nodeEl(on));
       return;
     }
     const el = event.target as HTMLElement;
@@ -745,6 +768,7 @@ export function MappingCanvas({
         onHighlight={highlight}
         follow={follow}
       />
+      {writes.dialog}
       <p role="status" className="text-sm">
         {message}
       </p>

@@ -4,10 +4,11 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isEditFailure, type MappingGraph } from '@spur/mapping-graph';
+import type { MappingGraph } from '@spur/mapping-graph';
 import { parseMapping } from '@spur/mapping-graph/parse';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { graphToCanvas, scopeOptions, writeField } from '../src/lib/mappings/canvas';
+import { fieldRequest, graphToCanvas, scopeOptions } from '../src/lib/mappings/canvas';
+import { planWrite } from '../src/lib/mappings/canvas-write';
 import { handleParse } from '../src/lib/mappings/parse-handler';
 import { createParser } from '../src/lib/mappings/parser-client';
 import { leavesPage } from '../src/lib/mappings/unsaved';
@@ -37,8 +38,14 @@ const parsed = (source: string): MappingGraph => {
 /** Adds a top-level write of BGM 1004 to `header/note`, as the canvas's form would. */
 const addNote = (graph: MappingGraph, field: string): MappingGraph => {
   const scope = scopeOptions(graphToCanvas(graph))[0]?.scope ?? [];
-  const r = writeField(graph, scope, { path: 'BGM', field: '1004' }, { path: 'header', field });
-  if (isEditFailure(r)) throw new Error(r.reason);
+  const request = fieldRequest(
+    graph,
+    scope,
+    { path: 'BGM', field: '1004' },
+    { path: 'header', field },
+  );
+  const r = planWrite(graph, request);
+  if (r.kind !== 'mapping') throw new Error(`not written: ${JSON.stringify(r)}`);
   return r;
 };
 

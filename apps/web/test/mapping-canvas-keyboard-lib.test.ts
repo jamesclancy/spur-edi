@@ -26,7 +26,8 @@ import {
   nodeName,
   SHORTCUTS,
 } from '../src/lib/mappings/canvas-a11y';
-import { lineSourceOptions, mappingLineEdit, stepEdit } from '../src/lib/mappings/canvas-forms';
+import { lineSourceOptions, mappingLineRequest, stepEdit } from '../src/lib/mappings/canvas-forms';
+import { planWrite } from '../src/lib/mappings/canvas-write';
 import type { SideGrammar, StudioGrammars } from '../src/lib/mappings/docs';
 import { type CandidateGrammar, resolveSide } from '../src/lib/mappings/grammars';
 import { mappingSkeleton } from '../src/lib/mappings/types';
@@ -43,6 +44,9 @@ const graphOf = (source: string): MappingGraph => {
   if (isParseFailure(g)) throw new Error(g.reason);
   return g;
 };
+/** The form's write; none of these fields is mapped yet, so it never asks (WP-922 AC6). */
+const mappingLineEdit = (...args: Parameters<typeof mappingLineRequest>) =>
+  planWrite(args[0], mappingLineRequest(...args)) as EditResult;
 const ok = (r: EditResult): MappingGraph => {
   if (isEditFailure(r)) throw new Error(r.reason);
   return r;

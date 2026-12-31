@@ -10,10 +10,10 @@ import {
   addAction,
   addBinding,
   addGuard,
-  addWrite,
   buildValue,
   CONTEXT_VALUES,
   type Condition,
+  type EditFailure,
   type EditResult,
   type FunctionSpec,
   type GuardStop,
@@ -25,7 +25,8 @@ import {
 } from '@spur/mapping-graph';
 import { z } from 'zod';
 import type { Canvas } from './canvas';
-import { fieldOptions, repeatingGroup, withFilter, writeField } from './canvas';
+import { fieldOptions, fieldRequest, repeatingGroup, withFilter } from './canvas';
+import type { WriteRequest } from './canvas-write';
 import type { StudioGrammars } from './docs';
 
 /** A tenant code list, as the `codeLists` query gives it. */
@@ -418,18 +419,19 @@ export function lineSourceOptions(graph: MappingGraph): {
 }
 
 /**
- * The edit of the "Add a mapping line" form and of the canvas's map command: the chosen input
+ * The write of the "Add a mapping line" form and of the canvas's map command: the chosen input
  * field (with an optional qualifier filter), variable or context value written to the chosen
- * * output field in `scope`. Inside a loop, a new write adds the output's repeating group per item,
- * as section 10's `out.add('lines').add('line', …)` does (SPEC-Q-1111).
+ * output field in `scope`. Inside a loop, a new write adds the output's repeating group per item,
+ * as section 10's `out.add('lines').add('line', …)` does (SPEC-Q-1111). WP-922: `planWrite`
+ * (canvas-write.ts) writes it, or asks first when the field is already mapped.
  */
-export function mappingLineEdit(
+export function mappingLineRequest(
   graph: MappingGraph,
   canvas: Canvas,
   grammars: StudioGrammars | undefined,
   input: { input: string; output: string; scope: StepPath; filter?: string },
-): EditResult {
-  const fail = (reason: string): EditResult => ({ kind: 'failure', reason });
+): WriteRequest | EditFailure {
+  const fail = (reason: string): EditFailure => ({ kind: 'failure', reason });
   const { inputs, outputs } = fieldOptions(canvas, grammars);
   const to = outputs.find((o) => o.key === input.output);
   if (!to || input.input === '') return fail('Choose an input field and an output field');
@@ -449,16 +451,16 @@ export function mappingLineEdit(
     if (filter !== '') return fail('Only an input field takes a filter');
     const value = buildValue(graph, { scope: input.scope, value: spec });
     if (isEditFailure(value)) return value;
-    return addWrite(graph, {
+    return {
       scope: input.scope,
       to: target,
       value,
       ...(repeat === undefined ? {} : { repeat }),
-    });
+    };
   }
   const from = inputs.find((o) => o.key === input.input);
   if (!from) return fail('Choose an input field and an output field');
   const path = filter === '' ? from.path : withFilter(from.path, filter);
-  if (typeof path !== 'string') return path;
-  return writeField(graph, input.scope, { path, field: from.field }, target, undefined, repeat);
+  if (typeof path !== 'string') return path as EditFailure;
+  return fieldRequest(graph, input.scope, { path, field: from.field }, target, undefined, repeat);
 }

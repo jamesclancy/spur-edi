@@ -10,7 +10,8 @@ import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MappingCanvas } from '../src/components/mappings/mapping-canvas';
-import { dropWrite, graphToCanvas } from '../src/lib/mappings/canvas';
+import { dropRequest, graphToCanvas } from '../src/lib/mappings/canvas';
+import { isAsk, planWrite, writeChoice } from '../src/lib/mappings/canvas-write';
 import { HANDLE_MIME } from '../src/lib/mappings/handles';
 import { SECTION_10_SAMPLE } from './fixtures/section-10-sample';
 
@@ -59,6 +60,9 @@ const dropOn = (el: HTMLElement, data: unknown, types = [HANDLE_MIME]) => {
   fireEvent.drop(el, { dataTransfer });
 };
 const lastGraph = (fn: ReturnType<typeof vi.fn>): MappingGraph => fn.mock.calls.at(-1)?.[0];
+/** WP-922: every canvas output field is mapped, so a drop asks; Replace is Q-1011's join. */
+const replace = () =>
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Replace' }));
 
 describe('WP-833 AC1 the canvas shows the section 10 graph', () => {
   it('WP-833 AC1 REQ-WEB-015 every read, target, variable and loop node shows, numbered in step order', () => {
@@ -111,19 +115,25 @@ describe('WP-833 AC2 and AC3 dropping an input field on an output field', () => 
     render(<MappingCanvas graph={graph} onChange={onChange} />);
     const target = card('header · orderNumber');
     dropOn(target, { side: 'from', path: 'BGM', field: '1004' });
+    expect(onChange).not.toHaveBeenCalled();
+    replace();
     expect(onChange).toHaveBeenCalledTimes(1);
     const node = graphToCanvas(graph).nodes.find((n) => n.label === 'header · orderNumber');
-    expect(lastGraph(onChange)).toEqual(
-      dropWrite(graph, node as never, { path: 'BGM', field: '1004' }),
+    const plan = planWrite(
+      graph,
+      dropRequest(graph, node as never, { path: 'BGM', field: '1004' }),
     );
+    if (!isAsk(plan)) throw new Error('a drop on a mapped field asks');
+    expect(lastGraph(onChange)).toEqual(writeChoice(graph, plan, { mode: 'replace' }));
     expect(printMapping(lastGraph(onChange))).toContain("orderNumber: inn.value('BGM', '1004'),");
-    expect(screen.getByRole('status').textContent).toContain('Added a mapping line');
+    expect(screen.getByRole('status').textContent).toContain('Replaced header · orderNumber');
   });
 
   it('WP-833 AC3 REQ-WEB-015 dropping on an output field inside the loop writes relative to the loop item', () => {
     const onChange = vi.fn();
     render(<MappingCanvas graph={graph} onChange={onChange} />);
     dropOn(card('lines/line · item'), { side: 'from', path: 'SG25/LIN', field: '1082' });
+    replace();
     expect(printMapping(lastGraph(onChange))).toContain(
       "out.add('lines').add('line', {\n        lineNumber: lin.get('1082'),\n        item: sg.one('LIN')?.get('1082'),",
     );
@@ -233,6 +243,7 @@ describe('WP-833 keyboard alternative to drag, read-only and accessibility (REQ-
     );
     await user.selectOptions(within(form).getByLabelText('Where'), 'Step 5: for each SG25');
     await user.click(within(form).getByRole('button', { name: 'Add mapping line' }));
+    replace();
     expect(printMapping(lastGraph(onChange))).toContain("lineNumber: sg.one('LIN')?.get('1082'),");
   });
 

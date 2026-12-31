@@ -23,8 +23,11 @@ import {
   type StepPath,
   scopeAt,
   stepsIn,
+  templateRaw,
 } from './edit.ts';
 import type { Expr, MappingGraph, Step } from './model.ts';
+
+export { templateRaw };
 
 /** Run context values a node can read (the coverage table's context source nodes). */
 export const CONTEXT_VALUES = [
@@ -143,26 +146,6 @@ function trackingName(text: string, what: string): EditFailure | null {
 
 const wholeIn = (n: number, min: number, max: number) =>
   Number.isSafeInteger(n) && n >= min && n <= max;
-
-/**
- * The raw text of a template literal whose value is `text`: backslash, backtick and `$` are
- * escaped, so user text can never end the literal or start a `${…}` (probes in the tests: `}`,
- * `*\/`, backticks, `${x}`, unbalanced brackets); line breaks, other control characters and lone
- * surrogates are escaped, so the text stays on one line and survives UTF-8.
- */
-export function templateRaw(text: string): string {
-  return text.replace(
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are escaped here
-    /[\\`$\u0000-\u001f\u007f\u2028\u2029]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
-    (c) => {
-      if (c === '\\' || c === '`' || c === '$') return `\\${c}`;
-      if (c === '\n') return '\\n';
-      if (c === '\r') return '\\r';
-      if (c === '\t') return '\\t';
-      return `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
-    },
-  );
-}
 
 /** A visible variable or loop item, by name. */
 function variable(p: Place, name: string): Expr | EditFailure {
