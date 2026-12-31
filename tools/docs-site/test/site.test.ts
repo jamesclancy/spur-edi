@@ -79,7 +79,7 @@ describe('the real guide', () => {
     expect(index.pages.map((p) => p.path)).toEqual(htmlPages.map(([path]) => path));
     for (const page of index.pages) {
       const html = (build.files.get(page.path) ?? '').split('<main')[1] ?? '';
-      const ids = [...html.matchAll(/<h[1-6] id="([^"]+)"/g)].map((m) => m[1]);
+      const ids = [...html.matchAll(/<(?:h[1-6]|span) id="([^"]+)"/g)].map((m) => m[1]);
       expect(page.anchors, page.path).toEqual(ids);
       expect(page.anchors.length, page.path).toBeGreaterThan(0);
     }
