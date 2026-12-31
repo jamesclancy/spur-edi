@@ -27,25 +27,48 @@ export const EDIFACT_CONTROL_NUMBER_MAX = 99_999_999_999_999;
 const limit = (max: number) => z.number().int().min(1).max(max).optional();
 
 /**
- * GS01 for a transaction set the engine derives none for (REQ-ENV-001, Q-274 point 3). SPEC-Q-335:
- * the derived ids cannot be changed, so their keys are refused.
+ * GS01 for a transaction set the engine derives none for (REQ-ENV-001, Q-274 point 3, Q-1181). SPEC-Q-335:
+ * the derived ids cannot be changed, so their keys are refused. SPEC-Q-1193: a key is any set id the
+ * grammar format allows (`syntax.transactionSetId`), such as an invented `ZZ1`; a value is two
+ * upper-case letters or digits, and never `FA`, which marks an acknowledgement group.
  */
 const functionalIds = z
   .record(
-    z.string().regex(/^[0-9]{3}$/, 'A transaction set id of three digits'),
-    z.string().regex(/^[A-Z]{2}$/, 'Two upper-case letters'),
+    z.string().regex(/^[A-Z0-9]{3}$/, 'A transaction set id of three upper-case letters or digits'),
+    z.string().regex(/^[A-Z0-9]{2}$/, 'Two upper-case letters or digits'),
   )
   .superRefine((ids, ctx) => {
-    for (const set of Object.keys(ids)) {
+    for (const [set, id] of Object.entries(ids)) {
       if (Object.hasOwn(X12_FUNCTIONAL_IDS, set)) {
         ctx.addIssue({
           code: 'custom',
           path: [set],
           message: `The functional id of transaction set ${set} is derived and cannot be set`,
         });
+      } else if (id === 'FA') {
+        ctx.addIssue({
+          code: 'custom',
+          path: [set],
+          message: 'FA is the functional id of acknowledgements and cannot be set',
+        });
       }
     }
   });
+
+/**
+ * GS01 of transaction set `set` (REQ-ENV-001): the profile's `functionalIds` entry, then the derived
+ * id of 850, 810, 856, 997 and 999, else `undefined`. The schema refuses entries for derived sets
+ * (SPEC-Q-335, SPEC-Q-1193), so an entry never changes a derived id. The envelope step, the merge
+ * flush and the guide's examples all resolve GS01 here.
+ */
+export function x12FunctionalId(
+  set: string | undefined,
+  functionalIds: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+  if (set === undefined) return undefined;
+  if (functionalIds !== undefined && Object.hasOwn(functionalIds, set)) return functionalIds[set];
+  return Object.hasOwn(X12_FUNCTIONAL_IDS, set) ? X12_FUNCTIONAL_IDS[set] : undefined;
+}
 
 /**
  * SPEC-Q-387: the envelope addresses an X12 profile may list for its override hook, each mapped to
@@ -227,11 +250,11 @@ const x12Fields = {
     .describe(
       'Wrap-around limit of each control number level: the number after the limit is 1 (REQ-ENV-003).',
     ),
-  /** GS01 by transaction set, for sets other than 850, 810, 856, 997 and 999. */
+  /** GS01 by transaction set, for sets other than 850, 810, 856, 997 and 999 (SPEC-Q-1193). */
   functionalIds: functionalIds
     .optional()
     .describe(
-      'GS01 functional id by transaction set: a three-digit set id to two upper-case letters. Only for sets other than 850, 810, 856, 997 and 999, whose ids are derived.',
+      'GS01 functional id by transaction set: a set id of three upper-case letters or digits, such as 855 or ZZ1, to two upper-case letters or digits. Only for sets other than 850, 810, 856, 997 and 999, whose ids are derived; FA is never set.',
     ),
   /** The hook that may override the listed addresses (CR-030 decision 4, SPEC-Q-385). */
   overrideHook: hookReferenceSchema

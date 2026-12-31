@@ -1,5 +1,5 @@
 # WP-909: Starter kit: sample partners, channels and routes as an importable config bundle
-Phase: P9 · Packages: packages/starter-kit (new: kit sources, sample files, expected outputs, bundle build, tests), docs/guide (starter-kit.md) · Depends on: WP-901, WP-310, WP-522, WP-522c, WP-537, WP-538, WP-607, WP-719, WP-827, WP-828
+Phase: P9 · Packages: packages/starter-kit (new: kit sources, sample files, expected outputs, bundle build, tests), docs/guide (starter-kit.md) · Depends on: WP-901, WP-310, WP-522, WP-522c, WP-537, WP-538, WP-607, WP-719, WP-827, WP-828, WP-909a
 Requirements: REQ-PRT-010, REQ-ENV-005, REQ-CH-001, REQ-CH-004, REQ-SCR-011, REQ-SEC-003; section 16 "Operations"; ADR-012; Q-1095; Q-1125; P9 backlog entry 1 ("sample configurations beyond the one demo route, as a starter kit that a new tenant or self-hoster can import")
 
 ## Goal

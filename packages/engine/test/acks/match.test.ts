@@ -25,7 +25,16 @@ import {
   createTranslateStep,
   sweepOverdueAcks,
 } from '../../src/index.ts';
-import { DEMO_850, edifactOrder, outboundWorld, send, x12Order } from '../envelope/support.ts';
+import {
+  DEMO_850,
+  EDIFACT_SETTINGS,
+  edifactOrder,
+  outboundWorld,
+  profile,
+  send,
+  X12_SETTINGS,
+  x12Order,
+} from '../envelope/support.ts';
 import { events, jobFor, received, TENANT, type World } from '../framework/support.ts';
 import {
   deliveredFiles,
@@ -58,8 +67,10 @@ const HOUR = 3_600_000;
 async function matchWorld(
   outputs: ScriptOutputDocument[] = [],
   acks = [ACK_997, ACK_999],
+  over: Parameters<typeof outboundWorld>[1] = {},
 ): Promise<World> {
   return outboundWorld(outputs, {
+    ...over,
     grammars: [
       ...[ORDERS, X12_SET, DEMO_850, CONTRL].map((g) => grammarRow(g)),
       ...acks.map((g) => grammarRow(g, TENANT)),
@@ -414,6 +425,24 @@ describe('WP-308b acknowledgement matching', () => {
     expect((await codes(world, file.id)).filter((c) => c === ACK_MATCHED_EVENT_CODE)).toHaveLength(
       1,
     );
+  });
+
+  it('WP-909a AC6 REQ-ACK-003 Q-1181 a 997 for the ZZ group of an outbound ZZ1 file sets it to accepted', async () => {
+    const world = await matchWorld([x12Order('PO-1', 'ZZ1')], undefined, {
+      envelopeProfiles: [
+        profile('p-edifact', EDIFACT_SETTINGS),
+        profile('p-x12', { ...X12_SETTINGS, functionalIds: { ZZ1: 'ZZ' } }),
+      ],
+    });
+    await world.adapters.tracking.resetCounter(TENANT, `ctl:x12:gs:${BUYER}`, 40n);
+    const { files, contents } = await send(world);
+    const [file] = files as [Artifact];
+    expect(contents[0]).toContain('~GS*ZZ*');
+    expect(contents[0]).toContain('*41*X*005010~ST*ZZ1*0001~');
+    const body = ['ZGR*ZZ*41', 'ZSR*ZZ1*0001', 'ZSS*A', 'ZGS*A*1*1*1'];
+    const set = ['ST*997*0001', ...body, `SE*${body.length + 2}*0001`].map((s) => `${s}~`);
+    await ingest(world, x12Interchange(set.join('')));
+    expect(await read(world, file.id)).toMatchObject({ ackState: 'accepted' });
   });
 
   it('CR-034 part 2 a merged X12 file records the GS06 of its group', async () => {

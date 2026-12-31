@@ -546,6 +546,28 @@ describe('envelope settings in a merged file (Q-274 points 2 and 3)', () => {
     expect(text).toMatch(/UNZ\+3\+1'/);
   });
 
+  it('WP-909a AC4 REQ-ENV-001 Q-1181 ZZ1 and 850 documents get a ZZ and a PO group', async () => {
+    const world = await mergeWorld(
+      { kind: 'per-run' },
+      () => [x12Order('A', 'ZZ1'), x12Order('B', '850'), x12Order('C', 'ZZ1')],
+      [profile('p-x12', { ...X12_SETTINGS, functionalIds: { ZZ1: 'ZZ' } })],
+    );
+    const { text } = await merged(world);
+    const segs = segments(text);
+    const groups = segs.filter((s) => s[0] === 'GS').map((s) => s[1]);
+    expect([...groups].sort()).toEqual(['PO', 'ZZ']);
+    const counts = Object.fromEntries(
+      segs.filter((s) => s[0] === 'GE').map((s, i) => [groups[i], s[1]]),
+    );
+    expect(counts).toEqual({ ZZ: '2', PO: '1' });
+    // Each group holds only its own sets.
+    let current = '';
+    for (const s of segs) {
+      if (s[0] === 'GS') current = s[1] ?? '';
+      if (s[0] === 'ST') expect(s[1]).toBe(current === 'ZZ' ? 'ZZ1' : '850');
+    }
+  });
+
   it('REQ-ENV-001 WP-306b Q-274 AC7 855 and 850 documents get a PR and a PO group in order of first use', async () => {
     const world = await mergeWorld(
       { kind: 'per-run' },
