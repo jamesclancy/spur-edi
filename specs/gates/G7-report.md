@@ -5,11 +5,13 @@ Spec refs: section 17 "Phase gates" G7 items 1 to 7; section 18 P8 (WP-801 to WP
 CR-131 (staging conditions deferred with G6-full); `docs/security/p8-review.md`;
 `docs/runbooks/g7-verification.md`
 
-The gatekeeper decides. You approve Gate G7 by merging this PR.
+The gatekeeper decides. You approve Gate G7 by merging the pull request of the gate-report run
+that fills in this template, not the pull request that adds the template (WP-838).
 
 This is the template WP-838 delivers. A gate-report run fills each **Result** field, the
 recommendation and the automated checks, and leaves every evidence line in place. Each evidence
-item names a test file in backticks, then `›` and the test name in double quotes, or names a
+item names a test file in backticks, then `›` and the title of a test or describe declaration in
+double quotes (a further `›` and quoted text names a case of that block's table), or names a
 runbook step (`G7-nn`);
 `tools/repo-checks/src/g7-evidence-check.ts` (in `pnpm repo:check`) fails when an item has none, a
 cited test is gone or skipped, or a cited step is not in the runbook. The items are the proof the
@@ -110,6 +112,7 @@ test verifier; the partner simulator only captures requests.
 - `apps/mcp/test/tools.test.ts` › "REQ-MCP-009 AC8 RATE_LIMITED from the API becomes a tool error that states the retry time"
 - `apps/api/test/rate-limit.test.ts` › "REQ-MCP-009 a tool call at the limit is RATE_LIMITED and still writes its mcp.tool_call row"
 - `apps/mcp/test/hosted-oauth.int.test.ts` › "WP-819 AC1 AC2 REQ-MCP-002 an access token of the issuer for the MCP audience starts a session and is forwarded; others get 401"
+- `apps/mcp/test/hosted.test.ts` › "WP-819 AC2 REQ-MCP-002 refused tokens" › "the wrong issuer"
 - `apps/mcp/test/hosted.test.ts` › "WP-819 AC3 a session bound to tenant A cannot reach tenant B"
 - Hosted, on staging: runbook step G7-06.
 

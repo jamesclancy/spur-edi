@@ -16,8 +16,9 @@ Follow-ups already on the [P7 backlog](../../specs/backlog/P7.md) or in the
 Each evidence item names a test file in backticks, then `›` and the test name in double quotes.
 `tools/repo-checks/src/g7-evidence-check.ts`
 runs in `pnpm repo:check` (CI, `verify (rest)`) and fails when a cited file is gone, a cited name
-is not in it, a cited test is skipped, or the file holds `.only(`; it also fails when a high or
-critical finding below is not fixed, or a medium one has no P8 backlog entry (WP-838 AC3).
+is not the title of a test or describe declaration in it, a cited test is skipped, or the file
+holds `.only(`; it also fails when a high or critical finding below is not fixed or is fixed with
+no test cited, or a medium one has no P8 backlog entry (WP-838 AC3).
 
 ## Severity scale
 
@@ -64,7 +65,7 @@ outcome, status and duration only.
 - `apps/api/test/sync.test.ts` › "CR-094 WP-821 an MCP request translates only when the tenant turned payload access on"
 - `apps/api/test/sync.test.ts` › "WP-821 AC6 no log line, metric or stored item holds the body or the outputs"
 
-Findings: P8-F01 (envelope passwords in outputs), P8-F12, P8-F20, P8-F21.
+Findings: P8-F01 (envelope passwords in outputs, fixed by WP-838b), P8-F12, P8-F20, P8-F21, P8-F24.
 
 ### Hosted MCP
 
@@ -235,14 +236,36 @@ Flows that may carry payload content, and the rule that governs each:
 | Logs and metrics of every P8 component | Never | AGENTS.md, WP-821 AC6, WP-820 AC5 |
 | Clones and new partner from a model (WP-827, WP-828) | Never; secrets and write-only fields are dropped | REQ-CH-004 |
 
+## Outside WP-838's list
+
+WP-838 names the entry points and trust boundaries above. Four other P8 surfaces are not in its
+list. The first round of this review did not cover them. A short read was added after the PR #33
+review, on the merged code; it is not a full review, and it found nothing new.
+
+- **WP-802 secret deletion**: looked at briefly. `deleteWebhookSecret` (`packages/graphql/src/webhooks.ts`)
+  and the alert-rule cleanup (`packages/graphql/src/alert-rules.ts`) delete a ref only under the
+  caller's own `webhook/<tenant>/` or `alert/<tenant>/` prefix and log a foreign ref without
+  deleting it. The worker side is P8-F06.
+- **WP-822 archive and restore**: looked at briefly. `archiveConfigItem` and `restoreConfigItem` need
+  the developer scope (`packages/graphql/src/schema/archive.ts`) and run under the tenant
+  (`apps/api/src/sources/archive.ts`), with an audit entry holding the archive state only. Bundle
+  import that restores archived items was not looked at.
+- **WP-829 go-live checklist**: looked at briefly. It is read-only and computed from existing
+  queries (WP-829), so it adds no mutation and no new data.
+- **WP-842 payload viewer**: looked at briefly, beyond its row in the flow table. Each load goes
+  through `Artifact.downloadUrl` (Operator scope, audited) with no retries or cache reuse
+  (`apps/web/src/components/payload/payload-viewer.tsx`), and the component sets no HTML from the
+  payload.
+
 ## Findings
 
-Status: **Fixed** (in this PR), **Tracked** (an entry in the P8 backlog follow-ups), **Accepted**
-(by an earlier decision, named). No finding is high or critical.
+Status: **Fixed** (in this PR, or by the named work package), **Tracked** (an entry in the P8
+backlog follow-ups), **Accepted** (by an earlier decision, named). No high or critical finding is
+open: P8-F01, the one high finding, is fixed by WP-838b (PR #38).
 
 | Id | Severity | Area | Finding | Status |
 | --- | --- | --- | --- | --- |
-| P8-F01 | Medium | Sync endpoints | Translate outputs are built with the real SecretStore, so an EDIFACT profile's recipient reference and application passwords appear in the answer. An Operator (or an Operator key) can read these write-only secrets (REQ-CH-004) for any route with a body they choose, with no audit row and no principal in the log line (`apps/api/src/sync.ts`, `packages/engine/src/envelope/step.ts`). Operators can already download real outbound files, but that path is audited. `dryRunRoute` does the same for Developers since WP-504c. | Tracked: P8 backlog "Placeholder envelope passwords in sync and dry-run outputs" |
+| P8-F01 | High | Sync endpoints | Translate outputs were built with the real SecretStore, so an EDIFACT profile's recipient reference and application passwords appeared in the answer. An Operator (or an Operator key) could read these write-only secrets (REQ-CH-004) for any route with a body they chose, with no audit row and no principal in the log line (`apps/api/src/sync.ts`, `packages/engine/src/envelope/step.ts`). `dryRunRoute` did the same for Developers since WP-504c. Rated high by the reviewer, agreed by the spec owner on 2026-12-31. Both paths now run over a read-only placeholder store, the `placeholders: true` label is accurate again, and the sync log line names the principal kind. | Fixed by WP-838b (PR #38): `apps/api/test/sync.test.ts` › "REQ-CH-004 WP-838b AC1 AC3 envelope passwords in the outputs are placeholders, never the stored values"; `apps/api/test/dry-run.test.ts` › "REQ-CH-004 WP-838b AC2 AC3 envelope passwords in the preview are placeholders, never the stored values"; `apps/api/test/placeholder-secrets.test.ts` › "REQ-CH-004 WP-838b AC4 every reference reads as the placeholder, fit for an envelope"; `apps/api/test/placeholder-secrets.test.ts` › "REQ-CH-004 WP-838b AC4 writes and deletes refuse". Remaining: P8 backlog "Low findings of the P8 security review" (P8-F24) |
 | P8-F02 | Medium | Invitation links | Pending invitations outlive the removal or demotion of the admin who sent them: `removeMember` touches the membership and keys only (`apps/api/src/sources/admin.ts`). An admin about to be removed can invite an address they control as Admin and come back within 7 days. Other admins see and can revoke the invitation, and it is audited. | Tracked: P8 backlog "Revoke an admin's pending invitations when they are removed or demoted" |
 | P8-F03 | Medium | Hosted MCP | Write tools cannot finish on the hosted Lambda: the confirmation request goes out on the `tools/call` response stream, which `hosted-lambda.ts` buffers whole, so the human never sees it and the call hangs until the function timeout; the answer would also need a second request to reach the same instance. Nothing runs without confirmation, but any Operator can hold an instance until the timeout and drop the sessions on it. No hosted test exercises elicitation. | Tracked: P8 backlog "Hosted MCP write tools on Lambda" |
 | P8-F04 | Low | Webhook delivery | The 4 KiB answer cap is per socket chunk (undici `dump` stops after the limit is passed), and response headers are capped only by undici's default (about 16 KiB). Nothing is kept or logged. | Tracked: P8 backlog "Low findings of the P8 security review" |
@@ -265,11 +288,12 @@ Status: **Fixed** (in this PR), **Tracked** (an entry in the P8 backlog follow-u
 | P8-F21 | Low | Sync endpoints | The sync paths are not in the shared cross-scope harness (`apps/api/test/cross-scope-paths.ts`); they are covered by dedicated tests in `apps/api/test/sync.test.ts`. | Tracked: P8 backlog "Low findings of the P8 security review" |
 | P8-F22 | Low | Scoped memberships | Evidence gaps, no product bug: no enumerated cross-tenant suite for the new P8 operations (coverage is spread over files); `setMemberScope` by another tenant's admin is tested only on the mock; no bearer user is sent over the rate limit end to end; the wrong-issuer and expired-token cases of the hosted server have only a template title; the no-tenant-field test lists tools as a Viewer, so it does not see the write and payload tools. | Tracked: P8 backlog "Low findings of the P8 security review" |
 | P8-F23 | Low | Licenses | No test named the MCP SDK in the license gate (G7 item 5). | Fixed in this PR: `tools/repo-checks/test/license-check.test.ts` › "section 17 G7 item 5 WP-838 the license gate scans the MCP SDK and its license is allowed" |
+| P8-F24 | Low | Sync endpoints | Follow-ups of the P8-F01 fix (WP-838b): sync translate and validate calls still write no audit row (the log line now names the principal kind, never its id), and the doc comment on `DryRunDeps.scratch` in `packages/engine/src/dry-run/index.ts` still says its secrets "may be the real ones" where it should say a caller that returns outputs must pass placeholders. | Tracked: P8 backlog "Low findings of the P8 security review" |
 
-Why P8-F01 is medium and not high: an Operator can already read the same passwords in any
-delivered EDIFACT file through the audited download, and the sync call answers only to the
-caller. What is missing is the audit and the principal, and REQ-CH-004 says secrets are write-only.
-The reviewer may raise it to high; it then blocks G7 until the follow-up lands.
+Why P8-F01 is high: the scale above rates high any secret returned to anyone, and REQ-CH-004 says
+the API never returns secrets. The audited download of a delivered file does not cover routes that
+never sent one, and the sync call left no audit row. The reviewer raised it from medium, the spec
+owner agreed on 2026-12-31, and WP-838b fixed it before this review merged.
 
 ## Open risks
 
