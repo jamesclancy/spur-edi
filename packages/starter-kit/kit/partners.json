@@ -1,0 +1,29 @@
+[
+  {
+    "ackSlaMinutes": null,
+    "active": true,
+    "attributes": {},
+    "code": "KIT-HOME",
+    "identifiers": [{ "qualifier": "ZZ", "standard": "x12", "value": "KITHOME" }],
+    "isSelf": true,
+    "name": "Kit Home (self)"
+  },
+  {
+    "ackSlaMinutes": null,
+    "active": true,
+    "attributes": {},
+    "code": "KIT-NORTH",
+    "identifiers": [{ "qualifier": "ZZ", "standard": "x12", "value": "KITNORTH" }],
+    "isSelf": false,
+    "name": "Kit North Buyer"
+  },
+  {
+    "ackSlaMinutes": null,
+    "active": true,
+    "attributes": {},
+    "code": "KIT-SOUTH",
+    "identifiers": [{ "qualifier": "ZZ", "standard": "x12", "value": "KITSOUTH" }],
+    "isSelf": false,
+    "name": "Kit South Buyer"
+  }
+]

@@ -1,0 +1,7 @@
+[
+  { "messageType": "kit_order_v1", "sample": "csv/acme_order_v1.sample.yaml" },
+  { "messageType": "kit_order_v1", "sample": "fixed/acme_order_v1.sample.yaml" },
+  { "messageType": "kit_order_v1", "sample": "json/acme_order_v1.sample.json" },
+  { "messageType": "kit_order_v1", "sample": "xml/acme_order_v1.sample.yaml" },
+  { "messageType": "ZZ_DEMO_ORDER", "sample": "x12/ZZ_DEMO_ORDER.sample.yaml" }
+]
