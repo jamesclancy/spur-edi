@@ -102,6 +102,44 @@ describe('rendering', () => {
     expect(page.body).not.toContain('img.png');
   });
 
+  it('WP-903 deliverable 2 explicit anchors on headings and table cells', () => {
+    const md = [
+      '# T',
+      '',
+      '## Inbound settings {#sftp-in}',
+      '',
+      '| Field | Type |',
+      '| --- | --- |',
+      '| {#sftp-in-host} `host` | string |',
+      '| {#PARSE_SYNTAX} plain | x |',
+      '| {not an anchor} | y |',
+      '',
+      '## sftp-in',
+      '',
+      'See [host](#sftp-in-host).',
+    ].join('\n');
+    const page = renderPage('p.md', md);
+    expect(page.problems).toEqual([]);
+    expect(page.headings.map((h) => [h.text, h.slug])).toEqual([
+      ['T', 't'],
+      ['Inbound settings', 'sftp-in'],
+      ['sftp-in', 'sftp-in-1'],
+    ]);
+    expect(page.anchors).toEqual(['t', 'sftp-in', 'sftp-in-host', 'PARSE_SYNTAX', 'sftp-in-1']);
+    expect(page.body).toContain('<h2 id="sftp-in">Inbound settings</h2>');
+    expect(page.body).toContain('<td><span id="sftp-in-host"></span><code>host</code></td>');
+    expect(page.body).toContain('<td><span id="PARSE_SYNTAX"></span>plain</td>');
+    expect(page.body).toContain('<td>{not an anchor}</td>');
+  });
+
+  it('WP-903 deliverable 2 a repeated explicit anchor is a problem', () => {
+    const md = '# T\n\n## A {#x}\n\n| F |\n| - |\n| {#x} a |\n\n## B {#t}\n';
+    expect(renderPage('p.md', md).problems).toEqual([
+      'p.md:7: anchor #x is used more than once',
+      'p.md:9: anchor #t is used more than once',
+    ]);
+  });
+
   it('WP-901 resolves paths inside the guide only', () => {
     expect(resolveRelative('a/b.md', './c/../d.md')).toBe('a/d.md');
     expect(resolveRelative('b.md', '../d.md')).toBeUndefined();

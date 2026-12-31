@@ -8,7 +8,8 @@
   "scripts": {
     "build": "node src/cli/build.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen": "node src/cli/gen.ts"
   },
   "dependencies": {
     "marked": "catalog:",
@@ -18,6 +19,7 @@
   "devDependencies": {
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/form-schemas": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
