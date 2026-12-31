@@ -17,7 +17,9 @@ import {
 } from '@xyflow/react';
 import {
   type DragEvent,
+  type FocusEvent,
   type FormEvent,
+  type KeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -37,34 +39,37 @@ import {
   NODE_WIDTH,
   parseHandleData,
   scopeOptions,
-  writeField,
 } from '../../lib/mappings/canvas';
-import type { CodeListOption } from '../../lib/mappings/canvas-forms';
+import {
+  commandFor,
+  edgeName,
+  focusOrder,
+  KIND_NAME,
+  moveFocus,
+  nodeName,
+} from '../../lib/mappings/canvas-a11y';
+import {
+  type CodeListOption,
+  lineSourceOptions,
+  mappingLineEdit,
+} from '../../lib/mappings/canvas-forms';
 import type { StudioGrammars } from '../../lib/mappings/docs';
 import { HANDLE_MIME } from '../../lib/mappings/handles';
+import { CanvasHelp } from './canvas-help';
+import { CanvasLoopForm } from './canvas-loop-form';
 import { CanvasStepForm } from './canvas-step-form';
 
 // Type aliases, not interfaces: React Flow node data must be assignable to Record<string, unknown>.
 type CardData = {
   node: CanvasNode;
   editable: boolean;
+  /** Chosen with Space as the map command's input or output field. */
+  chosen?: 'input' | 'output';
   onDropField: (node: CanvasNode, event: DragEvent<HTMLElement>) => void;
   onEditInCode: (node: CanvasNode) => void;
 };
 type CardNode = Node<CardData, 'card'>;
 
-const KIND_NAME: Record<CanvasKind, string> = {
-  read: 'read',
-  context: 'context value',
-  function: 'function',
-  variable: 'variable',
-  loop: 'loop',
-  guard: 'guard',
-  action: 'action',
-  return: 'return',
-  code: 'code, read-only',
-  target: 'output field',
-};
 const KIND_STYLE: Record<CanvasKind, string> = {
   read: 'border-l-4 border-l-accent',
   context: 'border-l-4 border-l-accent border-dotted',
@@ -87,7 +92,7 @@ const droppable = (node: CanvasNode) => node.kind === 'target' && node.address?.
 const fieldSource = (node: CanvasNode) => node.kind === 'read' && node.address?.field !== undefined;
 
 function Card({ data }: NodeProps<CardNode>) {
-  const { node, editable, onDropField, onEditInCode } = data;
+  const { node, editable, chosen, onDropField, onEditInCode } = data;
   const accepts = editable && droppable(node);
   return (
     <article
@@ -95,7 +100,7 @@ function Card({ data }: NodeProps<CardNode>) {
       data-kind={node.kind}
       data-step={node.step}
       data-label={node.label}
-      aria-label={`Step ${node.step}, ${KIND_NAME[node.kind]}: ${node.label}${node.order ? `, order-bound (${node.order})` : ''}`}
+      data-chosen={chosen}
       onDragOver={(e) => {
         if (!accepts || !Array.from(e.dataTransfer.types).includes(HANDLE_MIME)) return;
         e.preventDefault();
@@ -108,6 +113,7 @@ function Card({ data }: NodeProps<CardNode>) {
       className={cn(
         'flex flex-col gap-0.5 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg shadow-sm',
         KIND_STYLE[node.kind],
+        chosen && 'outline-2 outline-offset-2 outline-accent',
       )}
     >
       {node.kind !== 'read' && (
@@ -127,6 +133,7 @@ function Card({ data }: NodeProps<CardNode>) {
         </span>
       )}
       {node.order && <span className="truncate font-semibold">Order-bound: {node.order}</span>}
+      {chosen && <span className="font-semibold">Chosen as the {chosen} field</span>}
       {node.code && (
         <button
           type="button"
@@ -183,6 +190,9 @@ export interface MappingCanvasProps {
  * mapping line in that field's scope. The step list moves and removes steps, offering only moves
  * that keep every variable before its use; it and the "Add a mapping line" form are the keyboard
  * alternatives to dragging (REQ-WEB-007). Every edit goes through the graph library.
+ *
+ * WP-836: the nodes are one roving tab stop named by kind, path and step; the canvas answers the
+ * shortcuts of canvas-a11y.ts (listed in its help dialog), and the status line announces edits.
  */
 export function MappingCanvas({
   graph,
@@ -195,6 +205,7 @@ export function MappingCanvas({
   const [message, setMessage] = useState('');
   const editable = onChange !== undefined;
   const ids = useId();
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const apply = useCallback(
     (result: EditResult, done: string): boolean => {
@@ -261,20 +272,82 @@ export function MappingCanvas({
     [editInCode],
   );
 
+  const options = useMemo(() => fieldOptions(canvas, grammars), [canvas, grammars]);
+  const sources = useMemo(() => lineSourceOptions(graph), [graph]);
+  const scopes = useMemo(() => scopeOptions(canvas), [canvas]);
+  const [input, setInput] = useState('');
+  const [output, setOutput] = useState('');
+  const [filter, setFilter] = useState('');
+  const [scopeKey, setScopeKey] = useState('');
+
+  // Keyboard (WP-836): one node is in the tab order (a roving tab stop), the arrow keys move it in
+  // step order, and after an edit focus goes to the moved step or to the node in the removed
+  // one's place (WCAG 2.4.3).
+  const flow = useRef<HTMLDivElement>(null);
+  const order = useMemo(() => focusOrder(canvas.nodes), [canvas]);
+  const [active, setActive] = useState<string | null>(null);
+  const current = active !== null && order.includes(active) ? active : (order[0] ?? null);
+  const wanted = useRef<{ id?: string; at?: string; index?: number } | null>(null);
+  useEffect(() => {
+    const want = wanted.current;
+    if (!want) return;
+    const byAt = canvas.nodes.find((n) => n.at.join('.') === want.at)?.id;
+    const byIndex =
+      want.index === undefined ? undefined : order[Math.min(want.index, order.length - 1)];
+    const id =
+      (want.id !== undefined && order.includes(want.id) ? want.id : undefined) ?? byAt ?? byIndex;
+    if (id === undefined) {
+      wanted.current = null;
+      return;
+    }
+    if (id !== current) {
+      setActive(id);
+      return;
+    }
+    wanted.current = null;
+    const el = flow.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+    // React Flow gives the node its tabindex from its store a render later; until then the node
+    // takes focus through tabindex -1, which React Flow then replaces with 0.
+    if (el && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+    el?.focus();
+  });
+
   const nodes = useMemo(
     (): CardNode[] =>
-      canvas.nodes.map((node) => ({
-        id: node.id,
-        type: 'card',
-        position: node.position,
-        initialWidth: NODE_WIDTH,
-        initialHeight: NODE_HEIGHT,
-        data: { node, editable, onDropField, onEditInCode: onEditNode },
-      })),
-    [canvas, editable, onDropField, onEditNode],
+      canvas.nodes.map((node) => {
+        const pick = node.kind === 'read' ? 'input' : 'output';
+        const key =
+          node.address?.field === undefined ? null : `${node.address.path} · ${node.address.field}`;
+        const isChosen = key !== null && (pick === 'input' ? key === input : key === output);
+        return {
+          id: node.id,
+          type: 'card',
+          position: node.position,
+          initialWidth: NODE_WIDTH,
+          initialHeight: NODE_HEIGHT,
+          ariaLabel: nodeName(node),
+          focusable: node.id === current,
+          domAttributes: { 'aria-describedby': `${ids}-keys` },
+          data: {
+            node,
+            editable,
+            ...(isChosen && (node.kind === 'read' || node.kind === 'target')
+              ? { chosen: pick }
+              : {}),
+            onDropField,
+            onEditInCode: onEditNode,
+          },
+        };
+      }),
+    [canvas, editable, onDropField, onEditNode, current, ids, input, output],
   );
   const edges = useMemo(
-    (): Edge[] => canvas.edges.map((e) => ({ ...e, markerEnd: { type: MarkerType.ArrowClosed } })),
+    (): Edge[] =>
+      canvas.edges.map((e) => ({
+        ...e,
+        ariaLabel: edgeName(e, canvas.nodes),
+        markerEnd: { type: MarkerType.ArrowClosed },
+      })),
     [canvas],
   );
 
@@ -286,25 +359,110 @@ export function MappingCanvas({
     );
   };
 
-  const options = useMemo(() => fieldOptions(canvas, grammars), [canvas, grammars]);
-  const scopes = useMemo(() => scopeOptions(canvas), [canvas]);
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const [scopeKey, setScopeKey] = useState('');
-
+  const addLine = () => {
+    const scope = scopes.find((s) => s.key === scopeKey) ?? scopes[0];
+    const from =
+      options.inputs.find((o) => o.key === input)?.label ??
+      [...sources.variables, ...sources.context].find((o) => o.value === input)?.label;
+    const to = options.outputs.find((o) => o.key === output)?.label;
+    apply(
+      mappingLineEdit(graph, canvas, grammars, {
+        input,
+        output,
+        scope: scope?.scope ?? [],
+        filter,
+      }),
+      `Added a mapping line from ${from ?? input} to ${to ?? output}.`,
+    );
+  };
   const onAdd = (event: FormEvent) => {
     event.preventDefault();
-    const from = options.inputs.find((o) => o.key === input);
-    const to = options.outputs.find((o) => o.key === output);
-    const scope = scopes.find((s) => s.key === scopeKey) ?? scopes[0];
-    if (!from || !to || !scope) {
-      setMessage('Choose an input field and an output field.');
+    addLine();
+  };
+
+  /** Space on a node: an input field node becomes the input, an output field node the output. */
+  const choose = (node: CanvasNode) => {
+    if (!editable) {
+      setMessage('The canvas is read-only.');
       return;
     }
-    apply(
-      writeField(graph, scope.scope, from, to),
-      `Added a mapping line from ${from.label} to ${to.label}.`,
-    );
+    const field = node.address?.field;
+    if (field === undefined || (node.kind !== 'read' && node.kind !== 'target')) {
+      setMessage('Only input field and output field nodes can be chosen.');
+      return;
+    }
+    const key = `${node.address?.path} · ${field}`;
+    if (node.kind === 'read') {
+      setInput(key);
+      setFilter('');
+      setMessage(`Chose ${key} as the input field.`);
+    } else {
+      setOutput(key);
+      setScopeKey(node.scope.join('.'));
+      setMessage(`Chose ${key} as the output field. Press M to map.`);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const command = commandFor(event);
+    if (command === null) return;
+    if (command === 'help') {
+      event.preventDefault();
+      setHelpOpen(true);
+      return;
+    }
+    if (command === 'map') {
+      if (!editable) return;
+      event.preventDefault();
+      addLine();
+      return;
+    }
+    const el = event.target as HTMLElement;
+    if (!el.classList.contains('react-flow__node')) return;
+    const node = canvas.nodes.find((n) => n.id === el.dataset.id);
+    if (!node) return;
+    event.preventDefault();
+    const at = node.at;
+    switch (command) {
+      case 'next':
+      case 'previous':
+      case 'first':
+      case 'last': {
+        const to = moveFocus(order, node.id, command);
+        if (to !== undefined) wanted.current = { id: to };
+        setActive(to ?? null);
+        return;
+      }
+      case 'open':
+        if (node.code) onEditNode(node);
+        else list.current?.querySelector<HTMLElement>(`li[data-at="${at.join('.')}"]`)?.focus();
+        return;
+      case 'select':
+        choose(node);
+        return;
+      case 'remove':
+        if (!editable) return;
+        if (apply(removeStep(graph, at), `Removed step ${node.step}.`)) {
+          wanted.current = { index: order.indexOf(node.id) };
+        }
+        return;
+      case 'up':
+      case 'down': {
+        if (!editable) return;
+        const i = at.at(-1) as number;
+        const to = [...at.slice(0, -1), command === 'up' ? i - 1 : i + 1];
+        if (
+          apply(moveStep(graph, at, to.at(-1) as number), `Moved step ${node.step} ${command}.`)
+        ) {
+          wanted.current = { at: to.join('.') };
+        }
+        return;
+      }
+    }
+  };
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const el = event.target as HTMLElement;
+    if (el.classList.contains('react-flow__node') && el.dataset.id) setActive(el.dataset.id);
   };
 
   return (
@@ -313,12 +471,24 @@ export function MappingCanvas({
         Inputs and context values on the left, then functions, then steps (variables, loops, guards,
         actions and grey read-only code), output fields on the right; each node shows its step
         number, and order-bound steps say so. Drag an input field onto an output field to add a
-        mapping line. From the keyboard, use the step list and the forms below the canvas. Steps
-        move only in scripts with no code and no calls the canvas can't check.
+        mapping line. From the keyboard, Tab to the canvas and move between nodes in step order with
+        the arrow keys, or use the step list and the forms below the canvas. Steps move only in
+        scripts with no code and no calls the canvas can't check.
       </p>
+      <p id={`${ids}-keys`} className="sr-only">
+        {editable
+          ? 'Arrow keys: next or previous node. Enter: open. Space: choose the field. M: map. Delete: remove. Alt and arrow: move. Question mark: all shortcuts.'
+          : 'Arrow keys: next or previous node. Enter: open. Question mark: all shortcuts.'}
+      </p>
+      <CanvasHelp open={helpOpen} onOpenChange={setHelpOpen} editable={editable} />
+      {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
       <div
+        ref={flow}
         data-testid="mapping-canvas"
         aria-describedby={`${ids}-hint`}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
         className="h-[560px] rounded-md border border-border bg-bg"
       >
         <ReactFlow
@@ -327,9 +497,16 @@ export function MappingCanvas({
           nodeTypes={nodeTypes}
           nodesDraggable={false}
           nodesConnectable={editable}
-          nodesFocusable={false}
+          nodesFocusable
           edgesFocusable={false}
           elementsSelectable={false}
+          // The canvas's own keys (canvas-a11y.ts) replace React Flow's: no Space panning, no
+          // Backspace deleting, no arrow keys moving a node's position.
+          disableKeyboardA11y
+          deleteKeyCode={null}
+          panActivationKeyCode={null}
+          selectionKeyCode={null}
+          multiSelectionKeyCode={null}
           isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
           onConnect={onConnect}
           // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
@@ -361,8 +538,37 @@ export function MappingCanvas({
                   {o.label}
                 </option>
               ))}
+              {sources.variables.length > 0 && (
+                <optgroup label="Variables">
+                  {sources.variables.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Context values">
+                {sources.context.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
+          <span className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-filter`}>Only where (optional)</label>
+            <input
+              id={`${ids}-filter`}
+              className={select}
+              value={filter}
+              aria-describedby={`${ids}-filter-hint`}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <span id={`${ids}-filter-hint`} className="text-xs text-fg-muted">
+              A qualifier of the input field's segment, such as C186.6063=21.
+            </span>
+          </span>
           <label className="flex flex-col gap-1">
             Output field
             <select className={select} value={output} onChange={(e) => setOutput(e.target.value)}>
@@ -390,6 +596,14 @@ export function MappingCanvas({
           </label>
           <Button type="submit">Add mapping line</Button>
         </form>
+      )}
+      {editable && (
+        <CanvasLoopForm
+          graph={graph}
+          canvas={canvas}
+          {...(grammars ? { grammars } : {})}
+          onApply={apply}
+        />
       )}
       {editable && (
         <CanvasStepForm

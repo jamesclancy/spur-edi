@@ -82,7 +82,10 @@ describe('WP-833 AC1 the canvas shows the section 10 graph', () => {
     );
     const bgm = card('BGM · 1004');
     expect(bgm.textContent).toContain('2');
-    expect(bgm.getAttribute('aria-label')).toBe('Step 2, read: BGM · 1004');
+    // WP-836: the name is on React Flow's focusable node element.
+    expect(bgm.closest('.react-flow__node')?.getAttribute('aria-label')).toBe(
+      'Step 2, read: BGM · 1004',
+    );
     expect(card('lines/line · item').textContent).toContain('in for each SG25');
     for (const c of cards()) {
       expect(c.closest('.react-flow__node')?.getAttribute('style')).toContain('visible');

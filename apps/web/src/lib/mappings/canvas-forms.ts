@@ -10,11 +10,14 @@ import {
   addAction,
   addBinding,
   addGuard,
+  addWrite,
+  buildValue,
   CONTEXT_VALUES,
   type Condition,
   type EditResult,
   type FunctionSpec,
   type GuardStop,
+  isEditFailure,
   listSteps,
   type MappingGraph,
   type StepPath,
@@ -22,7 +25,7 @@ import {
 } from '@spur/mapping-graph';
 import { z } from 'zod';
 import type { Canvas } from './canvas';
-import { fieldOptions } from './canvas';
+import { fieldOptions, repeatingGroup, withFilter, writeField } from './canvas';
 import type { StudioGrammars } from './docs';
 
 /** A tenant code list, as the `codeLists` query gives it. */
@@ -67,7 +70,7 @@ export interface FormField {
 }
 
 const option = (value: string, label = value) => ({ value, label });
-const CONTEXT_LABEL: Record<(typeof CONTEXT_VALUES)[number], string> = {
+export const CONTEXT_LABEL: Record<(typeof CONTEXT_VALUES)[number], string> = {
   'route.code': 'Route code',
   'partners.from.code': 'Sending partner code',
   'partners.to.code': 'Receiving partner code',
@@ -397,4 +400,65 @@ export function positionOptions(
       .filter((s) => s.at.slice(0, -1).join('.') === key)
       .map((s) => option(String(s.at.at(-1)), `Before step ${s.number}: ${s.text}`)),
   ];
+}
+
+/**
+ * What else the "Add a mapping line" form can write to an output field besides an input field
+ * (WP-836 AC1): a variable, such as a formatted date, or a context value, such as the sending
+ * partner's code. Keys start `var:` and `ctx:`; input fields keep their plain keys.
+ */
+export function lineSourceOptions(graph: MappingGraph): {
+  variables: Array<{ value: string; label: string }>;
+  context: Array<{ value: string; label: string }>;
+} {
+  return {
+    variables: variableNames(graph).map((n) => option(`var:${n}`, n)),
+    context: CONTEXT_VALUES.map((c) => option(`ctx:${c}`, CONTEXT_LABEL[c])),
+  };
+}
+
+/**
+ * The edit of the "Add a mapping line" form and of the canvas's map command: the chosen input
+ * field (with an optional qualifier filter), variable or context value written to the chosen
+ * * output field in `scope`. Inside a loop, a new write adds the output's repeating group per item,
+ * as section 10's `out.add('lines').add('line', …)` does (SPEC-Q-1111).
+ */
+export function mappingLineEdit(
+  graph: MappingGraph,
+  canvas: Canvas,
+  grammars: StudioGrammars | undefined,
+  input: { input: string; output: string; scope: StepPath; filter?: string },
+): EditResult {
+  const fail = (reason: string): EditResult => ({ kind: 'failure', reason });
+  const { inputs, outputs } = fieldOptions(canvas, grammars);
+  const to = outputs.find((o) => o.key === input.output);
+  if (!to || input.input === '') return fail('Choose an input field and an output field');
+  const target = { path: to.path, field: to.field };
+  const repeat = input.scope.length > 0 ? repeatingGroup(grammars?.to, to.path) : undefined;
+  const filter = input.filter?.trim() ?? '';
+  const sep = input.input.indexOf(':');
+  const [kind, rest] = [input.input.slice(0, sep), input.input.slice(sep + 1)];
+  const context = CONTEXT_VALUES.find((c) => c === rest);
+  const spec: ValueSpec | null =
+    kind === 'var' && variableNames(graph).includes(rest)
+      ? { kind: 'variable', name: rest }
+      : kind === 'ctx' && context
+        ? { kind: 'context', name: context }
+        : null;
+  if (spec) {
+    if (filter !== '') return fail('Only an input field takes a filter');
+    const value = buildValue(graph, { scope: input.scope, value: spec });
+    if (isEditFailure(value)) return value;
+    return addWrite(graph, {
+      scope: input.scope,
+      to: target,
+      value,
+      ...(repeat === undefined ? {} : { repeat }),
+    });
+  }
+  const from = inputs.find((o) => o.key === input.input);
+  if (!from) return fail('Choose an input field and an output field');
+  const path = filter === '' ? from.path : withFilter(from.path, filter);
+  if (typeof path !== 'string') return path;
+  return writeField(graph, input.scope, { path, field: from.field }, target, undefined, repeat);
 }

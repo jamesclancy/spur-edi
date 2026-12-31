@@ -1,10 +1,11 @@
 // WP-835 the studio's Code and Visual tabs in the built console against the WP-008 mock API: a
 // smoke of switching tabs over one draft, and the parser chunk (Q-970) loading only when the
-// Visual tab opens. The mock's grammar bodies are placeholders, so MappingGrammars is answered with
-// the packages/grammar-packs samples and the draft is the section 10 example, as in mappings.spec.
+// Visual tab opens; WP-836: the canvas by keyboard, and axe on the Visual tab in both themes. The
+// mock's grammar bodies are placeholders, so MappingGrammars is answered with the
+// packages/grammar-packs samples and the draft is the section 10 example, as in mappings.spec.
 import { expect, type Page, test } from '@playwright/test';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
-import { signIn, watchCspViolations } from './helpers.ts';
+import { axeBlocking, signIn, watchCspViolations } from './helpers.ts';
 
 /** MOCK_TEST_IDS.mapping in packages/graphql/src/mocks/mapping-tests.ts. */
 const MAPPING_ID = 'f1000000-0000-4000-8000-000000000002';
@@ -115,3 +116,79 @@ test('WP-835 AC1 a canvas edit shows in the Code tab, and a code edit shows on t
     page.getByRole('list', { name: 'Step order' }).getByText(/const extra = po;/),
   ).toBeVisible();
 });
+
+/** Presses ArrowDown on the canvas until the focused node has `name`; fails after `max` presses. */
+async function arrowTo(page: Page, name: string, max = 60): Promise<void> {
+  for (let i = 0; i < max; i += 1) {
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    if (focused === name) return;
+    await page.keyboard.press('ArrowDown');
+  }
+  throw new Error(`no node named ${name} in step order`);
+}
+
+async function openVisual(page: Page): Promise<void> {
+  await mockStudio(page);
+  await page.goto(studioPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  await page.getByRole('tab', { name: 'Visual' }).click();
+  await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: 30_000 });
+}
+
+test('WP-836 AC1 the canvas by keyboard: arrows in step order, Space, Space and M map a field', async ({
+  page,
+}) => {
+  test.slow();
+  await openVisual(page);
+  // One node is the canvas's tab stop; the arrow keys walk the rest in step order.
+  const stop = page.locator('.react-flow__node[tabindex="0"]');
+  await expect(stop).toHaveCount(1);
+  await stop.focus();
+  await expect(stop).toHaveAttribute('aria-label', 'Step 1, variable: out');
+  await arrowTo(page, 'Step 2, read: BGM · 1004');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status').filter({ hasText: 'as the input field' })).toBeVisible();
+  await arrowTo(page, 'Step 4, output field: header · orderNumber');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('m');
+  await expect(
+    page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
+  ).toBeVisible();
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  // Edges are named by the nodes they join (deliverable 2).
+  await expect(page.locator('.react-flow__edge').first()).toHaveAttribute(
+    'aria-label',
+    /^From step \d+ /,
+  );
+  // `?` lists the shortcuts; Escape closes the list.
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await page.keyboard.press('?');
+  const help = page.getByRole('dialog', { name: 'Canvas keyboard shortcuts' });
+  await expect(help.getByRole('row')).toHaveCount(12);
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Code' }).click();
+  await expect(
+    page.getByTestId('mapping-code').locator('.view-line').filter({
+      hasText: "orderNumber: inn.value('BGM', '1004'),",
+    }),
+  ).toHaveCount(1);
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`WP-836 AC2 REQ-WEB-007 the studio with the Visual tab open has no serious axe issue (${theme})`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.emulateMedia({ colorScheme: theme });
+    await openVisual(page);
+    expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+      theme === 'dark',
+    );
+    await axeBlocking(page, `studio, Visual tab (${theme})`);
+    await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+    await page.getByRole('dialog', { name: 'Canvas keyboard shortcuts' }).waitFor();
+    await axeBlocking(page, `canvas shortcuts dialog (${theme})`, '[role="dialog"]');
+  });
+}

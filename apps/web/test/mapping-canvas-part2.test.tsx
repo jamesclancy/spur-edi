@@ -65,7 +65,7 @@ describe('WP-834 AC3 code nodes are grey, read-only and open the Code tab at the
     expect(codes).toHaveLength(2);
     const [state] = codes as [HTMLElement];
     expect(state.className).toContain('bg-muted');
-    expect(state.getAttribute('aria-label')).toMatch(
+    expect(state.closest('.react-flow__node')?.getAttribute('aria-label')).toMatch(
       /^Step 4, code, read-only: ctx\.state\.get<string>/,
     );
     expect(state.textContent).toContain("ctx.state.get<string>('demo-orders', sender)");

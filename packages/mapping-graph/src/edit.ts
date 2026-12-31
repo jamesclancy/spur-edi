@@ -507,13 +507,22 @@ function joinWrite(
  * where a second `add` would add a record per item, or an `add`) the edit is refused with the
  * reason. So is a drop onto a field whose own value holds other fields (a composite or repeats),
  * which a single value cannot replace.
+ *
+ * SPEC-Q-1111 `repeat` (WP-836) names the repeating output group a new write inside a loop adds per
+ * item, `lines` for `lines/line`: `out.add('lines').add('line', {...})`, as section 10 writes it.
+ * `add` reuses the parents of its path that are there, so without it every item's record lands in
+ * the first item's group. It must be the output path or a group above it; the grammar knows which
+ * group repeats, so the caller (the studio) gives it.
  */
 export function addWrite(
   graph: MappingGraph,
-  edit: { scope: StepPath; to: FieldAddress; value: Expr; write?: StepPath },
+  edit: { scope: StepPath; to: FieldAddress; value: Expr; write?: StepPath; repeat?: string },
 ): EditResult {
-  const { scope, to, value, write: target } = edit;
+  const { scope, to, value, write: target, repeat } = edit;
   if (to.path === '' || to.field === '') return fail('An output path and field are needed');
+  if (repeat !== undefined && repeat !== to.path && !to.path.startsWith(`${repeat}/`)) {
+    return fail(`${repeat} is not ${to.path} or a group above it`);
+  }
   if (badKey(to.field)) return fail('A field named __proto__ cannot be written from the canvas');
   if (!FIELD.test(to.field)) return fail(`"${to.field}" is not a field address`);
   const body = stepsIn(graph, scope);
@@ -587,7 +596,14 @@ export function addWrite(
   }
   const method = scope.length === 0 ? 'set' : 'add';
   const fields = withField({ kind: 'object', fields: [] }, to.field, value) as ObjectExpr;
-  const step: Step = { kind: 'effect', expr: call(receiver, method, [lit(to.path), fields]) };
+  const split = method === 'add' && repeat !== undefined && repeat !== to.path;
+  const expr = split
+    ? call(call(receiver, 'add', [lit(repeat)]), 'add', [
+        lit(to.path.slice(repeat.length + 1)),
+        fields,
+      ])
+    : call(receiver, method, [lit(to.path), fields]);
+  const step: Step = { kind: 'effect', expr };
   return insert(graph, scope, step, existing ? existing.index + 1 : undefined);
 }
 

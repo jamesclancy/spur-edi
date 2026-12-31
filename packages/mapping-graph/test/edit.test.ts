@@ -728,6 +728,66 @@ describe('WP-833 AC3 inside a loop scope a write reads relative to the loop item
     );
   });
 
+  it('WP-836 AC1 REQ-WEB-015 Q-1111 a new loop write with repeat adds the repeating group per item; all 3 cases pass', async () => {
+    let graph = graphOf(
+      mapping(
+        [
+          '    const out = ctx.newDoc();',
+          "    const po = inn.require('BGM', '1004');",
+          '    ctx.setBusinessRef(po);',
+          "    out.set('header', {",
+          '      orderNumber: po,',
+          "      orderDate: ctx.fmt.date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'ISO'),",
+          '      buyer: { id: ctx.partners.from.code },',
+          '    });',
+          "    for (const sg of inn.all('SG25')) {",
+          "      if (!sg.one('QTY[C186.6063=21]')) return ctx.fail('NO_ORDER_QTY', 'no ordered quantity');",
+          '    }',
+          '    return out;',
+        ].join('\n'),
+      ),
+    );
+    const add = (field: string, path: string, from: string) =>
+      ok(
+        addWrite(graph, {
+          scope: [4],
+          to: { path: 'lines/line', field },
+          value: read(graph, [4], path, from),
+          repeat: 'lines',
+        }),
+      );
+    graph = add('lineNumber', 'SG25/LIN', '1082');
+    graph = add('item', 'SG25/LIN', 'C212.7140');
+    graph = add('quantity', 'SG25/QTY[C186.6063=21]', 'C186.6060');
+    const loop = graph.body[4];
+    if (loop?.kind !== 'loop') throw new Error('no loop');
+    // One write per item after the guard, the later fields joined into it.
+    expect(loop.body).toHaveLength(2);
+    expect(printStep(loop.body[1] as never)).toBe(
+      "out.add('lines').add('line', {\n  lineNumber: sg.one('LIN')?.get('1082'),\n" +
+        "  item: sg.one('LIN')?.get('C212.7140'),\n" +
+        "  quantity: sg.one('QTY[C186.6063=21]')?.get('C186.6060'),\n});",
+    );
+    await compiles(graph);
+    roundTrips(graph);
+    await passesSection10Cases(graph);
+  });
+
+  it('WP-836 Q-1111 repeat must be the output path or a group above it; equal to the path it changes nothing', () => {
+    const graph = section10();
+    const value = read(graph, [4], 'SG25/LIN', '1082');
+    const to = { path: 'notes/note', field: 'text' };
+    expect(addWrite(graph, { scope: [4], to, value, repeat: 'lines' })).toMatchObject({
+      kind: 'failure',
+    });
+    expect(addWrite(graph, { scope: [4], to, value, repeat: 'notes/no' })).toMatchObject({
+      kind: 'failure',
+    });
+    expect(ok(addWrite(graph, { scope: [4], to, value, repeat: 'notes/note' }))).toEqual(
+      ok(addWrite(graph, { scope: [4], to, value })),
+    );
+  });
+
   it('WP-833 AC3 a field of the loop node itself reads item.get, and a path outside reads inn.value', () => {
     const graph = graphOf(
       mapping(
