@@ -1,0 +1,18 @@
+[
+  {
+    "header": {
+      "orderNumber": "PO-8003",
+      "orderDate": "2026-12-22",
+      "buyer": { "name": "Corner Shop" }
+    },
+    "lines": [{ "lineNumber": 1, "item": "WIDGET-9", "quantity": 4 }]
+  },
+  {
+    "header": {
+      "orderNumber": "PO-8004",
+      "orderDate": "2026-12-22",
+      "buyer": { "name": "Valley Traders" }
+    },
+    "lines": [{ "lineNumber": 1, "item": "GADGET-3", "quantity": 2 }]
+  }
+]

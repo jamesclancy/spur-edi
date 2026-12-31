@@ -1,0 +1,4 @@
+{
+  "header": { "orderNumber": "SO-2027-000001", "orderDate": "2026-12-31" },
+  "lines": [{ "lineNumber": 1, "item": "WIDGET-9", "quantity": 4 }]
+}

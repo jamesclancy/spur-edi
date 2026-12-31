@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { computeCriticalPath } from "./critical-path.mjs";
+import { byId, computeCriticalPath } from "./critical-path.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wp = (id, deps = [], status = "waiting") => ({ id, deps, status });
@@ -40,6 +40,16 @@ test("done packages and dependencies on them are left out", () => {
   });
   assert.equal(r.info.get("WP-005").critical, false);
   assert.equal(r.info.get("WP-005").slack, 1);
+});
+
+test("ids sort by number, so four-digit ids come after three-digit ones", () => {
+  const ids = ["WP-1001", "WP-301b", "WP-101", "WP-1001b", "WP-301", "WP-920"];
+  assert.deepEqual(ids.sort(byId), ["WP-101", "WP-301", "WP-301b", "WP-920", "WP-1001", "WP-1001b"]);
+});
+
+test("four-digit ids take part in the critical path", () => {
+  const r = computeCriticalPath([wp("WP-920", [], "ready"), wp("WP-1001", ["WP-920"]), wp("WP-1002", ["WP-1001"])]);
+  assert.deepEqual(r.criticalPath, ["WP-920", "WP-1001", "WP-1002"]);
 });
 
 test("suffixed ids are packages of their own", () => {
@@ -133,13 +143,19 @@ test("status.mjs --json exposes critical, priority and criticalPath from fixture
     assert.equal(byId["WP-902b"].critical, false);
     assert.equal(byId["WP-902b"].slack, 1);
     assert.equal(byId["WP-906"].critical, false);
-    assert.equal(byId["WP-906"].priority, 1);
+    assert.equal(byId["WP-906"].priority, 2);
+    // A four-digit id (P10 onward) is read from its file name and Depends on: line.
+    assert.equal(byId["WP-1001"].phase, "P10");
+    assert.deepEqual(byId["WP-1001"].deps, ["WP-906"]);
+    assert.equal(byId["WP-1001"].status, "waiting");
+    assert.equal(out.workPackages.at(-1).id, "WP-1001");
     assert.equal(byId["WP-906"].status, "ready");
 
     const text = run();
     assert.match(text, /^WP\s+CP\s+Pri\s+Phase/m);
     assert.match(text, /^WP-901\s+\*\s+4\s+P9/m);
-    assert.match(text, /^WP-906\s+1\s+P9/m);
+    assert.match(text, /^WP-906\s+2\s+P9/m);
+    assert.match(text, /^WP-1001\s+1\s+P10/m);
     assert.match(text, /^critical path \(4\): WP-901 → WP-902 → WP-904 → WP-905$/m);
     assert.match(text, /^also critical \(tied chains\): WP-903$/m);
   } finally {

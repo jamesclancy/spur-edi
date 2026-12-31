@@ -4,7 +4,10 @@ import { layoutPage, STYLESHEET } from './layout.ts';
 import { type Nav, navPages, parseNav } from './nav.ts';
 import { type RenderedPage, renderPage } from './render.ts';
 
-/** One entry of `dist/index.json`: WP-910 tests console help links against it. */
+/**
+ * One entry of `dist/index.json`: WP-910 tests console help links against it. `anchors` holds the
+ * heading slugs and the explicit table cell anchors of the generated reference (WP-903).
+ */
 export interface PageIndexEntry {
   path: string;
   source: string;
@@ -50,8 +53,7 @@ function checkLinks(page: RenderedPage, pages: ReadonlyMap<string, RenderedPage>
   const problems: string[] = [];
   const broken = (line: number, target: string, reason: string) =>
     problems.push(`${page.source}:${line}: broken link "${target}": ${reason}`);
-  const hasAnchor = (target: RenderedPage, anchor: string) =>
-    target.headings.some((heading) => heading.slug === anchor);
+  const hasAnchor = (target: RenderedPage, anchor: string) => target.anchors.includes(anchor);
   for (const link of page.links) {
     if (link.kind === 'invalid') broken(link.line, link.target, link.reason);
     if (link.kind === 'anchor' && !hasAnchor(page, link.anchor)) {
@@ -124,7 +126,7 @@ export function buildSite(guideDir: string): SiteBuild {
       path: page.output,
       source: page.source,
       title: page.title,
-      anchors: page.headings.map((heading) => heading.slug),
+      anchors: page.anchors,
     })),
     externalLinks,
   };

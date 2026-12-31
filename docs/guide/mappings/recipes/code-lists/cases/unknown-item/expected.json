@@ -1,0 +1,7 @@
+{
+  "header": { "orderNumber": "PO-4002", "orderDate": "2026-12-21", "buyer": { "id": "C-0042" } },
+  "lines": [
+    { "lineNumber": 1, "item": "W-0009", "quantity": 4 },
+    { "lineNumber": 2, "item": "NEW-ITEM-7", "quantity": 1 }
+  ]
+}

@@ -8,7 +8,8 @@
   "scripts": {
     "build": "node src/cli/build.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen": "node src/cli/gen.ts"
   },
   "dependencies": {
     "marked": "catalog:",
@@ -16,7 +17,16 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/channels": "workspace:*",
+    "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*",
+    "@spur/form-schemas": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/grammar-packs": "workspace:*",
+    "@spur/mapping-sdk": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",

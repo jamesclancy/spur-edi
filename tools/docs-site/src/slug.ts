@@ -19,6 +19,16 @@ export function slugify(text: string): string {
 export class Slugger {
   readonly #seen = new Map<string, number>();
 
+  /**
+   * Takes an explicit anchor (`{#id}`, WP-903) as is; false when the page already has it. A later
+   * heading whose slug would collide gets a numbered one instead.
+   */
+  claim(id: string): boolean {
+    if (this.#seen.has(id)) return false;
+    this.#seen.set(id, 0);
+    return true;
+  }
+
   slug(text: string): string {
     const base = slugify(text);
     let count = this.#seen.get(base);

@@ -362,7 +362,6 @@ export function buildApi(
     authenticator,
     rateLimiter,
     snapshots: adapters.configSnapshots,
-    secrets: adapters.secrets,
     scripts: adapters.scripts,
     channels: engine.channels,
     clock: adapters.clock,

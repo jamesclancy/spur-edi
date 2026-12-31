@@ -1,0 +1,13 @@
+{
+  "header": {
+    "orderNumber": "PO-3001",
+    "orderDate": "2026-12-21",
+    "issuedAt": "2026-12-31T15:30:00.000Z",
+    "issuedStamp": "202612311530",
+    "total": "50.83"
+  },
+  "lines": [
+    { "lineNumber": 1, "item": "WIDGET-9", "quantity": 4, "unitPrice": "12.50", "amount": "50.00" },
+    { "lineNumber": 2, "item": "GADGET-3", "quantity": 2.5, "unitPrice": "0.33", "amount": "0.83" }
+  ]
+}

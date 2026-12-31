@@ -27,10 +27,32 @@ export interface RenderedPage {
   output: string;
   title: string;
   headings: Heading[];
+  /** Every anchor of the page in document order: heading slugs and table cell anchors. */
+  anchors: string[];
   links: LinkRef[];
   /** The page body as HTML, without the surrounding layout. */
   body: string;
   problems: string[];
+}
+
+/**
+ * An explicit anchor (WP-903): `{#id}` at the end of a heading or the start of a table cell. The
+ * generated reference uses it for stable anchors per channel direction, field and error code.
+ */
+const ANCHOR_ID = '([A-Za-z0-9][A-Za-z0-9_-]*)';
+const HEADING_ANCHOR = new RegExp(`\\s*\\{#${ANCHOR_ID}\\}\\s*$`);
+const CELL_ANCHOR = new RegExp(`^\\{#${ANCHOR_ID}\\}\\s*`);
+
+/** Removes a matched marker from the last (heading) or first (cell) text token. */
+function stripMarker(tokens: Token[], at: 'first' | 'last', pattern: RegExp): string | undefined {
+  const token = at === 'first' ? tokens[0] : tokens[tokens.length - 1];
+  if (token?.type !== 'text') return undefined;
+  const text = token as Tokens.Text;
+  const match = pattern.exec(text.text);
+  if (match === null) return undefined;
+  text.text = text.text.replace(pattern, '');
+  text.raw = text.raw.replace(pattern, '');
+  return match[1];
 }
 
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
@@ -136,11 +158,24 @@ function lineAt(text: string, offset: number): number {
 class GuideRenderer extends Renderer {
   private readonly slugs: WeakMap<Token, string>;
   private readonly hrefs: WeakMap<Token, string | undefined>;
+  private readonly cellAnchors: WeakMap<Tokens.TableCell, string>;
 
-  constructor(slugs: WeakMap<Token, string>, hrefs: WeakMap<Token, string | undefined>) {
+  constructor(
+    slugs: WeakMap<Token, string>,
+    hrefs: WeakMap<Token, string | undefined>,
+    cellAnchors: WeakMap<Tokens.TableCell, string>,
+  ) {
     super();
     this.slugs = slugs;
     this.hrefs = hrefs;
+    this.cellAnchors = cellAnchors;
+  }
+
+  override tablecell(token: Tokens.TableCell): string {
+    const id = this.cellAnchors.get(token);
+    const html = super.tablecell(token);
+    if (id === undefined) return html;
+    return html.replace(/^(<t[dh][^>]*>)/, `$1<span id="${escapeHtml(id)}"></span>`);
   }
 
   override heading(token: Tokens.Heading): string {
@@ -184,7 +219,9 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   const slugger = new Slugger();
   const slugs = new WeakMap<Token, string>();
   const hrefs = new WeakMap<Token, string | undefined>();
+  const cellAnchors = new WeakMap<Tokens.TableCell, string>();
   const headings: Heading[] = [];
+  const anchors: string[] = [];
   const links: LinkRef[] = [];
   const problems: string[] = [];
   let cursor = 0;
@@ -202,10 +239,15 @@ export function renderPage(source: string, markdown: string): RenderedPage {
       if (token.type === 'heading') {
         const heading = token as Tokens.Heading;
         const line = locate(heading.raw);
+        const explicit = stripMarker(heading.tokens, 'last', HEADING_ANCHOR);
         const text = plainText(heading.tokens).trim();
-        const slug = slugger.slug(text);
+        if (explicit !== undefined && !slugger.claim(explicit)) {
+          problems.push(`${source}:${line}: anchor #${explicit} is used more than once`);
+        }
+        const slug = explicit ?? slugger.slug(text);
         slugs.set(token, slug);
         headings.push({ depth: heading.depth, text, slug });
+        anchors.push(slug);
         if (heading.depth === 1 && headings.length > 1) {
           problems.push(`${source}:${line}: a page has one h1, as its first heading`);
         }
@@ -224,8 +266,22 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   const visitChildren = (token: Token): void => {
     if (token.type === 'table') {
       const table = token as Tokens.Table;
+      locate(table.raw);
       for (const cell of table.header) visit(cell.tokens);
-      for (const row of table.rows) for (const cell of row) visit(cell.tokens);
+      for (const row of table.rows) {
+        for (const cell of row) {
+          const id = stripMarker(cell.tokens, 'first', CELL_ANCHOR);
+          if (id !== undefined) {
+            const line = locate(`{#${id}}`);
+            if (!slugger.claim(id)) {
+              problems.push(`${source}:${line}: anchor #${id} is used more than once`);
+            }
+            cellAnchors.set(cell, id);
+            anchors.push(id);
+          }
+          visit(cell.tokens);
+        }
+      }
     } else if (token.type === 'list') {
       visit((token as Tokens.List).items);
     } else if ('tokens' in token && Array.isArray(token.tokens)) {
@@ -239,13 +295,14 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   if (first === undefined || first.depth !== 1) {
     problems.push(`${source}:1: a page starts with one h1 heading`);
   }
-  const renderer = new GuideRenderer(slugs, hrefs);
+  const renderer = new GuideRenderer(slugs, hrefs, cellAnchors);
   const body = new Parser({ gfm: true, renderer }).parse(tokens);
   return {
     source,
     output: outputPath(source),
     title: first?.depth === 1 ? first.text : source,
     headings,
+    anchors,
     links,
     body,
     problems,
