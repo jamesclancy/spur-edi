@@ -40,9 +40,9 @@ import {
   loadProgress,
   type Progress,
   progressKey,
-  progressProblem,
   runSteps,
   saveProgress,
+  verifyProgress,
 } from '../../lib/config/new-from-model-runner';
 import { configItemHref, newFromModelHref } from '../../lib/config-paths';
 import { ResolveTranslationQuery } from '../../lib/rule-documents';
@@ -239,6 +239,31 @@ function Flow({
   const [archived, setArchived] = useState<'done' | FormUserError[] | null>(null);
   // Set before the first await, so a second click before the re-render starts nothing.
   const busyRef = useRef(false);
+  // The stored progress is used only once `verifyProgress` proves this flow made its ids; a
+  // refusal later (before a write or an archive) lands here too.
+  const [loaded] = useState(progress);
+  const [refusal, setRefusal] = useState<string | 'checking' | undefined>(
+    loaded && Object.keys(loaded.created).length > 0 ? 'checking' : undefined,
+  );
+  useEffect(() => {
+    if (!loaded || Object.keys(loaded.created).length === 0) return;
+    let live = true;
+    verifyProgress(loaded, d, send).then(
+      (problem) => live && setRefusal(problem),
+      (error: unknown) =>
+        live &&
+        setRefusal(
+          `it could not be checked (${error instanceof Error ? error.message : 'request failed'})`,
+        ),
+    );
+    return () => {
+      live = false;
+    };
+  }, [loaded, d, send]);
+  const refusedBy = (errors: readonly FormUserError[] | undefined) => {
+    const first = errors?.[0];
+    if (first?.code === 'PROGRESS_REFUSED') setRefusal(first.message);
+  };
   const save = useCallback(
     (p: Progress) => {
       saveProgress(localStorage, storageKey, p, d, schemas);
@@ -255,7 +280,7 @@ function Flow({
     setArchived(null);
     save(from);
     const steps = planSteps(d, from.inputs);
-    await runSteps({
+    const out = await runSteps({
       discovery: d,
       steps,
       progress: from,
@@ -264,6 +289,7 @@ function Flow({
       save,
       onStep: (s) => setRunning(s.key),
     });
+    refusedBy(out.failed?.errors);
     busyRef.current = false;
     setRunning(null);
   };
@@ -276,6 +302,7 @@ function Flow({
     busyRef.current = false;
     setRunning(null);
     if (out.errors) {
+      refusedBy(out.errors);
       setArchived(out.errors);
       return;
     }
@@ -287,15 +314,24 @@ function Flow({
   if (archived === 'done') {
     return <p role="status">Every item this flow created is archived.</p>;
   }
-  const problem = progress && progressProblem(progress, d);
-  if (progress && problem) {
+  if (progress && refusal === 'checking') {
+    return <p role="status">Checking the saved progress…</p>;
+  }
+  if (progress && refusal !== undefined) {
     return (
       <section aria-label="Saved progress refused" className="flex flex-col gap-2">
         <p role="alert">
-          The saved progress cannot be used: {problem}. Nothing was sent, and nothing will be
-          changed or archived from it.
+          The saved progress cannot be used:{' '}
+          {refusal.replace(/^The saved progress cannot be used: /, '')}. Nothing was sent from it,
+          and nothing will be changed or archived from it.
         </p>
-        <Discard storageKey={storageKey} onProgress={onProgress} />
+        <Discard
+          storageKey={storageKey}
+          onProgress={(p) => {
+            setRefusal(undefined);
+            onProgress(p);
+          }}
+        />
       </section>
     );
   }

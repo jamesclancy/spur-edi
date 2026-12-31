@@ -28,6 +28,7 @@ import {
   runSteps,
   type Send,
   saveProgress,
+  verifyProgress,
 } from '../src/lib/config/new-from-model-runner';
 import { buildFormSchemas } from '../src/lib/form-schemas';
 import { operationName } from '../src/lib/graphql';
@@ -210,9 +211,38 @@ function filled(): Progress['inputs'] {
   return inputs;
 }
 
-/** A mocked API: answers each mutation with a new id, or with the injected failure. */
+type Ref = { id: string } | null;
+const ref = (id: unknown): Ref => (typeof id === 'string' ? { id } : null);
+
+/** A third partner of the tenant with a profile, channel, route and rule of its own. */
+const third = {
+  id: 'p-third',
+  code: 'THIRD',
+  isSelf: false,
+  envelopeProfiles: [{ id: 'e-third', editype: 'EDIFACT', settings: {}, archivedAt: null }],
+};
+const thirdChannel = channel({ id: 'c-third', code: 'THIRD-IN' });
+const thirdRoute: RouteRow = {
+  ...route,
+  id: 'r-third',
+  code: 'THIRD-ORDERS',
+  outbound: route.outbound.map((l) => ({ ...l, toPartner: { id: 'p-third', archivedAt: null } })),
+};
+const thirdRule = rule({ id: 'f-third', fromPartner: { id: 'p-third' } });
+
+/**
+ * A mocked API over a small world: the model's items, a third partner's, and what the flow makes.
+ * Mutations answer with a new id or the injected failure; the config queries read the world.
+ */
 function mockApi(fail: (op: string, n: number) => boolean = () => false) {
   const calls: { op: string; variables: Record<string, unknown> }[] = [];
+  const partners = new Map<string, Record<string, unknown>>([
+    ['p-model', { ...model }],
+    ['p-third', { ...third, envelopeProfiles: [...third.envelopeProfiles] }],
+  ]);
+  const channels: ModelChannel[] = [sftpIn, as2Out, unused, thirdChannel];
+  const routes: RouteRow[] = [route, otherRoute, thirdRoute];
+  const rules: ModelRule[] = [direct, viaGroup, anyone, thirdRule];
   const payloadField: Record<string, [string, string]> = {
     UpsertPartner: ['upsertPartner', 'partner'],
     UpsertEnvelopeProfile: ['upsertEnvelopeProfile', 'envelopeProfile'],
@@ -220,10 +250,62 @@ function mockApi(fail: (op: string, n: number) => boolean = () => false) {
     UpsertRoute: ['upsertRoute', 'route'],
     UpsertTranslationRule: ['upsertTranslationRule', 'translationRule'],
   };
+  type In = Record<string, unknown> & { [k: string]: never | unknown };
+  const record = (op: string, id: string, input: In) => {
+    if (op === 'UpsertPartner') {
+      const old = partners.get(String(input.id)) ?? { envelopeProfiles: [] };
+      partners.set(id, { ...old, id, code: input.code, isSelf: false });
+    } else if (op === 'UpsertEnvelopeProfile') {
+      const p = partners.get(String(input.partnerId)) as { envelopeProfiles: unknown[] };
+      p.envelopeProfiles.push({ id, editype: input.editype, settings: {}, archivedAt: null });
+    } else if (op === 'UpsertChannel') {
+      const { code, type, direction } = input as Record<string, string>;
+      channels.push(channel({ id, code, type, direction: direction as 'IN' }));
+    } else if (op === 'UpsertRoute') {
+      const legs = (k: string) => input[k] as Record<string, unknown>[];
+      routes.push({
+        ...otherRoute,
+        id,
+        code: String(input.code),
+        inbound: legs('inbound').map((l) => ({
+          ...route.inbound[0],
+          fixedFromPartner: ref(l.fixedFromPartnerId) && {
+            id: String(l.fixedFromPartnerId),
+            archivedAt: null,
+          },
+          fixedToPartner: ref(l.fixedToPartnerId) && {
+            id: String(l.fixedToPartnerId),
+            archivedAt: null,
+          },
+        })) as RouteRow['inbound'],
+        outbound: legs('outbound').map((l) => ({
+          ...route.outbound[0],
+          toPartner: ref(l.toPartnerId) && { id: String(l.toPartnerId), archivedAt: null },
+        })) as RouteRow['outbound'],
+      });
+    } else if (op === 'UpsertTranslationRule') {
+      rules.push(
+        rule({
+          id,
+          fromEditype: input.fromEditype as ModelRule['fromEditype'],
+          fromMessageType: String(input.fromMessageType),
+          alt: String(input.alt ?? ''),
+          fromPartner: ref(input.fromPartnerId),
+          toPartner: ref(input.toPartnerId),
+          fromGroup: ref(input.fromGroupId),
+          toGroup: ref(input.toGroupId),
+        }),
+      );
+    }
+  };
   const send = (async (doc: { toString(): string }, variables: Record<string, unknown>) => {
     const op = operationName(doc) ?? '?';
     calls.push({ op, variables });
     const n = calls.filter((c) => c.op === op).length;
+    if (op === 'ConfigPartner') return { partner: partners.get(String(variables.id)) ?? null };
+    if (op === 'ConfigChannels') return { channels, egressAddresses: [] };
+    if (op === 'ConfigRoutes') return { routes };
+    if (op === 'ConfigTranslationRules') return { translationRules: rules };
     if (op === 'ArchiveConfigItem') {
       const errors = fail(op, n) ? [{ field: null, code: 'IN_USE', message: 'In use' }] : [];
       return { archiveConfigItem: { errors } };
@@ -243,20 +325,26 @@ function mockApi(fail: (op: string, n: number) => boolean = () => false) {
         },
       };
     }
-    return { [mutation]: { [item]: { id: `${op}-${n}` }, errors: [] } };
+    const input = variables.input as In;
+    // An update answers with the item it updated, as the API does.
+    const id = typeof input.id === 'string' ? input.id : `${op}-${n}`;
+    record(op, id, input);
+    return { [mutation]: { [item]: { id }, errors: [] } };
   }) as unknown as Send;
-  return { calls, send };
+  /** The writes and archives sent, without the reads. */
+  const writes = () => calls.filter((c) => !c.op.startsWith('Config')).map((c) => c.op);
+  return { calls, send, writes, rules };
 }
 
 const start = (): Progress => ({ version: 1, modelId: model.id, inputs: filled(), created: {} });
 
-async function run(progress: Progress, send: Send, saved: string[] = []) {
-  const steps = planSteps(d, progress.inputs);
+async function run(progress: Progress, send: Send, saved: string[] = [], dd: Discovery = d) {
+  const steps = planSteps(dd, progress.inputs);
   return runSteps({
-    discovery: d,
+    discovery: dd,
     steps,
     progress,
-    request: (step, created) => stepRequest(step, d, progress.inputs, created, schemas),
+    request: (step, created) => stepRequest(step, dd, progress.inputs, created, schemas),
     send,
     save: (p) => saved.push(JSON.stringify(p)),
   });
@@ -413,7 +501,7 @@ describe('WP-828 step runner', () => {
     });
     const done = await run(failed, api.send);
     expect(done.failed).toBeUndefined();
-    expect(api.calls.map((c) => c.op)).toEqual([
+    expect(api.writes()).toEqual([
       'UpsertPartner',
       'UpsertPartner',
       'UpsertEnvelopeProfile',
@@ -465,7 +553,7 @@ describe('WP-828 step runner', () => {
 
   it('WP-828 AC3 a refused archive keeps what is left and returns the error', async () => {
     const api = mockApi((op, n) => op === 'ArchiveConfigItem' && n === 2);
-    const done = await run(start(), mockApi().send);
+    const done = await run(start(), api.send);
     const saved: Progress[] = [];
     const out = await archiveCreated({
       discovery: d,
@@ -590,46 +678,111 @@ describe('WP-828 hand-off and final check', () => {
   });
 });
 
-describe('WP-828 tampered progress', () => {
-  const tampered = (created: Record<string, string>): Progress => ({ ...start(), created });
+describe('WP-828 stored progress provenance', () => {
+  /** A finished flow, and the same progress with `change` applied to its created ids. */
+  async function finished(dd: Discovery = d) {
+    const api = mockApi();
+    const done = await run(start(), api.send, [], dd);
+    const with_ = (change: Record<string, string>): Progress => ({
+      ...done,
+      created: { ...done.created, ...change },
+    });
+    return { api, done, with_ };
+  }
 
-  it('WP-828 AC4 a stored id of a model item is refused, as is an unknown step kind', () => {
+  it('WP-828 AC4 the flow accepts the ids it made, and refuses each model item in their place', async () => {
+    const { api, done, with_ } = await finished();
+    expect(await verifyProgress(done, d, api.send)).toBeUndefined();
+    const refusedWith = async (change: Record<string, string>) =>
+      verifyProgress(with_(change), d, api.send);
+    expect(await refusedWith({ partner: 'p-model', identifiers: 'p-model' })).toMatch(/model/);
+    expect(await refusedWith({ 'profile:e-1': 'e-1' })).toMatch(/not an item this flow made/);
+    expect(await refusedWith({ 'profile:e-1': 'e-old' })).toMatch(/not an item this flow made/);
+    expect(await refusedWith({ 'channel:c-in': 'c-in' })).toMatch(/not an item this flow made/);
+    expect(await refusedWith({ 'route:r-1': 'r-1' })).toMatch(/not an item this flow made/);
+    expect(await refusedWith({ 'rule:f-direct': 'f-direct' })).toMatch(
+      /not an item this flow made/,
+    );
+    expect(await refusedWith({ 'rule:f-direct': 'f-group' })).toMatch(/not an item this flow made/);
+    expect(await refusedWith({ identifiers: 'p-third' })).toMatch(/identifiers/);
+  });
+
+  it('WP-828 AC4 unknown steps, stale steps and another model are refused from the shape alone', () => {
+    const tampered = (created: Record<string, string>): Progress => ({ ...start(), created });
     expect(progressProblem(start(), d)).toBeUndefined();
-    expect(progressProblem(tampered({ partner: 'p-model' }), d)).toMatch(/model/);
-    expect(progressProblem(tampered({ partner: 'p-new', 'route:r-1': 'r-1' }), d)).toMatch(/model/);
-    expect(progressProblem(tampered({ partner: 'p-new', 'channel:c-in': 'c-out' }), d)).toMatch(
-      /model/,
-    );
-    expect(progressProblem(tampered({ partner: 'p-new', 'rule:f-x': 'f-group' }), d)).toMatch(
-      /model/,
-    );
-    expect(progressProblem(tampered({ partner: 'p-new', 'profile:e-1': 'e-old' }), d)).toMatch(
-      /model/,
-    );
     expect(progressProblem(tampered({ partner: 'p-new', 'grammar:g': 'g-1' }), d)).toMatch(
       /unknown/,
     );
-    expect(progressProblem({ ...start(), modelId: 'p-other' }, d)).toMatch(/model/);
+    expect(progressProblem(tampered({ partner: 'p-new', 'route:r-gone': 'x' }), d)).toMatch(
+      /no longer/,
+    );
+    expect(progressProblem(tampered({ 'route:r-1': 'x' }), d)).toMatch(/no partner/);
+    expect(progressProblem({ ...start(), modelId: 'p-other' }, d)).toMatch(/another model/);
   });
 
-  it('WP-828 AC4 the identifiers step never writes to the model partner from a tampered value', async () => {
+  const thirdIds = {
+    partner: 'p-third',
+    identifiers: 'p-third',
+    'profile:e-1': 'e-third',
+    'channel:c-in': 'c-third',
+    'route:r-1': 'r-third',
+    'rule:f-direct': 'f-third',
+  };
+
+  it('WP-828 AC4 a third partner stored as the new one gets no write from the identifiers step', async () => {
     const api = mockApi();
-    const out = await run(tampered({ partner: 'p-model' }), api.send);
-    expect(api.calls).toEqual([]);
-    expect(out.failed?.errors[0]?.code).toBe('PROGRESS_REFUSED');
+    const out = await run({ ...start(), created: { partner: 'p-third' } }, api.send);
+    expect(api.writes()).toEqual([]);
+    expect(out.failed).toMatchObject({
+      step: 'identifiers',
+      errors: [{ code: 'PROGRESS_REFUSED' }],
+    });
+    const model = await run({ ...start(), created: { partner: 'p-model' } }, api.send);
+    expect(model.failed?.errors[0]?.code).toBe('PROGRESS_REFUSED');
+    expect(api.writes()).toEqual([]);
   });
 
-  it('WP-828 AC3 AC4 archive never archives a model item from a tampered value', async () => {
+  it('WP-828 AC3 AC4 archive never archives a third partner or its items', async () => {
     const api = mockApi();
     const saved: Progress[] = [];
     const out = await archiveCreated({
       discovery: d,
-      progress: tampered({ partner: 'p-model', 'route:r-1': 'r-1' }),
+      progress: { ...start(), created: thirdIds },
       send: api.send,
       save: (p) => saved.push(p),
     });
-    expect(api.calls).toEqual([]);
+    expect(api.writes()).toEqual([]);
     expect(out.errors?.[0]?.code).toBe('PROGRESS_REFUSED');
     expect(saved).toEqual([]);
+    const model = await archiveCreated({
+      discovery: d,
+      progress: { ...start(), created: { partner: 'p-model', 'route:r-1': 'r-1' } },
+      send: api.send,
+      save: () => {},
+    });
+    expect(model.errors?.[0]?.code).toBe('PROGRESS_REFUSED');
+    expect(api.writes()).toEqual([]);
+  });
+
+  it('WP-828 AC3 a copied rule that keeps a model group is accepted after a reload, and archived', async () => {
+    const both = rule({
+      id: 'f-both',
+      fromPartner: { id: 'p-model' },
+      toGroup: { id: 'g-retail' },
+    });
+    const all = { routes: [route, otherRoute], channels: [sftpIn, as2Out, unused] };
+    const before = discover(model, { ...all, rules: [direct, viaGroup, both] });
+    const api = mockApi();
+    api.rules.push(both);
+    const done = await run(start(), api.send, [], before);
+    expect(done.created['rule:f-both']).toBeDefined();
+    // The reload discovers again, and now finds the flow's own copy of f-both too.
+    const after = discover(model, { ...all, rules: api.rules.filter((r) => r.id !== 'f-any') });
+    expect(after.groupRules.map((r) => r.id)).toContain(done.created['rule:f-both']);
+    expect(await verifyProgress(done, after, api.send)).toBeUndefined();
+    expect(
+      await archiveCreated({ discovery: after, progress: done, send: api.send, save: () => {} }),
+    ).toEqual({});
+    expect(api.writes().filter((op) => op === 'ArchiveConfigItem')).toHaveLength(6);
   });
 });

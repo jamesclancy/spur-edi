@@ -402,4 +402,102 @@ describe('WP-828 new partner from a model partner', () => {
     expect(ops('UpsertChannel')).toHaveLength(3);
     expect(data().channels.filter((c) => c.code.startsWith('NEWCO-'))).toHaveLength(2);
   });
+
+  it('WP-828 AC4 stored ids of a third partner and its items are refused; nothing is written', async () => {
+    const user = userEvent.setup();
+    const world = data();
+    const thirdId = 'b1000000-0000-4000-8000-000000009001';
+    world.partners.push({
+      id: thirdId,
+      code: 'THIRD',
+      name: 'Third',
+      isSelf: false,
+      active: true,
+      ackSlaMinutes: null,
+      attributes: {},
+      identifiers: [
+        {
+          id: 'b4000000-0000-4000-8000-000000009001',
+          standard: 'edifact',
+          qualifier: 'ZZZ',
+          value: 'THIRD',
+        },
+      ],
+    });
+    const sftp = FIXTURE_IDS.channel[0] as string;
+    const route = FIXTURE_IDS.route[0] as string;
+    const rule = FIXTURE_IDS.rule[1] as string;
+    const profile = FIXTURE_IDS.envelopeProfile[0] as string;
+    // The third partner's own profile and route; none of these ids is one of the model's.
+    const thirdProfile = 'b3000000-0000-4000-8000-000000009001';
+    const thirdRoute = 'd1000000-0000-4000-8000-000000009001';
+    world.envelopeProfiles.push({
+      id: thirdProfile,
+      partnerId: thirdId,
+      editype: 'edifact',
+      settings: { editype: 'edifact' },
+    });
+    const globexRoute = world.routes[0];
+    if (!globexRoute) throw new Error('no route');
+    world.routes.push({
+      ...globexRoute,
+      id: thirdRoute,
+      code: 'THIRD-ORDERS',
+      outbound: globexRoute.outbound.map((l) => ({ ...l, toPartnerId: thirdId })),
+    });
+    localStorage.setItem(
+      progressKey(USER, 'acme'),
+      JSON.stringify({
+        version: 1,
+        modelId: GLOBEX,
+        inputs: {
+          partner: { code: 'NEWCO', name: 'New Co', identifiers: [] },
+          profiles: {},
+          channels: { [sftp]: { copy: true, code: 'NEWCO-SFTP', name: 'x', settings: {} } },
+          routes: { [route]: { code: 'NEWCO-ORDERS', name: 'x' } },
+        },
+        created: {
+          partner: thirdId,
+          identifiers: thirdId,
+          [`profile:${profile}`]: thirdProfile,
+          [`channel:${sftp}`]: FIXTURE_IDS.channel[1],
+          [`route:${route}`]: thirdRoute,
+          [`rule:${rule}`]: FIXTURE_IDS.rule[0],
+        },
+      }),
+    );
+    render(await page('ADMIN'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/cannot be used/);
+    expect(screen.queryByRole('button', { name: 'Archive what this flow created' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Discard the saved progress' }));
+    expect(api.ops.filter((o) => !/^Config|^Routing|^Resolve/.test(o.op))).toEqual([]);
+    expect(world.partners.find((p) => p.id === thirdId)?.code).toBe('THIRD');
+    expect(world.partners.find((p) => p.id === thirdId)?.archivedAt ?? null).toBeNull();
+    expect(world.routes.find((r) => r.id === thirdRoute)?.archivedAt ?? null).toBeNull();
+  });
+
+  it('WP-828 AC3 with a model rule to its own group, a reload accepts the flow and archives it', async () => {
+    const user = userEvent.setup();
+    const retail = FIXTURE_IDS.partnerGroup[0] as string;
+    const base = data().rules[1];
+    if (!base) throw new Error('no GLOBEX rule');
+    data().rules.push({ ...base, id: 'f4000000-0000-4000-8000-000000009001', toGroupId: retail });
+    const view = render(await page('ADMIN'));
+    await review(user);
+    await user.click(start());
+    await screen.findByRole('heading', { name: 'Which rule fires' });
+    view.unmount();
+
+    render(await page('ADMIN'));
+    await screen.findByRole('heading', { name: 'Which rule fires' });
+    expect(screen.queryByText(/cannot be used/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Archive what this flow created' }));
+    await screen.findByText('Every item this flow created is archived.');
+    const partner = data().partners.find((p) => p.code === 'NEWCO');
+    expect(partner?.archivedAt).toBeTruthy();
+    const copies = data().rules.filter((r) => r.fromPartnerId === partner?.id);
+    expect(copies).toHaveLength(2);
+    expect(copies.every((r) => r.archivedAt)).toBe(true);
+  });
 });
