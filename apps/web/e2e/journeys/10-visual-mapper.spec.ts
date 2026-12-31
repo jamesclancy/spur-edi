@@ -33,7 +33,10 @@ async function type(page: Page, field: Locator, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
-/** Picks an option of a closed native select with the arrow keys, by its label. */
+/**
+ * Picks an option of a closed native select with the arrow keys, by its label. A select's name
+ * includes its chosen option, so callers find it with a label prefix.
+ */
 async function choose(page: Page, select: Locator, label: string): Promise<void> {
   await select.focus();
   const { index, current, value } = await select.evaluate((el, want) => {
@@ -116,15 +119,15 @@ test('WP-836 AC1 AC4 @e2e-stack journey: build the section 10 example by keyboar
   const loopForm = page.getByRole('form', { name: 'Add a loop' });
 
   // ctx.setBusinessRef(BGM 1004) and the order date formatted into a variable.
-  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Set the business reference');
-  await choose(page, stepForm.getByLabel('Business reference'), 'Input: BGM · 1004');
+  await choose(page, stepForm.getByLabel(/^Step/), 'Set the business reference');
+  await choose(page, stepForm.getByLabel(/^Business reference/), 'Input: BGM · 1004');
   await press(stepForm.getByRole('button', { name: 'Add step' }));
   await expect(status).toHaveText('Added a step: Set the business reference.');
-  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Format a date');
-  await type(page, stepForm.getByLabel('Variable name'), 'orderDate');
-  await choose(page, stepForm.getByLabel('Date', { exact: true }), 'Input: DTM · C507.2380');
-  await choose(page, stepForm.getByLabel('From format'), 'CCYYMMDD');
-  await choose(page, stepForm.getByLabel('To format'), 'ISO');
+  await choose(page, stepForm.getByLabel(/^Step/), 'Format a date');
+  await type(page, stepForm.getByLabel(/^Variable name/), 'orderDate');
+  await choose(page, stepForm.getByLabel(/^Date/), 'Input: DTM · C507.2380');
+  await choose(page, stepForm.getByLabel(/^From format/), 'CCYYMMDD');
+  await choose(page, stepForm.getByLabel(/^To format/), 'ISO');
   await press(stepForm.getByRole('button', { name: 'Add step' }));
   await expect(status).toHaveText('Added a step: Format a date.');
 
@@ -134,29 +137,29 @@ test('WP-836 AC1 AC4 @e2e-stack journey: build the section 10 example by keyboar
     ['orderDate', 'header · orderDate'],
     ['Sending partner code', 'header · buyer.id'],
   ] as const) {
-    await choose(page, lineForm.getByLabel('Input field'), input);
-    await choose(page, lineForm.getByLabel('Output field'), output);
+    await choose(page, lineForm.getByLabel(/^Input field/), input);
+    await choose(page, lineForm.getByLabel(/^Output field/), output);
     await press(lineForm.getByRole('button', { name: 'Add mapping line' }));
     await expect(status).toHaveText(`Added a mapping line from ${input} to ${output}.`);
   }
 
   // For each SG25: fail without an ordered quantity, then one line per item.
-  await type(page, loopForm.getByLabel('Loop item name'), 'sg');
-  await choose(page, loopForm.getByLabel('For each'), 'SG25');
+  await type(page, loopForm.getByLabel(/^Loop item name/), 'sg');
+  await choose(page, loopForm.getByLabel(/^For each/), 'SG25');
   await press(loopForm.getByRole('button', { name: 'Add loop' }));
   await expect(status).toHaveText('Added a loop over SG25.');
-  const loop = await stepForm.getByLabel('Where').evaluate((el) =>
+  const loop = await stepForm.getByLabel(/^Where/).evaluate((el) =>
     Array.from((el as HTMLSelectElement).options)
       .map((o) => o.label)
       .find((l) => l.endsWith(': for each SG25')),
   );
   expect(loop).toBeDefined();
-  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Fail when');
-  await choose(page, stepForm.getByLabel('Where'), loop as string);
-  await choose(page, stepForm.getByLabel('Value', { exact: true }), 'Input: SG25/QTY · C186.6060');
-  await choose(page, stepForm.getByLabel('Test'), 'is missing');
-  await type(page, stepForm.getByLabel('Tenant code'), 'NO_ORDER_QTY');
-  await type(page, stepForm.getByLabel('Message'), 'a line has no ordered quantity');
+  await choose(page, stepForm.getByLabel(/^Step/), 'Fail when');
+  await choose(page, stepForm.getByLabel(/^Where/), loop as string);
+  await choose(page, stepForm.getByLabel(/^Value/), 'Input: SG25/QTY · C186.6060');
+  await choose(page, stepForm.getByLabel(/^Test/), 'is missing');
+  await type(page, stepForm.getByLabel(/^Tenant code/), 'NO_ORDER_QTY');
+  await type(page, stepForm.getByLabel(/^Message/), 'a line has no ordered quantity');
   await press(stepForm.getByRole('button', { name: 'Add step' }));
   await expect(status).toHaveText('Added a step: Fail when.');
   for (const [input, output, filter] of [
@@ -164,10 +167,10 @@ test('WP-836 AC1 AC4 @e2e-stack journey: build the section 10 example by keyboar
     ['SG25/LIN · C212.7140', 'lines/line · item', ''],
     ['SG25/QTY · C186.6060', 'lines/line · quantity', 'C186.6063=21'],
   ] as const) {
-    await choose(page, lineForm.getByLabel('Input field'), input);
-    await choose(page, lineForm.getByLabel('Output field'), output);
-    await choose(page, lineForm.getByLabel('Where'), loop as string);
-    await type(page, lineForm.getByLabel('Only where (optional)'), filter);
+    await choose(page, lineForm.getByLabel(/^Input field/), input);
+    await choose(page, lineForm.getByLabel(/^Output field/), output);
+    await choose(page, lineForm.getByLabel(/^Where/), loop as string);
+    await type(page, lineForm.getByLabel(/^Only where \(optional\)/), filter);
     await press(lineForm.getByRole('button', { name: 'Add mapping line' }));
     await expect(status).toHaveText(`Added a mapping line from ${input} to ${output}.`);
   }
