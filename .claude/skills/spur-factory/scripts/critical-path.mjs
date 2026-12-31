@@ -22,7 +22,12 @@
 // launchOrder sorts remaining packages for scheduling: critical first, then priority (high first),
 // then criticalDownstream, then downstream (high first), then id.
 
-const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// Work package ids sort by number, then suffix: WP-101 < WP-301 < WP-301b < WP-1001.
+export const byId = (a, b) => {
+  const [, na = "", sa = ""] = /^WP-(\d+)([a-z]?)/.exec(a) ?? [];
+  const [, nb = "", sb = ""] = /^WP-(\d+)([a-z]?)/.exec(b) ?? [];
+  return Number(na) - Number(nb) || (sa < sb ? -1 : sa > sb ? 1 : 0) || (a < b ? -1 : a > b ? 1 : 0);
+};
 
 /**
  * @param {Iterable<{id: string, deps: string[], status: string}>} packages
