@@ -71,12 +71,17 @@ function navLink(prefix: string, current: string, page: string, titles: LayoutIn
   return `<li><a href="${escapeHtml(prefix + outputPath(page))}"${currentAttr}>${label}</a></li>`;
 }
 
-/** Wraps a rendered page body in the site layout. */
+/**
+ * Wraps a rendered page body in the site layout. The navigation lists only pages in `titles`, the
+ * published ones; a section with none is left out (WP-901b).
+ */
 export function layoutPage(input: LayoutInput): string {
   const { nav, titles, source, title, body } = input;
   const prefix = rootPrefix(outputPath(source));
   const siteTitle = escapeHtml(nav.title);
   const sections = nav.sections
+    .map((section) => ({ ...section, pages: section.pages.filter((page) => titles.has(page)) }))
+    .filter((section) => section.pages.length > 0)
     .map((section, index) => {
       const id = `nav-section-${index + 1}`;
       const items = section.pages.map((page) => navLink(prefix, source, page, titles)).join('\n');
