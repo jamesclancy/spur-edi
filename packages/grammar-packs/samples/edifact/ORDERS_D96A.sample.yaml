@@ -1,0 +1,262 @@
+# Sample grammar: an invented sample modelled on the UN/EDIFACT ORDERS message structure,
+# release D.96A (WP-006, Q-1095). The section 9 example, extended to a small but valid subset.
+# The segment, composite and element tags, their order, representations and code values follow
+# the EDIFACT syntax so that real interchanges parse. Every title, description, note and example
+# is Spur's own wording; no text is taken from the UNECE directory. Code meanings are not
+# included: code lists are referenced by id only.
+grammar: 1
+editype: edifact
+messageType: ORDERS_D96A
+version: 1
+extends: null
+title: Purchase order (UN/EDIFACT ORDERS, D.96A)
+description: Buyer to seller order for goods or services.
+usage: optional
+example: "UNH+1+ORDERS:D:96A:UN'BGM+220+PO-2026-00042+9'DTM+137:20261221:102'NAD+BY+BUYER0001::9'LIN+1++ITEM-0001:EN'QTY+21:48.5'UNS+S'UNT+8+1'"
+notes: A Spur sample for tests and documentation. Real partners use a generated pack or their own grammar (Q-1095).
+syntax:
+  charset: UNOC
+  separators: { segment: "'", element: "+", component: ":", repetition: "*", release: "?" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }
+structure:
+  - { record: UNH, min: 1, max: 1 }
+  - { record: BGM, min: 1, max: 1 }
+  - { record: DTM, min: 1, max: 35 }
+  - group: SG2
+    title: Parties
+    description: Buyer, supplier, delivery and invoice parties. One NAD per party.
+    usage: recommended
+    example: "NAD+BY+BUYER0001::9'"
+    max: 99
+    children:
+      - { record: NAD, min: 1, max: 1 }
+      - { record: LOC, max: 25 }
+  - group: SG25
+    title: Order lines
+    description: One group per ordered product, started by LIN.
+    max: 200000
+    children:
+      - { record: LIN, min: 1, max: 1 }
+      - { record: QTY, max: 99 }
+  - { record: UNS, min: 1, max: 1 }
+  - { record: UNT, min: 1, max: 1 }
+records:
+  UNH:
+    title: Message start
+    description: Opens the message and says which message type and release it follows.
+    fields:
+      - id: "0062"
+        title: Message serial number
+        description: The sender's number for this message; UNT repeats it.
+        type: AN
+        max: 14
+        req: true
+      - id: S009
+        title: Message type group
+        req: true
+        composite:
+          - { id: "0065", title: Message kind code, type: AN, max: 6, req: true, example: ORDERS }
+          - { id: "0052", title: Message version code, type: AN, max: 3, req: true, example: D }
+          - { id: "0054", title: Message release code, type: AN, max: 3, req: true, example: 96A }
+          - { id: "0051", title: Owning agency, type: AN, max: 2, req: true, example: UN }
+          - { id: "0057", title: Association given code, type: AN, max: 6 }
+  BGM:
+    title: Document header
+    description: Gives the document type and function, and its number.
+    usage: required
+    example: "BGM+220+PO-2026-00042+9'"
+    fields:
+      - id: C002
+        title: Document type
+        description: What kind of document this is, as a code.
+        usage: required
+        example: "220"
+        composite:
+          - {
+              id: "1001",
+              title: Document type code,
+              type: AN,
+              max: 3,
+              codes: edifact_1001,
+              usage: required,
+              example: "220",
+            }
+          - { id: "1131", title: Code list code, type: AN, max: 3, usage: not-used }
+          - {
+              id: "3055",
+              title: Code list owner code,
+              type: AN,
+              max: 3,
+              codes: edifact_3055,
+              usage: not-used,
+            }
+          - { id: "1000", title: Document type name, type: AN, max: 35, usage: not-used }
+      - id: "1004"
+        title: Document reference
+        type: AN
+        max: 35
+        usage: required
+        description: Number the sender gives the document.
+        example: PO-2026-00042
+      - {
+          id: "1225",
+          title: Message function code,
+          type: AN,
+          max: 3,
+          codes: edifact_1225,
+          notes: "9 = original, 5 = replacement",
+        }
+      - {
+          id: "4343",
+          title: Response type code,
+          type: AN,
+          max: 3,
+          codes: edifact_4343,
+          usage: optional,
+        }
+  DTM:
+    title: Date
+    description: A date the order names, such as the order date or the delivery date.
+    example: "DTM+137:20261221:102'"
+    fields:
+      - id: C507
+        title: Date and format
+        req: true
+        composite:
+          - {
+              id: "2005",
+              title: Date kind code,
+              type: AN,
+              max: 3,
+              req: true,
+              codes: edifact_2005,
+              example: "137",
+            }
+          - { id: "2380", title: Date value, type: AN, max: 35, example: "20261221" }
+          - {
+              id: "2379",
+              title: Date format code,
+              type: AN,
+              max: 3,
+              codes: edifact_2379,
+              example: "102",
+            }
+  NAD:
+    title: Party details
+    description: Names one party to the order, such as the buyer or the supplier, by its code.
+    example: "NAD+BY+BUYER0001::9'"
+    fields:
+      - {
+          id: "3035",
+          title: Party role code,
+          type: AN,
+          max: 3,
+          req: true,
+          codes: edifact_3035,
+          example: BY,
+        }
+      - id: C082
+        title: Party code
+        composite:
+          - { id: "3039", title: Party number, type: AN, max: 35, req: true, example: BUYER0001 }
+          - { id: "1131", title: Code list code, type: AN, max: 3 }
+          - {
+              id: "3055",
+              title: Code list owner code,
+              type: AN,
+              max: 3,
+              codes: edifact_3055,
+              example: "9",
+            }
+  LOC:
+    title: Place
+    description: A place that belongs to the party before it, given as a code.
+    fields:
+      - {
+          id: "3227",
+          title: Place role code,
+          type: AN,
+          max: 3,
+          req: true,
+          codes: edifact_3227,
+          example: "7",
+        }
+  LIN:
+    title: Order line
+    description: Identifies one order line.
+    usage: required
+    example: "LIN+1++4000862141404:EN'"
+    fields:
+      - { id: "1082", title: Order line position, type: AN, max: 6, usage: required, example: "1" }
+      - {
+          id: "1229",
+          title: Line action code,
+          type: AN,
+          max: 3,
+          codes: edifact_1229,
+          usage: not-used,
+        }
+      - id: C212
+        title: Product identification
+        composite:
+          - { id: "7140", title: Product number, type: AN, max: 35, example: ITEM-0001 }
+          - {
+              id: "7143",
+              title: Product number type code,
+              type: AN,
+              max: 3,
+              codes: edifact_7143,
+              example: EN,
+            }
+  QTY:
+    title: Quantity
+    description: How much of the line's product, and which quantity it is.
+    example: "QTY+21:48.5'"
+    fields:
+      - id: C186
+        title: Quantity and unit
+        description: The amount ordered or sent for a line.
+        req: true
+        composite:
+          - {
+              id: "6063",
+              title: Quantity kind code,
+              type: AN,
+              max: 3,
+              req: true,
+              codes: edifact_6063,
+              example: "21",
+            }
+          - { id: "6060", title: Quantity value, type: R, max: 15, req: true, example: "48.5" }
+          - { id: "6411", title: Unit code, type: AN, max: 3, codes: edifact_6411, example: PCE }
+  UNS:
+    title: Section split
+    description: Marks where the lines end and the summary starts.
+    example: "UNS+S'"
+    fields:
+      - {
+          id: "0081",
+          title: Section marker,
+          type: A,
+          min: 1,
+          max: 1,
+          req: true,
+          codes: edifact_0081,
+          example: S,
+        }
+  UNT:
+    title: Message end
+    description: Closes the message, with its segment count and the number from UNH.
+    example: "UNT+8+1'"
+    fields:
+      - {
+          id: "0074",
+          title: Count of segments in the message,
+          type: R,
+          max: 6,
+          req: true,
+          notes: UNH and UNT included.,
+        }
+      - { id: "0062", title: Message serial number, type: AN, max: 14, req: true }

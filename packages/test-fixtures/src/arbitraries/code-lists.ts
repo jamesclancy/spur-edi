@@ -1,6 +1,6 @@
 // Code list fixture for property tests (WP-112): a few codes per list that the sample grammars
-// in packages/grammar-packs/samples reference. Values come from the UNECE UN/EDIFACT D.96A code
-// lists; the lists are deliberately short, so generated trees stay readable.
+// in packages/grammar-packs/samples reference. Bare UN/EDIFACT D.96A code values, no meanings;
+// the lists are deliberately short, so generated trees stay readable.
 
 /** Code values by code list id, for `treeFromGrammar` and the WP-110 validator. */
 export const SAMPLE_CODE_LISTS: Readonly<Record<string, readonly string[]>> = {
