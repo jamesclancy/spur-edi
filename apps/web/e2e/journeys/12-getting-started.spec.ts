@@ -266,10 +266,17 @@ test('WP-904 AC1 AC2 @e2e-stack @getting-started: the tutorial, step by step, in
     await dialog.getByRole('button', { name: 'Create draft' }).click();
     await expect(page).toHaveURL(DETAIL('grammars'), { timeout: PAGE_TIMEOUT });
     await pasteInto(page, page.getByTestId('grammar-yaml').locator('.monaco-editor'), yaml);
+    // The pasted sample shows in the tree preview: its order group and records.
+    const tree = page.locator('section[aria-labelledby="grammar-tree-h"]');
+    await expect(tree).toContainText('ORDER');
+    await expect(tree).toContainText('LIN');
     await page.getByRole('button', { name: 'Save draft' }).click();
     await expect(page.getByText('Draft saved.')).toBeVisible();
-    // The saved draft is the sample: its title names the grammar.
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(title);
+    // The saved draft is the sample: once reloaded, its title names the grammar.
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(title, {
+      timeout: PAGE_TIMEOUT,
+    });
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish version 1' }).click();
     await expect(
