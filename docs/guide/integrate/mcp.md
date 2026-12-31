@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # MCP server
 
-This page is planned. WP-914 writes it.
+This page is not written yet.
