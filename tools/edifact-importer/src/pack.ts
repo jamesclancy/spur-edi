@@ -12,12 +12,16 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { SpurError } from '@spur/domain';
+import {
+  type ExpectedSource,
+  generatePack,
+  parseDirectory,
+  type ReleaseConfig,
+  toJson,
+} from '@spur/edifact-directory';
 import { z } from 'zod';
-import { generatePack, parseDirectory, toJson } from './generate.ts';
 import {
   directoryTexts,
-  type ExpectedSource,
-  type ReleaseConfig,
   readSourceFiles,
   type SourceFile,
   sha256,

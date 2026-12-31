@@ -1,7 +1,9 @@
 # @spur/edifact-importer
 
 Reads the UNECE UN/EDIFACT directory files and generates one grammar per message plus the code
-lists (WP-111, REQ-GRM-011).
+lists (WP-111, REQ-GRM-011). The importer keeps the CLI, the downloads, the checksums, the ZIP
+reading and the file writing; the release configurations, the parsing and the generation live in
+`packages/edifact-directory`, which has no I/O and runs in a browser too (WP-915).
 
 **Spur does not ship any generated directory pack** (Q-1095). The UNECE directory licence does not
 allow modifying the directory and distributing it, and a generated pack copies its names,
@@ -37,7 +39,7 @@ pnpm --filter @spur/edifact-importer fetch-import -- --release D96A
 
 Both commands check every source file's SHA-256: against the pack's `manifest.json` when the
 output folder already holds a pack, otherwise against the checksums of the published release
-recorded in `src/sources.ts`. For a download whose checksums legitimately differ, add
+recorded in `packages/edifact-directory/src/releases.ts`. For a download whose checksums legitimately differ, add
 `--accept-sources`; the manifest then records the new checksums.
 
 ## Generating the D01B pack
@@ -64,7 +66,7 @@ when above 1) and may close an entry with a `Note:` block (carried into `notes`)
 Two D.01B messages use the syntax version 4 group segments UGH and UGT, which no file of the
 download defines in text; the import leaves them out and lists them in the manifest's `skipped`.
 Every source file is checked against the checksums of the published files recorded in
-`src/sources.ts` (`--accept-sources` for a download that differs).
+`packages/edifact-directory/src/releases.ts` (`--accept-sources` for a download that differs).
 
 ## Where Spur looks for a generated pack
 
@@ -103,10 +105,10 @@ SPUR_EDIFACT_SOURCE_D96A=~/Downloads/d96a pnpm --filter @spur/grammar-packs exec
 
 `pnpm --filter @spur/edifact-importer test:contract` always runs the pack checks (manifest
 checksums, byte-for-byte regeneration) on packs generated from the invented fixtures in
-`test/fixtures/d96a` and `test/fixtures/d01b` (made-up tags, names, descriptions and codes in each
+`packages/edifact-directory/test/fixtures/d96a` and `.../d01b` (made-up tags, names, descriptions and codes in each
 release's file layout; nothing in them comes from a UNECE file). Where the D.96A sources are present (the cache above, or
 `SPUR_EDIFACT_SOURCE_D96A=<folder>`) it also regenerates the pack in memory and fails unless its
-manifest matches the SHA-256 recorded for the release in `src/sources.ts`; the manifest lists the
+manifest matches the SHA-256 recorded for the release in `packages/edifact-directory/src/releases.ts`; the manifest lists the
 checksum of every generated file, so a match means a byte-identical pack. Otherwise it reports the
 regeneration as skipped. A folder named in `SPUR_EDIFACT_SOURCE_D96A` must hold the files.
 
