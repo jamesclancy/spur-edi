@@ -17,6 +17,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/channels": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
     "@spur/form-schemas": "workspace:*",

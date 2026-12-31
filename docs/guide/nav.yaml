@@ -12,6 +12,14 @@ sections:
   - title: Channels
     pages:
       - channels/index.md
+      - channels/s3.md
+      - channels/localdir.md
+      - channels/sftp.md
+      - channels/ftp.md
+      - channels/http.md
+      - channels/mail.md
+      - channels/as2.md
+      - channels/database.md
   - title: Envelopes and acknowledgements
     pages:
       - envelopes.md
