@@ -3,10 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "dependsOn": ["^build", "@spur/web#codegen"],
+      "dependsOn": ["^build", "@spur/web#codegen", "@spur/mcp#codegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/cli/persisted-documents.json",
+        "$TURBO_ROOT$/apps/mcp/persisted-documents.json",
+        "$TURBO_ROOT$/apps/mcp/src/**",
         "$TURBO_ROOT$/docs/runbooks/**"
       ]
     }

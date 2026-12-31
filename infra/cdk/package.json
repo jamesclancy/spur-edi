@@ -10,7 +10,7 @@
     "lint": "biome check .",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts",
-    "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && pnpm --filter @spur/web build:aws && cdk synth --quiet"
+    "synth": "turbo run build --filter=@spur/infra-cdk^... --output-logs=errors-only && pnpm --filter @spur/mcp codegen && pnpm --filter @spur/web build:aws && cdk synth --quiet"
   },
   "dependencies": {
     "@spur/adapters-aws": "workspace:*",
