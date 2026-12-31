@@ -21,6 +21,7 @@
     "@monaco-editor/react": "catalog:",
     "@spur/cli": "workspace:*",
     "@spur/domain": "workspace:*",
+    "@spur/form-schemas": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/mapping-graph": "workspace:*",
     "@spur/ui": "workspace:*",
