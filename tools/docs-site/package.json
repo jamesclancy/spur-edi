@@ -16,6 +16,12 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/edi-core": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/grammar-packs": "workspace:*",
+    "@spur/mapping-sdk": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

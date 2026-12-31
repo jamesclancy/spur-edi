@@ -1,0 +1,6 @@
+{
+  "partners": {
+    "from": { "code": "CORNER" },
+    "to": { "code": "US", "attributes": { "erp": "ledger" } }
+  }
+}
