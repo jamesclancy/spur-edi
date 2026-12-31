@@ -69,6 +69,19 @@ export interface PreTokenFunctionEnvironment {
 }
 
 /**
+ * The hosted MCP server's environment (WP-820): the API it calls with each caller's token, its
+ * resource URL and the identity provider that issues the tokens it accepts. No AWS resource.
+ */
+export interface McpFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_API_URL: string;
+  readonly SPUR_MCP_RESOURCE_URL: string;
+  readonly SPUR_OIDC_ISSUER: string;
+  readonly SPUR_MCP_OIDC_AUDIENCE: string;
+  readonly SPUR_MCP_OIDC_SCOPES: string;
+}
+
+/**
  * The `provider-reconcile` function's environment (WP-810b): the API's database access, the pool
  * and its console client, and the auth stack's name, whose status changes it accepts. No queue,
  * table or bucket.
@@ -100,13 +113,14 @@ export interface SpurFunctionProps {
   readonly size: FunctionSize;
   /**
    * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
-   * the `migrate`, `analytics`, `pre-token-generation` or `provider-reconcile` environment.
+   * the `migrate`, `analytics`, `pre-token-generation`, `mcp` or `provider-reconcile` environment.
    */
   readonly environment: (
     | SpurFunctionEnvironment
     | MigrateFunctionEnvironment
     | AnalyticsFunctionEnvironment
     | PreTokenFunctionEnvironment
+    | McpFunctionEnvironment
     | ProviderReconcileFunctionEnvironment
   ) & {
     readonly [name: string]: string;

@@ -224,6 +224,37 @@ const auth = z.strictObject({
   mcpClient: mcpClient.optional(),
 });
 
+/**
+ * WP-820 (Q-956): the hosted MCP server, off by default so no deployment changes until an operator
+ * turns it on after the G7 review. On, it needs `domainName` (in the hosted zone) and the MCP app
+ * client (`auth.mcpClient`, WP-819), whose id is the server's audience.
+ */
+const mcp = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** The MCP server's own custom domain; the resource is `https://<domainName>/mcp`. */
+  domainName: hostName.optional(),
+  /** REQ-MCP-009: tool calls per subject per minute (`SPUR_MCP_CALLS_PER_MINUTE`). */
+  callsPerMinute: z.number().int().min(1).max(10_000).default(60),
+  /** Browser origins allowed to call the endpoint (`SPUR_MCP_ALLOWED_ORIGINS`); none by default. */
+  allowedOrigins: z.array(origin).max(50).default([]),
+  /** The function behind API Gateway, which waits at most 29 s. */
+  function: z
+    .strictObject({
+      memoryMiB: z.number().int().min(128).max(10_240),
+      timeoutSeconds: z.number().int().min(1).max(29),
+    })
+    .default({ memoryMiB: 512, timeoutSeconds: 29 }),
+  /** The route's own WAF per-IP limit, over the API's evaluation window. */
+  perIpLimit: wafLimit.default(3000),
+  /** The route's stage throttling: steady-state requests per second and burst. */
+  throttle: z
+    .strictObject({
+      rateLimit: z.number().positive().max(10_000).default(100),
+      burstLimit: z.number().int().positive().max(5_000).default(200),
+    })
+    .prefault({}),
+});
+
 /** NFR-12: Aurora backups (and so point-in-time recovery) reach back 35 days in prod. */
 export const PROD_BACKUP_RETENTION_DAYS = 35;
 
@@ -589,6 +620,8 @@ export const environmentConfigSchema = z
     edge: edge.prefault({}),
     /** The mutual TLS domain for `http-in` (WP-603, REQ-CH-008); absent means none. */
     mtls: mtls.optional(),
+    /** The hosted MCP server (WP-820, Q-956); off by default. */
+    mcp: mcp.prefault({}),
     /** Stack termination protection, and deletion protection of the database and table. */
     deletionProtection: z.boolean(),
     /** What happens to stateful resources (key, bucket, Elastic IPs) when a stack is deleted. */
@@ -666,6 +699,36 @@ export const environmentConfigSchema = z
         path: ['mtls', 'domain'],
         message: `must be in the hosted zone ${config.domains.zoneName}`,
       });
+    }
+    if (config.mcp.enabled) {
+      const name = config.mcp.domainName;
+      if (name === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['mcp', 'domainName'],
+          message: 'is required when mcp.enabled is true',
+        });
+      } else if (!inZone(name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['mcp', 'domainName'],
+          message: `must be in the hosted zone ${config.domains.zoneName}`,
+        });
+      } else if ([config.domains.api, config.domains.console, config.mtls?.domain].includes(name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['mcp', 'domainName'],
+          message: 'must differ from the API, console and mTLS domains',
+        });
+      }
+      // The hosted server accepts only access tokens of the MCP app client (REQ-MCP-002).
+      if (config.auth.mcpClient === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['auth', 'mcpClient'],
+          message: 'is required when mcp.enabled is true (the hosted server is its audience)',
+        });
+      }
     }
     // P6 note 1 and CORS: the console's own origin must be allowed to use presigned URLs.
     if (!config.consoleOrigins.includes(`https://${config.domains.console}`)) {

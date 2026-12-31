@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { bundleEntry, copyEntryFiles, isRuntimeFile, REPO_ROOT } from '../src/functions/bundle.ts';
 import { API_FUNCTION_ENTRIES, apiEntryFor } from '../src/stacks/api-stack.ts';
 import { RECEIVE_EVENT_ENTRY } from '../src/stacks/inbound-stack.ts';
+import { MCP_FUNCTION_ENTRY } from '../src/stacks/mcp-stack.ts';
 import { MIGRATE_FUNCTION_ENTRY } from '../src/stacks/migrate-stack.ts';
 import { FUNCTION_ENTRIES } from '../src/stacks/workers-stack.ts';
 import { AWS_ENV } from './bundle-env.ts';
@@ -94,6 +95,10 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     expect(readFileSync(join(dir, 'api', 'persisted', 'cli.json'), 'utf8')).toBe(
       readFileSync(join(REPO_ROOT, 'apps/cli/persisted-documents.json'), 'utf8'),
     );
+    // WP-820 AC6: the MCP server's manifest, at SPUR_MCP_PERSISTED_DOCUMENTS.
+    expect(readFileSync(join(dir, 'api', 'persisted', 'mcp.json'), 'utf8')).toBe(
+      readFileSync(join(REPO_ROOT, 'apps/mcp/persisted-documents.json'), 'utf8'),
+    );
     for (const asset of ['api', 'inbound', 'import']) {
       const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {
         cwd: join(dir, asset),
@@ -126,6 +131,23 @@ describe('REQ-ARC-005 AC11 function bundle', () => {
     for (const file of MIGRATE_FUNCTION_ENTRY.files ?? []) {
       expect(existsSync(join(dir, file.to))).toBe(true);
     }
+  }, 120_000);
+
+  it('WP-820 deliverable 2 bundles the hosted MCP server and loads its handler without AWS access', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'b820-bundle-')));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    bundleEntry(MCP_FUNCTION_ENTRY, dir);
+    // No QuickJS sandbox and no esbuild in the asset (scriptSandbox and compiles false).
+    expect(existsSync(join(dir, 'dist', 'worker.js'))).toBe(false);
+    expect(existsSync(join(dir, 'node_modules', 'esbuild'))).toBe(false);
+    // The handler reads its configuration on the first invocation, not at load.
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE_HANDLER], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? '', AWS_EC2_METADATA_DISABLED: 'true' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(JSON.parse(output.trim().split('\n').at(-1) ?? '{}')).toEqual({ handler: 'function' });
   }, 120_000);
 
   it('REQ-API-006 a missing entry file fails the bundle, naming it', () => {

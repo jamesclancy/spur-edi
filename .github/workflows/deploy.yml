@@ -90,6 +90,10 @@ jobs:
       - name: Switch in the new code
         working-directory: infra/cdk
         run: pnpm exec cdk deploy --app cdk.out --all --require-approval never
+      # WP-820: with mcp.enabled in the environment's config, the hosted MCP server must serve
+      # its metadata and refuse a request without a token; otherwise this step does nothing.
+      - name: Smoke-test the hosted MCP server
+        run: node infra/cdk/bin/mcp-smoke.ts
 
   staging:
     name: deploy staging
@@ -161,6 +165,10 @@ jobs:
       - name: Switch in the new code
         working-directory: infra/cdk
         run: pnpm exec cdk deploy --app cdk.out --all --require-approval never
+      # WP-820: with mcp.enabled in the environment's config, the hosted MCP server must serve
+      # its metadata and refuse a request without a token; otherwise this step does nothing.
+      - name: Smoke-test the hosted MCP server
+        run: node infra/cdk/bin/mcp-smoke.ts
 
   prod:
     name: deploy prod
@@ -234,3 +242,7 @@ jobs:
       - name: Switch in the new code
         working-directory: infra/cdk
         run: pnpm exec cdk deploy --app cdk.out --all --require-approval never
+      # WP-820: with mcp.enabled in the environment's config, the hosted MCP server must serve
+      # its metadata and refuse a request without a token; otherwise this step does nothing.
+      - name: Smoke-test the hosted MCP server
+        run: node infra/cdk/bin/mcp-smoke.ts

@@ -19,6 +19,14 @@ const NON_ALARM_RUNBOOKS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Alarm ids of features that are off in every committed environment, so no committed synth has
+ * their alarms; each names the test that synthesizes them with the feature on.
+ */
+const OPTIONAL_ALARM_IDS: Readonly<Record<string, string>> = {
+  'mcp-server': 'WP-820: the hosted MCP server, off by default (Q-956); test/mcp.test.ts',
+};
+
+/**
  * What does not match between the alarms (by `spur:alarm-id`) and the runbook files: alarms
  * without a runbook, and files that are neither an alarm's runbook nor on the allow-list.
  */
@@ -63,7 +71,8 @@ describe.each(ENVIRONMENT_NAMES)('runbooks (%s)', (env) => {
   it('section 16 AC4 every alarm has a runbook and every runbook belongs to an alarm', () => {
     const ids = alarmIds(env);
     expect(ids.length).toBeGreaterThan(0);
-    expect(runbookMismatches(ids, files())).toEqual({ missingRunbooks: [], orphanRunbooks: [] });
+    const all = [...ids, ...Object.keys(OPTIONAL_ALARM_IDS)];
+    expect(runbookMismatches(all, files())).toEqual({ missingRunbooks: [], orphanRunbooks: [] });
   });
 });
 
