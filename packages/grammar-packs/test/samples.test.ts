@@ -120,11 +120,13 @@ describe('sample grammars', () => {
     },
   );
 
-  it('REQ-GRM-015 the EDIFACT sample names UNECE D.96A as its source', () => {
+  it('REQ-GRM-015 Q-1095 the EDIFACT sample is invented and claims no UNECE text', () => {
     expect(byEditype('edifact')).toMatchObject({
       path: 'edifact/ORDERS_D96A.sample.yaml',
-      source: 'UNECE UN/EDIFACT D.96A directory',
+      source: 'original (invented, modelled on the UN/EDIFACT ORDERS D.96A structure)',
     });
+    const text = readFileSync(join(SAMPLES, 'edifact/ORDERS_D96A.sample.yaml'), 'utf8');
+    expect(text).not.toMatch(/come from the UNECE/i);
     const fictional = ['x12', 'tradacoms', 'idoc'];
     for (const entry of manifest.samples.filter(
       (s) => !['edifact', ...fictional].includes(s.editype),

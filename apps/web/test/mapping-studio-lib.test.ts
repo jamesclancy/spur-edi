@@ -232,7 +232,7 @@ describe('WP-511 AC13 hover and completion content (Q-230)', () => {
     const items = completionsAt(source, at(source, "'SG25/'", 6), grammars);
     expect(items.map((i) => i.label)).toEqual(['LIN', 'QTY']);
     expect(items[0]).toMatchObject({ detail: 'record · Order line', insertText: 'LIN' });
-    expect(items[0]?.documentation).toContain('To identify a line item');
+    expect(items[0]?.documentation).toContain('Identifies one order line');
     const start = source.indexOf("SG25/'") + 5;
     expect(items[0]).toMatchObject({ start, end: start });
   });

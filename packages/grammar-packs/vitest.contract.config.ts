@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 
-// `test:contract`: the committed D96A pack against its manifest, and a byte-for-byte
-// regeneration where the cached UNECE sources are present (WP-111, Q-031).
+// `test:contract`: no D96A pack is committed, and a locally generated one matches its manifest
+// and, where the cached UNECE sources are present, a byte-for-byte regeneration (WP-111, Q-1095).
 export default defineConfig({
   test: {
     include: ['test/contract/**/*.test.ts'],

@@ -1,7 +1,8 @@
 # Codec benchmark on arm64 (WP-113 AC8, Gate G1 evidence). Run by hand: pick the ref to measure
 # (for example a WP-113 branch or main). The job runs `pnpm bench:codecs` with default settings on
 # a GitHub-hosted arm64 Linux runner and uploads docs/benchmarks/ as an artifact; a person reviews
-# the report and commits it. Nothing is pushed from here.
+# the report and commits it. Nothing is pushed from here. Q-1095: the runner has no generated
+# UN/EDIFACT D.96A pack, so EDIFACT is measured with the invented order grammar (docs/benchmarks).
 name: codec-bench
 
 on:

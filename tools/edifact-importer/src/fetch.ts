@@ -19,7 +19,10 @@ export interface FetchOptions {
   config: ReleaseConfig;
   /** Folder the source files land in, e.g. `.cache/D96A`. */
   cacheDir: string;
-  /** Checksums from the committed manifest; when absent nothing can be trusted, so it fails. */
+  /**
+   * Checksums from the pack's manifest or the release config; when absent nothing can be
+   * trusted, so it fails.
+   */
   expected: readonly ExpectedSource[] | undefined;
   fetcher?: Fetcher;
   /** Replaces the release's download URLs (tests use a local server). */
@@ -29,7 +32,7 @@ export interface FetchOptions {
 const manualHint = (config: ReleaseConfig): string =>
   `Download the ${config.label} files by hand from ${config.page} (in a browser), put them ` +
   `in one folder and run: pnpm --filter @spur/edifact-importer run import -- --release ${config.id} ` +
-  `--source <folder> --out packages/grammar-packs/edifact/${config.id}`;
+  `--source <folder>`;
 
 export async function fetchSources(options: FetchOptions): Promise<SourceFile[]> {
   const { config, cacheDir } = options;

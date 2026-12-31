@@ -1,0 +1,10 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test:contract": {
+      "cache": false,
+      "env": ["SPUR_EDIFACT_SOURCE_D96A"]
+    }
+  }
+}
