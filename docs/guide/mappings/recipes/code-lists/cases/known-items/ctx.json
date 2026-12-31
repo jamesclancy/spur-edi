@@ -1,0 +1,16 @@
+{
+  "partners": { "from": { "code": "CORNER" } },
+  "codeLists": {
+    "ACCOUNTS": {
+      "columns": ["account"],
+      "entries": { "CORNER": { "account": "C-0042" } }
+    },
+    "ITEM_XREF": {
+      "columns": ["ourItem", "description"],
+      "entries": {
+        "WIDGET-9": { "ourItem": "W-0009", "description": "Widget, blue" },
+        "GADGET-3": { "ourItem": "G-0003", "description": "Gadget, small" }
+      }
+    }
+  }
+}

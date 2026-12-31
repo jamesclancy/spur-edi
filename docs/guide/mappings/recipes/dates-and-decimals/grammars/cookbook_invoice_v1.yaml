@@ -1,0 +1,34 @@
+# An invented JSON invoice for the mapping cookbook (WP-907). Original work.
+grammar: 1
+editype: json
+messageType: cookbook_invoice_v1
+version: 1
+extends: null
+title: Cookbook invoice (JSON)
+description: Invented invoice for the mapping cookbook, with dates, a timestamp and amounts.
+syntax:
+  charset: UTF-8
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+structure:
+  - { record: header, min: 1, max: 1 }
+  - group: lines
+    min: 1
+    max: 9999
+    children:
+      - { record: line, min: 1, max: 1 }
+records:
+  header:
+    fields:
+      - { id: orderNumber, type: AN, max: 35, req: true }
+      - { id: orderDate, type: DT, format: CCYY-MM-DD, req: true }
+      - { id: issuedAt, type: AN, max: 30 }
+      - { id: issuedStamp, type: AN, max: 12 }
+      - { id: total, type: R, max: 18 }
+  line:
+    fields:
+      - { id: lineNumber, type: N, decimals: 0, max: 6, req: true }
+      - { id: item, type: AN, max: 35, req: true }
+      - { id: quantity, type: R, max: 15, req: true }
+      - { id: unitPrice, type: R, max: 15 }
+      - { id: amount, type: R, max: 18 }

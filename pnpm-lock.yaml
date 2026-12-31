@@ -1914,6 +1914,24 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@spur/edi-core':
+        specifier: workspace:*
+        version: link:../../packages/edi-core
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../../packages/grammar
+      '@spur/grammar-packs':
+        specifier: workspace:*
+        version: link:../../packages/grammar-packs
+      '@spur/mapping-sdk':
+        specifier: workspace:*
+        version: link:../../packages/mapping-sdk
+      '@spur/script-runtime':
+        specifier: workspace:*
+        version: link:../../packages/script-runtime
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
