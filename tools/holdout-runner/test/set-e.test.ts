@@ -370,6 +370,22 @@ describe('WP-837 webhook subscriptions and expect.webhooks', () => {
     expect(calls.ops.some((o) => o.op === 'HoldoutChannels')).toBe(true);
   });
 
+  it('REQ-SEC-017 AC4 a partner code the tenant lacks fails the setup; a delete that fails is listed as clean-up', async () => {
+    const first = await stack();
+    const { result } = await run(first.target, {
+      webhooks: [{ name: 'erp', events: ['sent'], partnerCodes: ['bigbox'] }],
+    });
+    expect(result.symptoms).toEqual([
+      'setup failed: webhook erp: a partner code names no partner of the tenant',
+    ]);
+    const second = await stack({ failOn: 'HoldoutWebhookDelete' });
+    const done = await run(second.target, { webhooks, expect: { webhooks: threeEvents } });
+    expect(done.result).toMatchObject({
+      passed: true,
+      cleanup: ['webhook subscriptions not deleted: 1'],
+    });
+  });
+
   it('REQ-SEC-017 the verifier takes either v1 value, and refuses a changed body, another secret and an old timestamp', () => {
     const body = '{"version":1,"events":[]}';
     const at = 1_800_000_000;
