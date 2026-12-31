@@ -1,0 +1,37 @@
+title: Fixture landing
+summary: A landing fixture with an image pair, a clip and a diagram.
+parts:
+  - id: use-cases
+    title: Use cases
+    blocks:
+      - text: A retailer sends orders to a supplier. See [how it works](#how-it-works).
+      - image:
+          light: tour-light.png
+          dark: tour-dark.png
+          alt: The route list with two invented routes
+          caption: Routes in the console.
+  - id: who-can-use-it
+    title: Who can use it
+    blocks:
+      - markdown: who.md
+  - id: feature-tour
+    title: Feature tour
+    blocks:
+      - clip:
+          file: route-clip.webm
+          poster: route-poster.png
+          caption: Building a route.
+          steps:
+            - Open the route list.
+            - Choose New route.
+            - Save the route.
+  - id: how-it-works
+    title: How it works
+    blocks:
+      - diagram:
+          file: how-it-works.svg
+          caption: Partners, channels, routes and mappings.
+  - id: get-started
+    title: Get started
+    blocks:
+      - text: Read [the guide](index.md) or the [starter kit](starter-kit.md). Mail help@example.com or see https://docs.example.com/spur.

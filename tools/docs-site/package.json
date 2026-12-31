@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Builds the user guide in docs/guide into a static site with a link check (WP-901, Q-1123)",
+  "description": "Builds the user guide in docs/guide and the landing page in docs/landing into static sites with link checks (WP-901, WP-1001, Q-1123)",
   "scripts": {
-    "build": "node src/cli/build.ts",
+    "build": "node src/cli/build.ts && node src/cli/landing.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "gen": "node src/cli/gen.ts"

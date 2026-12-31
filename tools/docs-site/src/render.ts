@@ -213,8 +213,21 @@ class GuideRenderer extends Renderer {
   }
 }
 
+/**
+ * Options for rendering Markdown outside the guide (WP-1001): a landing page fragment has no h1 of
+ * its own, and its guide links point at the built guide under `pageHrefPrefix` (such as `../docs/`).
+ */
+export interface RenderOptions {
+  fragment?: boolean;
+  pageHrefPrefix?: string;
+}
+
 /** Renders one guide page and collects its headings and links. */
-export function renderPage(source: string, markdown: string): RenderedPage {
+export function renderPage(
+  source: string,
+  markdown: string,
+  options: RenderOptions = {},
+): RenderedPage {
   const tokens = new Lexer({ gfm: true }).lex(markdown);
   const slugger = new Slugger();
   const slugs = new WeakMap<Token, string>();
@@ -248,7 +261,7 @@ export function renderPage(source: string, markdown: string): RenderedPage {
         slugs.set(token, slug);
         headings.push({ depth: heading.depth, text, slug });
         anchors.push(slug);
-        if (heading.depth === 1 && headings.length > 1) {
+        if (heading.depth === 1 && headings.length > 1 && options.fragment !== true) {
           problems.push(`${source}:${line}: a page has one h1, as its first heading`);
         }
       }
@@ -257,7 +270,8 @@ export function renderPage(source: string, markdown: string): RenderedPage {
         const line = locate(link.raw);
         const { ref, href } = classify(source, link.href, line);
         links.push(ref);
-        hrefs.set(token, href);
+        const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
+        hrefs.set(token, href === undefined ? undefined : prefix + href);
       }
       visitChildren(token);
     }
@@ -292,7 +306,7 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   visit(tokens);
 
   const first = headings[0];
-  if (first === undefined || first.depth !== 1) {
+  if (options.fragment !== true && (first === undefined || first.depth !== 1)) {
     problems.push(`${source}:1: a page starts with one h1 heading`);
   }
   const renderer = new GuideRenderer(slugs, hrefs, cellAnchors);

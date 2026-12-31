@@ -3,13 +3,14 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/guide/**"],
-      "outputs": ["dist/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/guide/**", "$TURBO_ROOT$/docs/landing/**"],
+      "outputs": ["dist/**", "dist-landing/**"]
     },
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/guide/**",
+        "$TURBO_ROOT$/docs/landing/**",
         "$TURBO_ROOT$/pnpm-lock.yaml",
         "$TURBO_ROOT$/pnpm-workspace.yaml"
       ]
