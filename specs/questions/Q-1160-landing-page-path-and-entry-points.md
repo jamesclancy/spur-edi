@@ -3,7 +3,7 @@
 - Raised by: Planner (P10), 2026-12-31
 - Spec: REQ-WEB-018 (new, P10); REQ-WEB-002 (route protection in `proxy.ts`); REQ-WEB-003; Q-1123;
   WP-910 (the guide served under `/docs`); spec owner's P10 request of 2026-12-31
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -39,3 +39,11 @@ WP-1001 and WP-1004 are written to this reading and mark the path `// SPEC-Q-116
 ## Decision needed
 
 Before WP-1004 is built. WP-1001 to WP-1003 need only the relative link convention.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31.
+
+Accepted option (a), the reading taken: the landing page is served at `/welcome`, static, signed out,
+with no tenant data and the same security headers as `/docs`. The sign-in page and the guide home each
+link to it once. `/` and the sign-in flow are unchanged (WP-1001, WP-1004).

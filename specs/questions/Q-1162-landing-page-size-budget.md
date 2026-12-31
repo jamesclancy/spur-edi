@@ -3,7 +3,7 @@
 - Raised by: Planner (P10), 2026-12-31
 - Spec: REQ-WEB-018 (new, P10); spec owner's P10 request of 2026-12-31 (acceptance criteria must
   include a size budget)
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -35,3 +35,21 @@ numbers live in one constant marked `// SPEC-Q-1162`.
 ## Decision needed
 
 Before WP-1001 is built.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31.
+
+Accepted option (a) for HTML, CSS and stills: HTML under 60 KB, CSS under 20 KB, each still image
+under 300 KB, and everything one theme loads under 2 MB. At most 12 still images per theme, clip
+posters included. The build fails over budget.
+
+The original budget did not cover clips, which Q-1161's decision added. The clip budget below is the
+**planner's proposal, pending the spec owner's confirmation**:
+- at most 4 clips;
+- each clip under 1.5 MB and under 20 seconds;
+- under 5 MB of clips per theme in total.
+
+Each clip is a single copy that serves both themes, so the clip total is the same for light and dark.
+Clip bytes are counted separately from the 2 MB stills budget. The constant stays marked
+`// SPEC-Q-1162` until the clip budget is confirmed.

@@ -4,7 +4,7 @@
 - Spec: REQ-WEB-020 (new, P10); WP-909 (starter kit); WP-904 (stack journey pattern); WP-901
   (the docs site copies no assets and renders images as links); spec owner's P10 request of
   2026-12-31 ("screenshots or short captures taken from the real console against invented data")
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -49,3 +49,34 @@ reading.
 ## Decision needed
 
 Before WP-1002 is built.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31.
+
+Changed from the reading taken: stills plus short clips.
+
+- **Stills.** Light and dark PNG stills of the feature tour, as option (a).
+- **Clips.** A few short silent clips of key flows, for example building a route, the visual mapper
+  and tracking a document. The same `pnpm landing:shots` script captures them from the real console
+  on the local stack with the starter kit imported, and records them in the same hash manifest. They
+  use Playwright's own video recording (`recordVideo`), which the repository already uses through
+  `@playwright/test`. No new dependency. If a builder finds one is truly needed (for example to trim
+  or transcode), it must pass the license gate and be raised as a new question first.
+- **Format.** WebM with VP8 video and no audio track, which is what Playwright records. Current Chrome,
+  Edge, Firefox and Safari play it in a plain `video` element with no script. The console's content
+  security policy has no `media-src`, so same-origin video falls under `default-src 'self'` and needs
+  no policy change. Each clip is recorded once, in the light theme, and one copy serves both themes
+  (Q-1162).
+- **Playback rules.**
+  - Clips are muted and have no audio track.
+  - Clips never autoplay. They are `video` elements with `controls`, `muted`, `playsinline` and
+    `preload="none"`.
+  - Each clip has a still PNG poster, which is itself a manifest entry.
+  - Under `prefers-reduced-motion: reduce`, a CSS media query hides the `video` and shows the poster
+    as an image instead. No script is involved.
+  - Each clip has a visible caption and a text alternative: the steps it shows, in order. They are
+    tied to the video by `aria-describedby`. Video-only content needs no captions track (WCAG 2.2,
+    1.2.1).
+- **Applies to:** WP-1001 (rendering, checks and budget), WP-1002 (capture), WP-1003 (content),
+  WP-1004 (serving) and Gate G9.

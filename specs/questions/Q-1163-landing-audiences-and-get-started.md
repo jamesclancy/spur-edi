@@ -4,7 +4,7 @@
 - Spec: REQ-WEB-019 (new, P10); section 2; section 15 role matrix; Q-1092; WP-904, WP-909;
   spec owner's P10 request of 2026-12-31 ("who can use it: the kinds of organisation and the roles
   in them")
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -41,3 +41,19 @@ three guide links, waits for the spec owner.
 ## Decision needed
 
 Before WP-1003 is built.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31.
+
+Accepted option (a), the reading taken, as written.
+
+- **Kinds of organisation**, four in all:
+  - retailers and buyers;
+  - suppliers and manufacturers;
+  - logistics and fulfilment providers;
+  - integrators or software teams who run Spur for others.
+- **Roles**: a role table of Admin, Developer, Operator and Viewer, tested against the console's role
+  rules.
+- **Get started**: only three links into the guide (the first route in 15 minutes, the starter kit,
+  the guide home). No sign-up, contact form, pricing, hosted trial or download claim (WP-1003).

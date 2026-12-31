@@ -1,6 +1,6 @@
 # WP-1003: Landing page content: use cases, who can use it, feature tour, how it works, get started
 Phase: P10 · Packages: docs/landing (landing.yaml, fragments, the how-it-works diagram SVG, claims register), tools/docs-site (tests that tie the page to the role rules, the guide index and the claims register) · Depends on: WP-1001, WP-1002, WP-901, WP-903, WP-904, WP-905, WP-906, WP-907, WP-908, WP-909, WP-912, WP-913, WP-914, WP-919
-Requirements: REQ-WEB-019, REQ-WEB-021, REQ-WEB-018, REQ-WEB-007; section 2; section 15 role matrix; Q-1092; Q-1095; Q-1163; ADR-012
+Requirements: REQ-WEB-019, REQ-WEB-021, REQ-WEB-018, REQ-WEB-020, REQ-WEB-007; section 2; section 15 role matrix; Q-1092; Q-1095; Q-1161, Q-1162, Q-1163 (decided 2026-12-31); ADR-012
 
 ## Goal
 A person evaluating Spur reads one page and learns what it is for, who uses it and how, what its main
@@ -12,8 +12,8 @@ invented partners and data.
 The finished P9 guide (concepts, getting started, channels, envelopes and acknowledgements, mapping
 cookbook and visual mapper, grammars, promotion and onboarding, starter kit, access, webhooks and the
 synchronous API, MCP server); the section 15 role matrix and the console's role rules (the test
-WP-912 added ties them together); WP-1001's source format and checks; WP-1002's shots and alt text;
-Q-1163 (reading: four kinds of organisation, guide links only).
+WP-912 added ties them together); WP-1001's source format and checks; WP-1002's shots, clips, alt
+text, captions and text alternatives; Q-1163 (decision: four kinds of organisation, guide links only).
 
 ## Deliverables
 1. **Use cases**: four to six concrete scenarios, each two to four sentences with a link to the guide
@@ -23,7 +23,7 @@ Q-1163 (reading: four kinds of organisation, guide links only).
    X12 flow using customer-supplied definitions (described by name only, no transaction set layout or
    ids, ADR-012); onboarding the next partner from a model partner. Invented partner names and
    identifiers only (the starter kit's or new ones on the RFC 2606 pattern); no UNECE text (Q-1095).
-2. **Who can use it**: the kinds of organisation of the Q-1163 reading, one sentence each, and a
+2. **Who can use it**: the kinds of organisation of the Q-1163 decision, one sentence each, and a
    table of the four roles (Admin, Developer, Operator, Viewer) with what each does with Spur, linking
    the access guide. The table's permissions are derived from, or tested against, the console's role
    rules, so a changed permission fails the build.
@@ -31,7 +31,10 @@ Q-1163 (reading: four kinds of organisation, guide links only).
    the console has a screen, and a link to its guide page: routes (inbound and outbound legs,
    passthrough), mappings and the visual mapper, grammars, tracking and search (Documents, trace,
    business reference search), acknowledgements, and the MCP server (text only, no screenshot; local
-   and hosted as the code and guide describe them, payload access off by default).
+   and hosted as the code and guide describe them, payload access off by default). WP-1002's clips (at
+   most 4, Q-1162) sit beside the features they show, for example a route being built, the visual
+   mapper, and tracking a document. Each clip uses its manifest caption and text alternative, and its
+   poster stands in under reduced motion (Q-1161).
 4. **How it works**: one hand-authored, accessible SVG diagram (`docs/landing/assets/how-it-works.svg`)
    of partners, channels, routes, mappings, delivery and acknowledgements, with `title`, `desc` and a
    text list beneath that says the same in words. Theme-aware through `currentColor` or a CSS media
@@ -62,13 +65,16 @@ Q-1163 (reading: four kinds of organisation, guide links only).
 - [ ] AC5 Invented data: partner names, identifiers and hosts are invented (RFC 2606 hosts,
   documentation addresses); no ASC X12 transaction set id or layout, no UNECE directory text (test scan
   plus reviewer check; ADR-012, Q-1095).
-- [ ] AC6 Screenshots: every image on the page is a WP-1002 shot in the manifest with its alt text, or
-  the how-it-works SVG; no image is added by hand (the WP-1002 manifest check passes).
+- [ ] AC6 Screenshots and clips: every image on the page is either a WP-1002 shot in the manifest,
+  with its alt text, or the how-it-works SVG. Every clip is a WP-1002 clip in the manifest, with its
+  poster, caption and text alternative. Nothing is added by hand (the WP-1002 manifest check passes).
 - [ ] AC7 Accessibility: the WP-1001 axe check passes in light and dark with the full content; heading
   levels do not skip; the diagram has `title`, `desc` and an equivalent text list; link text says
-  where each link goes (no "click here"; test over the HTML; REQ-WEB-007).
-- [ ] AC8 No third party and size budget: the built page makes no external request and stays within
-  the Q-1162 budget per theme (WP-1001 checks).
+  where each link goes (no "click here"; test over the HTML). Every clip's text alternative lists the
+  steps the clip shows. With reduced motion, the posters stand in for the clips (REQ-WEB-007, Q-1161).
+- [ ] AC8 No third party and size budget: the built page makes no external request. It stays within
+  the Q-1162 budget: stills per theme, plus at most 4 clips, each under 1.5 MB and 20 seconds, and
+  under 5 MB in total (WP-1001 checks).
 
 ## Test plan
 Vitest in `tools/docs-site`: role table against the role rules, claims register against fragments and
@@ -77,14 +83,14 @@ full content.
 
 ## Out of scope
 New guide pages or changes to them beyond fixing a link anchor (the guide is P9's); new screenshots
-(rerun WP-1002's script instead); serving (WP-1004); sign-up, contact, pricing or analytics; any
+or clips (rerun WP-1002's script instead); serving (WP-1004); sign-up, contact, pricing or analytics; any
 claim about a hosted service, release or support.
 
 ## Frozen contracts
 None.
 
 ## Size
-About 800 to 1,300 changed lines.
+About 900 to 1,400 changed lines.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.
