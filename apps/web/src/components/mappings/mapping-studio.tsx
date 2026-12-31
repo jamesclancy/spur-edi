@@ -42,7 +42,7 @@ import {
 } from '../../lib/mappings/markers';
 import { mappingSkeleton, studioLibs } from '../../lib/mappings/types';
 import { clientQuery } from '../client-graphql';
-import { ArchiveActions, ArchivedBadge } from '../config/archive-controls';
+import { ArchivedBadge, QueryArchiveActions } from '../config/archive-controls';
 import { fetchCodeMeanings } from '../grammars/grammar-reference';
 import { useTenant } from '../providers';
 import { DataTreeView } from './data-tree';
@@ -364,7 +364,7 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
             : 'not published'}
           {draft ? ` · draft v${draft.version}` : ''}
         </span>
-        <ArchiveActions
+        <QueryArchiveActions
           kind="MAPPING"
           id={mapping.id}
           label={mapping.code}

@@ -23,7 +23,7 @@ import {
   userErrorMarkers,
 } from '../../lib/grammars/yaml';
 import { clientQuery } from '../client-graphql';
-import { ArchiveActions, ArchivedBadge } from '../config/archive-controls';
+import { ArchivedBadge, QueryArchiveActions } from '../config/archive-controls';
 import { useTenant } from '../providers';
 import { GrammarTree } from './grammar-tree';
 import { type ParseIssue, ParseSample } from './parse-sample';
@@ -197,7 +197,7 @@ function Loaded({ grammar }: { grammar: Grammar }) {
             : ''}
         </span>
         {!grammar.shared && (
-          <ArchiveActions
+          <QueryArchiveActions
             kind="GRAMMAR"
             id={grammar.id}
             label={`${grammar.messageType} v${grammar.version}`}

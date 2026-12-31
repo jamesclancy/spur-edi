@@ -18,6 +18,8 @@ import {
   ConfigUsagesQuery,
   RestoreConfigItemMutation,
 } from '../../lib/archive-documents';
+import type { Document } from '../../lib/graphql';
+import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
@@ -69,10 +71,23 @@ export interface ArchiveActionsProps {
 }
 
 /**
- * Archive (where-used first) or Restore, for Developers and Admins only (REQ-WEB-004). Viewers
- * and Operators see neither; the API enforces the same rule.
+ * Archive (where-used first) or Restore on a server-rendered screen, which is refreshed after a
+ * change. For Developers and Admins only (REQ-WEB-004): Viewers and Operators see neither; the
+ * API enforces the same rule.
  */
 export function ArchiveActions(props: ArchiveActionsProps) {
+  return (
+    <RoleGate capability="editConfig">
+      <RefreshingButtons {...props} />
+    </RoleGate>
+  );
+}
+
+/**
+ * The same controls on a screen that loads its data with React Query (grammars, mappings): no
+ * server page to refresh, so `onChanged` refetches.
+ */
+export function QueryArchiveActions(props: ArchiveActionsProps & { onChanged: () => void }) {
   return (
     <RoleGate capability="editConfig">
       <ArchiveButtons {...props} />
@@ -80,15 +95,36 @@ export function ArchiveActions(props: ArchiveActionsProps) {
   );
 }
 
-function ArchiveButtons({ kind, id, label, archivedAt, onChanged }: ArchiveActionsProps) {
-  const { send, done } = useConfigClient();
+function RefreshingButtons({ onChanged, ...props }: ArchiveActionsProps) {
+  const { done } = useConfigClient();
+  return (
+    <ArchiveButtons
+      {...props}
+      onChanged={() => {
+        done();
+        onChanged?.();
+      }}
+    />
+  );
+}
+
+/** Sends one archive document for the current tenant; no router needed. */
+function useSend() {
+  const tenant = useTenant();
+  return <R, V>(doc: Document<R, V>, variables: V) => clientQuery(doc, tenant, variables);
+}
+
+function ArchiveButtons({
+  kind,
+  id,
+  label,
+  archivedAt,
+  onChanged: changed,
+}: ArchiveActionsProps & { onChanged: () => void }) {
+  const send = useSend();
   const [open, setOpen] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const changed = () => {
-    done();
-    onChanged?.();
-  };
   if (archivedAt != null) {
     return (
       <span className="inline-flex items-center gap-2">
@@ -162,7 +198,7 @@ function ArchiveDialog({
   onArchived(): void;
 }) {
   const tenant = useTenant();
-  const { send } = useConfigClient();
+  const send = useSend();
   const usages = useQuery({
     queryKey: ['ConfigUsages', tenant, kind, id],
     queryFn: async () => (await send(ConfigUsagesQuery, { kind, id })).usages,

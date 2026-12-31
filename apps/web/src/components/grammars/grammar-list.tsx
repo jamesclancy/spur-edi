@@ -9,7 +9,7 @@ import { showArchived } from '../../lib/archive';
 import { GrammarListQuery } from '../../lib/grammars/documents';
 import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
-import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from '../config/archive-controls';
+import { ArchivedBadge, QueryArchiveActions, ShowArchivedToggle } from '../config/archive-controls';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 
@@ -72,7 +72,7 @@ export function GrammarList() {
       // Shared packs are read-only (WP-510); CR-087: archiving takes every version of the type.
       cell: ({ row }) =>
         row.original.shared ? null : (
-          <ArchiveActions
+          <QueryArchiveActions
             kind="GRAMMAR"
             id={row.original.id}
             label={`${row.original.messageType} v${row.original.version}`}

@@ -8,7 +8,7 @@ import type { MappingListQuery as MappingListResult } from '../../gql/graphql';
 import { showArchived } from '../../lib/archive';
 import { MappingListQuery } from '../../lib/mappings/documents';
 import { clientQuery } from '../client-graphql';
-import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from '../config/archive-controls';
+import { ArchivedBadge, QueryArchiveActions, ShowArchivedToggle } from '../config/archive-controls';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { NewMapping } from './new-mapping';
@@ -72,7 +72,7 @@ export function MappingList() {
       id: 'actions',
       header: 'Actions',
       cell: ({ row }) => (
-        <ArchiveActions
+        <QueryArchiveActions
           kind="MAPPING"
           id={row.original.id}
           label={row.original.code}
