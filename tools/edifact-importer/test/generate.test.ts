@@ -12,9 +12,12 @@ import {
   MANIFEST,
   manifestSchema,
   parseDirectory,
+  RELEASES,
+  type ReleaseConfig,
   readManifest,
   readSourceFiles,
   regenerateAndCompare,
+  regenerateAndFingerprint,
   releaseConfig,
   type SourceFile,
   sha256,
@@ -339,6 +342,54 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
     importPack({ config, sourceDir: changed, outDir: out, acceptSources: true });
     expect(readManifest(out)?.source.files.find((f) => f.name === 'TRED.ZIP')?.sha256).toBe(
       sha256(readFileSync(join(changed, 'TRED.ZIP'))),
+    );
+  });
+
+  it('Q-1095 a first import is checked against the release checksums unless accepted', () => {
+    const real = RELEASES.D96A as ReleaseConfig;
+    expect(real.sources?.map((f) => f.name)).toEqual([...real.required, ...real.optional].sort());
+    const sources = writeFixtureSources();
+    const out = tempDir('out');
+    expect(() => importPack({ config: real, sourceDir: sources, outDir: out })).toThrow(
+      /PART4_D.ZIP has SHA-256 [0-9a-f]{64}, the manifest expects 2cf7d135/,
+    );
+    expect(existsSync(join(out, MANIFEST))).toBe(false);
+    importPack({ config: real, sourceDir: sources, outDir: out, acceptSources: true });
+    expect(verifyPack(out)).toEqual([]);
+    // Once the pack exists, its own manifest is the reference.
+    expect(() => importPack({ config: real, sourceDir: sources, outDir: out })).not.toThrow();
+  });
+
+  it('Q-1095 regeneration compares the manifest with the release fingerprint', () => {
+    const sources = writeFixtureSources();
+    const fingerprint = sha256(Buffer.from(pack.get(MANIFEST) as string, 'utf8'));
+    expect(regenerateAndFingerprint(sources, { ...config, manifestSha256: fingerprint })).toEqual({
+      status: 'compared',
+      differences: [],
+    });
+    expect(
+      regenerateAndFingerprint(sources, { ...config, manifestSha256: 'a'.repeat(64) }),
+    ).toEqual({
+      status: 'compared',
+      differences: [
+        `${MANIFEST} has SHA-256 ${fingerprint}, the release expects ${'a'.repeat(64)}`,
+      ],
+    });
+    expect(regenerateAndFingerprint(sources, config)).toEqual({
+      status: 'skipped',
+      reason: 'D96A has no known manifest checksum',
+    });
+    const empty = tempDir('empty');
+    expect(regenerateAndFingerprint(empty, config)).toEqual({
+      status: 'skipped',
+      reason: `no cached sources at ${empty}`,
+    });
+    expect(() => regenerateAndFingerprint(empty, config, { requireSources: true })).toThrow(
+      /holds none of the D96A files/,
+    );
+    // The real release refuses sources that are not the published download.
+    expect(() => regenerateAndFingerprint(sources, RELEASES.D96A as ReleaseConfig)).toThrow(
+      /source files do not match the manifest/,
     );
   });
 

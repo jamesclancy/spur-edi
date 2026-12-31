@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { edifactGrammarSource } from '../grammars.ts';
 import { renderReport } from '../report.ts';
 import { runBenchmark } from '../runner.ts';
 import { benchConfigSchema } from '../schema.ts';
@@ -33,6 +34,13 @@ const options = Object.fromEntries(
   }).filter(([, v]) => v !== undefined),
 );
 const config = benchConfigSchema.parse(options);
+const edifact = edifactGrammarSource();
+process.stderr.write(
+  edifact.kind === 'generated'
+    ? `EDIFACT grammar: generated D.96A ORDERS from ${edifact.file}\n`
+    : 'EDIFACT grammar: the invented bench_orders_v1; no generated D.96A pack was found ' +
+        '(Q-1095: generate one with tools/edifact-importer for numbers on the real structure)\n',
+);
 const result = runBenchmark(config, { log: (line) => process.stderr.write(`${line}\n`) });
 const dir = resolve(values['out-dir']);
 mkdirSync(dir, { recursive: true });

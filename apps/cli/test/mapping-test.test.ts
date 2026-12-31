@@ -16,7 +16,7 @@ import { SpurError } from '@spur/domain';
 import { mappingTestReportSchema } from '@spur/script-runtime/test-bench';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type CliIo, EXIT_FAILED, EXIT_OK, EXIT_USAGE, main, runCli, USAGE } from '../src/main.ts';
-import { packSource } from '../src/packs.ts';
+import { EDIFACT_PACKS_ENV, generatedPackRoots, packSource } from '../src/packs.ts';
 
 // WP-205 AC10: `spur mapping test <dir>` on the fixture folders, in-process and as a child process.
 
@@ -39,6 +39,12 @@ function copyFixture(name: string): string {
   return dir;
 }
 
+/**
+ * The shared packs without any generated directory pack (Q-1095), so a pack generated on this
+ * machine cannot change the results: ORDERS_D96A resolves to the committed sample.
+ */
+const SAMPLES_ONLY = packSource({ roots: [] });
+
 async function spur(...argv: string[]) {
   return spurWith({}, ...argv);
 }
@@ -54,6 +60,7 @@ async function spurWith(over: Partial<CliIo>, ...argv: string[]) {
       stderr += t;
     },
     cwd: FIXTURES,
+    packs: SAMPLES_ONLY,
     ...over,
   });
   return { code, stdout, stderr };
@@ -194,11 +201,16 @@ describe('WP-205 spur mapping test exit codes', () => {
 describe('WP-205 spur mapping test usage warnings', () => {
   const REQUIRED_LINE =
     'warning USAGE_REQUIRED_NOT_SET header orderNumber: The output field is marked usage: required, and the mapping never sets it';
+  // The ORDERS sample marks BGM C002.1131 not-used, and the fixture reads it.
+  const NOT_USED_LINE =
+    'warning USAGE_NOT_USED_READ BGM C002.1131: The input field is marked not-used, and the mapping reads it';
 
   it('section-14 AC11 text mode prints each usage warning; warnings do not fail the run', async () => {
     const r = await spur('mapping', 'test', 'orders-usage');
     expect(r.code).toBe(EXIT_OK);
-    expect(r.stdout).toBe(`pass po-7001\n\n${REQUIRED_LINE}\n\n1 passed, 0 failed\n`);
+    expect(r.stdout).toBe(
+      `pass po-7001\n\n${NOT_USED_LINE}\n${REQUIRED_LINE}\n\n1 passed, 0 failed\n`,
+    );
     expect(r.stderr).toBe('');
   });
 
@@ -212,7 +224,7 @@ describe('WP-205 spur mapping test usage warnings', () => {
     expect(r.stdout).toContain(REQUIRED_LINE);
     const json = await spur('mapping', 'test', dir, '--json');
     expect(json.code).toBe(EXIT_FAILED);
-    expect(mappingTestReportSchema.parse(JSON.parse(json.stdout)).warnings).toHaveLength(1);
+    expect(mappingTestReportSchema.parse(JSON.parse(json.stdout)).warnings).toHaveLength(2);
   });
 
   it('section-14 AC11 --json keeps only the report, warnings included, on stdout', async () => {
@@ -220,6 +232,13 @@ describe('WP-205 spur mapping test usage warnings', () => {
     expect(r.code).toBe(EXIT_OK);
     const report = mappingTestReportSchema.parse(JSON.parse(r.stdout));
     expect(report.warnings).toEqual([
+      {
+        code: 'USAGE_NOT_USED_READ',
+        severity: 'warning',
+        message: 'The input field is marked not-used, and the mapping reads it',
+        path: 'BGM',
+        fieldAddr: 'C002.1131',
+      },
       {
         code: 'USAGE_REQUIRED_NOT_SET',
         severity: 'warning',
@@ -243,9 +262,7 @@ describe('WP-205 spur mapping test usage warnings', () => {
     writeFileSync(join(dir, 'grammars', 'orders.yaml'), readFileSync(sample));
     const r = await spur('mapping', 'test', dir);
     expect(r.code).toBe(EXIT_OK);
-    expect(r.stdout).toContain(
-      'warning USAGE_NOT_USED_READ BGM C002.1131: The input field is marked not-used, and the mapping reads it',
-    );
+    expect(r.stdout).toContain(NOT_USED_LINE);
     expect(r.stdout).toContain(REQUIRED_LINE);
   });
 });
@@ -572,14 +589,95 @@ describe('WP-205 spur mapping test folders', () => {
     }
   });
 
-  it('WP-205 the shared packs resolve D.96A messages and samples, D.96A first (SPEC-Q-242)', () => {
-    const packs = packSource();
+  /** A folder of generated packs holding one invented D96A message grammar (no UNECE text). */
+  function inventedPacks(): string {
+    const root = mkdtempSync(join(tmpdir(), 'spur-cli-q1095-'));
+    temps.push(root);
+    mkdirSync(join(root, 'D96A'));
+    writeFileSync(join(root, 'D96A/manifest.json'), '{"format":1,"release":"D96A"}\n');
+    const grammar = {
+      grammar: 1,
+      editype: 'edifact',
+      messageType: 'ORDERS_D96A',
+      version: 1,
+      extends: null,
+      title: 'Invented full order (generated pack stand-in)',
+      syntax: {
+        charset: 'UNOC',
+        separators: { segment: "'", element: '+', component: ':', repetition: '*', release: '?' },
+        decimalMark: '.',
+        strictness: { unknownRecord: 'error', length: 'error', mandatory: 'error', codes: 'warn' },
+      },
+      envelope: { kind: 'edifact', documentStart: 'UNH', documentEnd: 'UNT' },
+      structure: [
+        { record: 'UNH', min: 1, max: 1 },
+        { record: 'UNT', min: 1, max: 1 },
+      ],
+      records: {
+        UNH: { fields: [{ id: 'ref', type: 'AN', max: 14, req: true }] },
+        UNT: { fields: [{ id: 'count', type: 'AN', max: 6, req: true }] },
+      },
+    };
+    writeFileSync(join(root, 'D96A/ORDERS_D96A.json'), JSON.stringify(grammar));
+    return root;
+  }
+
+  it('WP-205 SPEC-Q-242 Q-1095 a generated D.96A pack resolves before the samples', () => {
+    const packs = packSource({ roots: [join(tmpdir(), 'spur-cli-q1095-none'), inventedPacks()] });
     const orders = packs('edifact', 'ORDERS_D96A');
-    expect(orders?.title).toContain('D.96A');
+    expect(orders?.title).toBe('Invented full order (generated pack stand-in)');
     expect(packs('edifact', 'ORDERS_D96A')).toBe(orders);
     expect(packs('json', 'acme_order_v1')?.messageType).toBe('acme_order_v1');
     expect(packs('x12', 'ZZ_DEMO_ORDER')?.editype).toBe('x12');
-    expect(packs('edifact', 'NOPE_D96A')).toBeUndefined();
+    // With the release's pack present, a message it lacks is simply not found.
+    expect(packs('edifact', 'NOPE01_D96A')).toBeUndefined();
     expect(packs('edifact', '../manifest')).toBeUndefined();
+  });
+
+  it('WP-205 Q-1095 without a generated pack the samples resolve and a directory type says how to generate it', () => {
+    const none = join(tmpdir(), 'spur-cli-q1095-none');
+    const packs = packSource({ roots: [none] });
+    expect(packs('edifact', 'ORDERS_D96A')?.title).toContain('D.96A');
+    expect(packs('edifact', 'not_a_directory_type')).toBeUndefined();
+    let error: unknown;
+    try {
+      packs('edifact', 'INVOIC_D96A');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(SpurError);
+    expect((error as SpurError).code).toBe('GRAMMAR_INVALID');
+    expect((error as SpurError).message).toContain(
+      `needs the UN/EDIFACT D96A pack, which Spur does not ship (Q-1095), and none was found in ${join(none, 'D96A')}`,
+    );
+    expect((error as SpurError).message).toContain(
+      'pnpm --filter @spur/edifact-importer run import -- --release D96A --source <download folder>',
+    );
+    expect((error as SpurError).message).toContain(`set ${EDIFACT_PACKS_ENV}`);
+  });
+
+  it('WP-205 Q-1095 the generated packs are looked up in grammar-packs, then SPUR_EDIFACT_PACKS', () => {
+    const [own, ...rest] = generatedPackRoots({});
+    expect(own?.replaceAll('\\', '/')).toMatch(/grammar-packs\/edifact$/);
+    expect(rest).toEqual([]);
+    expect(generatedPackRoots({ [EDIFACT_PACKS_ENV]: '' })).toHaveLength(1);
+    expect(generatedPackRoots({ [EDIFACT_PACKS_ENV]: '/srv/packs' })).toEqual([own, '/srv/packs']);
+  });
+
+  it('WP-205 Q-1095 spur mapping test reports a missing directory pack on one line', async () => {
+    const dir = copyFixture('orders-pass');
+    for (const file of ['mapping.ts', 'mapping.json']) {
+      const path = join(dir, file);
+      writeFileSync(path, readFileSync(path, 'utf8').replace('ORDERS_D96A', 'ORDRSP_D96A'));
+    }
+    const r = await spurWith(
+      { packs: packSource({ roots: [join(tmpdir(), 'spur-cli-q1095-none')] }) },
+      'mapping',
+      'test',
+      dir,
+    );
+    expect(r.code).toBe(EXIT_USAGE);
+    expect(r.stderr).toMatch(/^spur: Grammar edifact\/ORDRSP_D96A needs the UN\/EDIFACT D96A pack/);
+    expect(r.stderr.trimEnd().split('\n')).toHaveLength(1);
   });
 });

@@ -1,41 +1,85 @@
 # @spur/edifact-importer
 
 Reads the UNECE UN/EDIFACT directory files and generates one grammar per message plus the code
-lists (WP-111, REQ-GRM-011). The generated D.96A pack lives in
-`packages/grammar-packs/edifact/D96A/` with its `manifest.json`. The UNECE files themselves are
-never committed (Q-031, amended 2026-12-22).
+lists (WP-111, REQ-GRM-011).
 
-## Regenerating the D96A pack
+**Spur does not ship any generated directory pack** (Q-1095). The UNECE directory licence does not
+allow modifying the directory and distributing it, and a generated pack copies its names,
+descriptions and code meanings. Generate the pack yourself, from your own UNECE download, on the
+machine that uses it. Neither the UNECE files nor the generated pack are ever committed: the
+download cache `tools/edifact-importer/.cache/` and every `packages/grammar-packs/edifact/<release>/`
+folder (such as `D96A/`) are git-ignored.
 
-Either let the fetch script download the release into the git-ignored cache
-`tools/edifact-importer/.cache/D96A/`, check every file against the manifest and import:
+## Generating the D96A pack
+
+Download the D.96A release in a browser from the UNECE D.96A directory page, put the files in one
+folder and import from there:
+
+```sh
+pnpm --filter @spur/edifact-importer run import -- --release D96A --source ~/Downloads/d96a
+```
+
+This writes the pack to `packages/grammar-packs/edifact/D96A/`, with its `manifest.json`. Add
+`--out <folder>` to write it somewhere else. `run` is needed because `import` is also a built-in
+pnpm command (Q-211). The folder holds the files as UNECE publishes them; the import reads
+`TRMD.ZIP` (messages), `TRSD.ZIP` (segments), `TRCD.ZIP` (composites), `TRED.ZIP` (data
+elements), `UNCL.ZIP` and `UNSL.ZIP` (code lists) and `PART4_D.ZIP` (syntax rules, for UNH, UNT and
+UNS). `AUDIT-D.96A`, `CONTENTD.96A`, `D100_D.96A`, `PART2_D.ZIP`, `PART3_D.ZIP` and `README.TXT`
+are checked when present and otherwise not needed.
+
+Or let the fetch script download the release into the cache, check it and import it into the
+same default folder (unece.org often refuses automated clients with HTTP 403; then use the
+browser download above):
 
 ```sh
 pnpm --filter @spur/edifact-importer fetch-import -- --release D96A
 ```
 
-or, when unece.org refuses the download (it challenges automated clients with HTTP 403),
-download the release in a browser from the UNECE D.96A directory page, put the files in one
-folder and import from there:
+Both commands check every source file's SHA-256: against the pack's `manifest.json` when the
+output folder already holds a pack, otherwise against the checksums of the published release
+recorded in `src/sources.ts`. For a download whose checksums legitimately differ, add
+`--accept-sources`; the manifest then records the new checksums.
+
+## Where Spur looks for a generated pack
+
+Each reader looks first in `packages/grammar-packs/edifact/<release>/`, then in
+`$SPUR_EDIFACT_PACKS/<release>/` when the variable names a folder of generated packs (one
+subfolder per release, each with its `manifest.json`). Nothing is ever downloaded.
+
+- `spur mapping test` (apps/cli) resolves a directory message type such as `INVOIC_D96A` from the
+  generated pack before the sample grammars. Without a pack, a type the samples hold (the
+  `ORDERS_D96A` sample) still resolves; any other directory type fails with a message that
+  explains how to generate the pack.
+- The holdout runner resolves an `expect.outbound` grammar key such as `edifact/INVOIC_D96A/1`
+  from the generated pack; without one the key is reported missing.
+- `pnpm bench:codecs` (tools/codec-bench) parses with the generated ORDERS grammar; without one it
+  uses an invented order grammar and says so (docs/benchmarks/README.md).
+
+## Tests that need the real pack
+
+`packages/grammar-packs/test/d96a.test.ts` and the D96A typegen test in `typegen.test.ts` check
+real directory content. They run on a generated pack (either location above), or on a pack they
+generate into a temporary folder from the sources (`SPUR_EDIFACT_SOURCE_D96A=<folder>`, or the
+fetch cache); otherwise they are skipped and say why. Run them directly, so that a cached turbo
+result from before the pack existed is not reused:
 
 ```sh
-pnpm --filter @spur/edifact-importer run import -- --release D96A \
-  --source ~/Downloads/d96a --out packages/grammar-packs/edifact/D96A
+SPUR_EDIFACT_SOURCE_D96A=~/Downloads/d96a pnpm --filter @spur/grammar-packs exec vitest run
 ```
-
-`run` is needed because `import` is also a built-in pnpm command (Q-211). The folder holds the
-files as UNECE publishes them; the import reads `TRMD.ZIP` (messages), `TRSD.ZIP` (segments),
-`TRCD.ZIP` (composites), `TRED.ZIP` (data elements), `UNCL.ZIP` and `UNSL.ZIP` (code lists) and
-`PART4_D.ZIP` (syntax rules, for UNH, UNT and UNS). `AUDIT-D.96A`, `CONTENTD.96A`, `D100_D.96A`,
-`PART2_D.ZIP`, `PART3_D.ZIP` and `README.TXT` are checked when present and otherwise not needed.
-
-Both commands refuse source files whose SHA-256 differs from the manifest. For a new download
-whose checksums legitimately differ, add `--accept-sources`; the manifest then records the new
-checksums. Commit the regenerated pack and manifest together; the PR says why they changed.
 
 ## Contract check
 
-`pnpm --filter @spur/grammar-packs test:contract` always checks every committed file against the
-manifest. Where the sources are present (the cache above, or `SPUR_EDIFACT_SOURCE_D96A=<folder>`)
-it also regenerates the pack into a temporary folder and fails on any byte difference; otherwise
-it reports the regeneration as skipped.
+`pnpm --filter @spur/edifact-importer test:contract` always runs the pack checks (manifest
+checksums, byte-for-byte regeneration) on a pack generated from the invented fixtures in
+`test/fixtures/`. Where the D.96A sources are present (the cache above, or
+`SPUR_EDIFACT_SOURCE_D96A=<folder>`) it also regenerates the pack in memory and fails unless its
+manifest matches the SHA-256 recorded for the release in `src/sources.ts`; the manifest lists the
+checksum of every generated file, so a match means a byte-identical pack. Otherwise it reports the
+regeneration as skipped. A folder named in `SPUR_EDIFACT_SOURCE_D96A` must hold the files.
+
+`pnpm --filter @spur/grammar-packs test:contract` checks that no directory pack is committed and
+that a generated one would be git-ignored. It also checks any locally generated pack against its
+manifest and, where the sources are present, against a regeneration.
+
+When an importer change alters the generated bytes, bump `IMPORTER_VERSION` and update
+`manifestSha256` for the release from a regeneration; the PR says why it changed.

@@ -1,15 +1,27 @@
 // WP-314j: unordered merges, optional ignore entries, XML, CSV and fixed-width (CR-037 section
 // 14, specs/holdout-format.md "Compare rules"). Synthetic files written from the WP-006 sample
 // grammars, never holdout files.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type BundleContent, buildBundleArchive } from '@spur/domain';
 import { parseGrammar } from '@spur/grammar';
-import { describe, expect, it } from 'vitest';
-import { bundleGrammars, grammarBook } from '../src/compare/grammars.ts';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  bundleGrammars,
+  EDIFACT_PACKS_ENV,
+  generatedPackRoots,
+  grammarBook,
+  packSource,
+} from '../src/compare/grammars.ts';
 import { type CompareOptions, compareFiles } from '../src/compare/index.ts';
 import { FEATURES } from '../src/features.ts';
 
 const b = (text: string) => Buffer.from(text, 'latin1');
+const temps: string[] = [];
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
 const sample = (path: string) =>
   readFileSync(new URL(import.meta.resolve(`@spur/grammar-packs/samples/${path}`)), 'utf8');
 
@@ -321,6 +333,34 @@ describe('WP-314j CSV and fixed with a bundle grammar (CR-037 section 14)', () =
       grammars: packs,
     });
     expect(result).toEqual({ equal: true });
+  });
+
+  it('Q-1095 a directory grammar key resolves only from a generated pack, which is not shipped', () => {
+    const root = mkdtempSync(join(tmpdir(), 'spur-holdout-q1095-'));
+    temps.push(root);
+    // An invented message grammar standing in for a locally generated D96A pack.
+    const invented = parseGrammar(sample('edifact/ORDERS_D96A.sample.yaml'), 'yaml');
+    mkdirSync(join(root, 'D96A'));
+    writeFileSync(join(root, 'D96A/manifest.json'), '{"format":1,"release":"D96A"}\n');
+    writeFileSync(
+      join(root, 'D96A/ZZTEST_D96A.json'),
+      JSON.stringify({ ...invented, messageType: 'ZZTEST_D96A', title: 'Invented' }),
+    );
+    const key = 'edifact/ZZTEST_D96A/1';
+    expect(grammarBook(() => undefined, packSource([root]))(key).found).toBe(true);
+    const none = grammarBook(() => undefined, packSource([join(root, 'absent')]));
+    expect(none(key)).toEqual({ found: false, reason: 'missing' });
+    // CONTRL and the samples still come from @spur/grammar-packs.
+    expect(none('edifact/CONTRL_22/1').found).toBe(true);
+    expect(none('edifact/ORDERS_D96A/1').found).toBe(true);
+  });
+
+  it('Q-1095 generated packs are looked up in grammar-packs, then SPUR_EDIFACT_PACKS', () => {
+    const [own, ...rest] = generatedPackRoots({});
+    expect(own?.replaceAll('\\', '/')).toMatch(/grammar-packs\/edifact$/);
+    expect(rest).toEqual([]);
+    expect(generatedPackRoots({ [EDIFACT_PACKS_ENV]: '' })).toEqual([own]);
+    expect(generatedPackRoots({ [EDIFACT_PACKS_ENV]: '/srv/packs' })).toEqual([own, '/srv/packs']);
   });
 
   it('AC4 a file that does not parse with the grammar fails without quoting it', () => {

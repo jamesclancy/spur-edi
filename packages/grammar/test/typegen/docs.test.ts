@@ -10,7 +10,7 @@ import {
   pathDocs,
 } from '../../src/typegen/index.ts';
 import { compileWith } from './compile.ts';
-import { acmeJson, d96aCodes, invoic, orders, ordersAcme } from './grammars.ts';
+import { acmeJson, inventedCodeLists, invoic, orders, ordersAcme } from './grammars.ts';
 
 /** The JSDoc block right above the member `key` of interface `iface`. */
 function jsDocOf(text: string, iface: string, key: string): string {
@@ -22,7 +22,7 @@ function jsDocOf(text: string, iface: string, key: string): string {
 }
 
 describe('grammar typegen: JSDoc (WP-206 AC5)', () => {
-  const text = generateMessageTypes([ordersAcme], { codeLists: d96aCodes });
+  const text = generateMessageTypes([ordersAcme], { codeLists: inventedCodeLists });
 
   it('REQ-GRM-018 AC5 a documented field carries title, usage, description, example and codes', () => {
     const doc = jsDocOf(text, 'ORDERS_D96A_Fields', 'C002.1001');
@@ -30,11 +30,14 @@ describe('grammar typegen: JSDoc (WP-206 AC5)', () => {
     expect(doc).toContain('Usage: required');
     expect(doc).toContain('Example: 220');
     expect(doc).toContain('Codes (edifact_1001):');
-    expect(doc).toContain('- 1: Test certificate');
+    expect(doc).toContain('- Z01: Invented document kind 1');
     expect(doc).toMatch(/- and \d+ more/);
-    const all = generateMessageTypes([ordersAcme], { codeLists: d96aCodes, maxJsDocCodes: 1000 });
+    const all = generateMessageTypes([ordersAcme], {
+      codeLists: inventedCodeLists,
+      maxJsDocCodes: 1000,
+    });
     const full = jsDocOf(all, 'ORDERS_D96A_Fields', 'C002.1001');
-    expect(full).toContain('- 220: Order document');
+    expect(full).toContain('- Z30: Invented document kind 30');
     expect(full).not.toMatch(/- and \d+ more/);
     const described = jsDocOf(text, 'ORDERS_D96A_Fields', '1004');
     expect(described).toContain('**Document reference**');
@@ -116,7 +119,7 @@ describe('grammar typegen: documentation lookup (WP-206 AC6)', () => {
   });
 
   it('REQ-GRM-018 AC6 fieldDocs returns title, usage, example and code meanings', () => {
-    const doc = fieldDocs(orders, 'BGM', 'C002.1001', { codeLists: d96aCodes });
+    const doc = fieldDocs(orders, 'BGM', 'C002.1001', { codeLists: inventedCodeLists });
     expect(doc).toMatchObject({
       field: 'C002.1001',
       record: 'BGM',
@@ -127,7 +130,7 @@ describe('grammar typegen: documentation lookup (WP-206 AC6)', () => {
       codeList: 'edifact_1001',
       layer: 'edifact/ORDERS_D96A@1',
     });
-    expect(doc?.codes).toContainEqual({ code: '220', meaning: 'Order document' });
+    expect(doc?.codes).toContainEqual({ code: 'Z30', meaning: 'Invented document kind 30' });
     expect(fieldDocs(orders, 'BGM', 'C002.1001')?.codes).toEqual([]);
     expect(fieldDocs(orders, 'SG25', 'C212.7140')?.title).toBe('Product number');
     expect(fieldDocs(invoic, 'MOA', 'C516[2].5025')).toMatchObject({

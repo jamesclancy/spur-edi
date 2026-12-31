@@ -215,7 +215,9 @@ describe('grammar reference page (WP-516 AC9, AC10)', () => {
     );
     await screen.findByRole('heading', { level: 1, name: 'Globex purchase order' });
     const page = screen.getByTestId('grammar-reference');
-    await waitFor(() => expect(page.querySelector('.ref-codes')?.textContent).toBe('BY Buying party'));
+    await waitFor(() =>
+      expect(page.querySelector('.ref-codes')?.textContent).toBe('BY Buying party'),
+    );
     expect(page.querySelector('script')).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Download' }));
     expect(clicked).toEqual([

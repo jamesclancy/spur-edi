@@ -478,7 +478,9 @@ the same profile. A restart finds the leg again the same way.
   the inbound file gets an `ACK_NOT_SENT` warning event (Q-258).
 - **TA1**: one per interchange when `ta1` is set. It reports on the envelope only.
 - **CONTRL**: one per interchange (WP-308a), in the layout of TRADE/WP.4/R.1186, CONTRL version 2
-  release 2, from the shared grammar `CONTRL_22` of the grammar packs. Message level reports every message
+  release 2, from a tenant or shared grammar `CONTRL_22`. The UNECE-derived CONTRL pack is not committed
+  (Q-1095); tests use the invented grammar `packages/grammar-packs/test-grammars/edifact/CONTRL_22.yaml`,
+  which has the same structure and code values in Spur's own wording. Message level reports every message
   with its errors (UCS, UCD); interchange level sends action 7 and a UCM with action 4 for each rejected
   message, also when every message is rejected (R.1186 Annex A example 11, Q-276 point 4). UCI action 4
   is only for an error of the interchange itself: a broken envelope, or functional groups mixed with
