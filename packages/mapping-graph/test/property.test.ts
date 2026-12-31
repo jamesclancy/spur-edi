@@ -3,8 +3,13 @@ import { scriptInput } from '@spur/ports/contract';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  isEditFailure,
   isParseFailure,
+  type ListedStep,
+  listSteps,
   type MappingGraph,
+  moveStep,
+  moveTargets,
   printMapping,
   type Step,
   stepAt,
@@ -20,6 +25,7 @@ import {
   SAMPLES,
   withoutSpans,
 } from './helpers.ts';
+import { MENU, runsOf, script } from './move-scripts.ts';
 
 afterAll(closeSandbox);
 
@@ -344,4 +350,63 @@ describe('WP-831 AC2 AC4 random single-step edits', () => {
       expect(kinds[kind] ?? 0, kind).toBeGreaterThanOrEqual(15);
     }
   });
+});
+
+// WP-921 AC4: a drag of a step drops only on a place moveTargets offers, which the canvas and the
+// step list show. Over generated scripts whose moves are on (move-scripts.ts), a random drag to
+// any offered place prints a script that compiles, keeps the moved step's text and every other
+// step's text byte for byte, and does what the original does on every input (no behaviour
+// reordered). Like the WP-834 property it runs each case in the sandbox: 60 cases in the shared,
+// coverage-run test shard; SPUR_PROPERTY_RUNS (1,000 in the property job, 100,000 nightly) else.
+const dragRuns = process.env.SPUR_PROPERTY_RUNS ? runs : 60;
+const MENU_ITEMS = MENU.map((_, i) => i);
+
+/** The text of a step's piece: its line break, comments, statement and trailing comment. */
+function piece(text: string, step: Step | undefined): string {
+  if (!step?.layout) throw new Error('the step has no layout');
+  return text.slice(step.layout.lead, step.layout.trail);
+}
+
+describe('WP-921 AC4 a drag to any offered place changes no text but the order, and no behaviour', () => {
+  it(
+    `WP-921 AC4 REQ-WEB-022 REQ-WEB-015 a dragged step prints byte-identical, compiles and behaves the same (${dragRuns} cases)`,
+    async () => {
+      const tally = { dragged: 0 };
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...MENU_ITEMS), { minLength: 2, maxLength: 7 }),
+          fc.nat(),
+          fc.nat(),
+          async (picks, pickStep, pickPlace) => {
+            const source = script(picks.map((i) => MENU[i] as string[]));
+            const graph = parseMapping(source);
+            if (isParseFailure(graph)) throw new Error(graph.reason);
+            // Every script has two reads that may swap, so some step always has a place.
+            const draggable = listSteps(graph).filter(
+              (s) => moveTargets(graph, s.at).allowed.length > 0,
+            );
+            const { at } = draggable[pickStep % draggable.length] as ListedStep;
+            const { allowed } = moveTargets(graph, at);
+            const to = allowed[pickPlace % allowed.length] as number;
+            const moved = moveStep(graph, at, to);
+            if (isEditFailure(moved))
+              throw new Error(`an offered place was refused: ${moved.reason}`);
+            const printed = printMapping(moved, { original: source });
+            const again = parseMapping(printed);
+            if (isParseFailure(again))
+              throw new Error(`the printed script does not parse: ${again.reason}`);
+            const now = [...at.slice(0, -1), to];
+            expect(piece(printed, stepAt(again, now))).toBe(piece(source, stepAt(graph, at)));
+            expect(cut(printed, stepAt(again, now))).toBe(cut(source, stepAt(graph, at)));
+            // runsOf expects the first input to compile.
+            expect(await runsOf(printed), printed).toEqual(await runsOf(source));
+            tally.dragged += 1;
+          },
+        ),
+        { numRuns: dragRuns, ...replay },
+      );
+      expect(tally.dragged).toBe(dragRuns);
+    },
+    Math.max(300_000, dragRuns * 300),
+  );
 });

@@ -20,6 +20,7 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent,
   useCallback,
   useEffect,
   useId,
@@ -53,11 +54,21 @@ import {
   lineSourceOptions,
   mappingLineEdit,
 } from '../../lib/mappings/canvas-forms';
+import {
+  blockedMessage,
+  movedMessage,
+  overMessage,
+  type StepMoves,
+  stepMoves,
+} from '../../lib/mappings/canvas-moves';
 import type { StudioGrammars } from '../../lib/mappings/docs';
 import { HANDLE_MIME } from '../../lib/mappings/handles';
 import { CanvasHelp } from './canvas-help';
 import { CanvasLoopForm } from './canvas-loop-form';
 import { CanvasStepForm } from './canvas-step-form';
+import { CanvasStepList, type Follow } from './canvas-step-list';
+import { MoveToMenu } from './move-to-menu';
+import { type DragOrigin, type DropState, useStepDrag } from './use-step-drag';
 
 // Type aliases, not interfaces: React Flow node data must be assignable to Record<string, unknown>.
 type CardData = {
@@ -67,6 +78,23 @@ type CardData = {
   chosen?: 'input' | 'output';
   onDropField: (node: CanvasNode, event: DragEvent<HTMLElement>) => void;
   onEditInCode: (node: CanvasNode) => void;
+  /** How the node shows while a step is dragged (WP-921). */
+  drop?: DropState;
+  /** The step grip and its "Move to" menu; editors only (WP-921 deliverable 2). */
+  grip?: CardGrip;
+};
+type CardGrip = {
+  menuOpen: boolean;
+  /** Why the node's step cannot move, if it cannot. */
+  blocked?: string;
+  describedBy?: string;
+  begin: (node: CanvasNode, event: PointerEvent<HTMLElement>) => void;
+  onMenu: (node: CanvasNode, open: boolean) => void;
+  onBlocked: (node: CanvasNode) => void;
+  getMoves: (node: CanvasNode) => StepMoves;
+  onChoose: (moves: StepMoves, to: number) => void;
+  onHighlight: (moves: StepMoves, to: number) => void;
+  takeClick: () => boolean;
 };
 type CardNode = Node<CardData, 'card'>;
 
@@ -91,8 +119,19 @@ const select = cn(
 const droppable = (node: CanvasNode) => node.kind === 'target' && node.address?.field !== undefined;
 const fieldSource = (node: CanvasNode) => node.kind === 'read' && node.address?.field !== undefined;
 
+const DROP_STYLE: Record<DropState, string> = {
+  source: 'outline-2 outline-offset-2 outline-dashed outline-fg-muted',
+  allowed: 'outline-2 outline-offset-2 outline-dashed outline-accent',
+  over: 'outline-4 outline-offset-2 outline-accent',
+  refused: 'opacity-40',
+  'refused-over': 'opacity-40',
+  dim: 'opacity-40',
+};
+
+const badge = 'rounded bg-muted px-1 font-semibold tabular-nums';
+
 function Card({ data }: NodeProps<CardNode>) {
-  const { node, editable, chosen, onDropField, onEditInCode } = data;
+  const { node, editable, chosen, onDropField, onEditInCode, drop, grip } = data;
   const accepts = editable && droppable(node);
   return (
     <article
@@ -101,6 +140,8 @@ function Card({ data }: NodeProps<CardNode>) {
       data-step={node.step}
       data-label={node.label}
       data-chosen={chosen}
+      data-drop-at={node.at.join('.')}
+      data-drop={drop === 'refused-over' ? 'refused' : drop}
       onDragOver={(e) => {
         if (!accepts || !Array.from(e.dataTransfer.types).includes(HANDLE_MIME)) return;
         e.preventDefault();
@@ -114,13 +155,40 @@ function Card({ data }: NodeProps<CardNode>) {
         'flex flex-col gap-0.5 rounded-md border border-border bg-surface px-2 py-1 text-xs text-fg shadow-sm',
         KIND_STYLE[node.kind],
         chosen && 'outline-2 outline-offset-2 outline-accent',
+        drop && DROP_STYLE[drop],
       )}
     >
       {node.kind !== 'read' && (
         <Handle type="target" position={Position.Left} isConnectable={accepts} />
       )}
       <span className="flex items-center gap-1">
-        <span className="rounded bg-muted px-1 font-semibold tabular-nums">{node.step}</span>
+        {grip ? (
+          <MoveToMenu
+            open={grip.menuOpen}
+            onOpenChange={(open) => grip.onMenu(node, open)}
+            getMoves={() => grip.getMoves(node)}
+            {...(grip.blocked === undefined ? {} : { blocked: grip.blocked })}
+            {...(grip.describedBy ? { describedBy: grip.describedBy } : {})}
+            onBlocked={() => grip.onBlocked(node)}
+            onChoose={grip.onChoose}
+            onHighlight={grip.onHighlight}
+            takeClick={grip.takeClick}
+          >
+            {/* The step grip (WP-921): drag it, or click it for "Move to". Out of the tab order:
+                the node is the tab stop, and T opens the same menu from it. */}
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={`Move step ${node.step}`}
+              onPointerDown={(e) => grip.begin(node, e)}
+              className={cn(badge, 'nodrag nopan cursor-grab touch-none text-fg', focusRing)}
+            >
+              {node.step}
+            </button>
+          </MoveToMenu>
+        ) : (
+          <span className={badge}>{node.step}</span>
+        )}
         <span className="text-fg-muted">{KIND_NAME[node.kind]}</span>
       </span>
       {node.code ? (
@@ -220,26 +288,9 @@ export function MappingCanvas({
     [onChange],
   );
 
-  // After Up or Down, focus follows the moved step to its new row; after Remove it goes to the
-  // row that took the removed step's place, else the one before it, else its loop's row. In that
-  // row: the same button if it is still offered, else a move button, else the row (WCAG 2.4.3).
-  const list = useRef<HTMLOListElement>(null);
-  const follow = useRef<{ at: readonly number[]; action: string } | null>(null);
-  useEffect(() => {
-    const pending = follow.current;
-    if (!pending) return;
-    follow.current = null;
-    const { at, action } = pending;
-    const i = at.at(-1) as number;
-    const keys = [at, [...at.slice(0, -1), i - 1], at.slice(0, -1)].map((k) => k.join('.'));
-    const row = keys
-      .map((k) => list.current?.querySelector<HTMLElement>(`li[data-at="${k}"]`))
-      .find((r) => r);
-    if (!row) return;
-    const enabled = (a: string) =>
-      row.querySelector<HTMLElement>(`button[data-action="${a}"]:not(:disabled)`);
-    (enabled(action) ?? enabled('up') ?? enabled('down') ?? row).focus();
-  }, [canvas]);
+  // After an edit from the step list, focus follows the step there (canvas-step-list.tsx).
+  const follow = useRef<Follow | null>(null);
+  const section = useRef<HTMLElement>(null);
 
   const onDropField = useCallback(
     (target: CanvasNode, event: DragEvent<HTMLElement>) => {
@@ -312,6 +363,62 @@ export function MappingCanvas({
     el?.focus();
   });
 
+  // WP-921: dragging a step by its grip on the canvas or in the step list, and "Move to".
+  const moveTo = useCallback(
+    (moves: StepMoves, to: number, origin: DragOrigin) => {
+      const result = moveStep(graph, moves.at, to);
+      const done = isEditFailure(result) ? '' : movedMessage(moves, result, to);
+      if (!apply(result, done)) return;
+      const at = [...moves.at.slice(0, -1), to];
+      if (origin === 'canvas') wanted.current = { at: at.join('.') };
+      else follow.current = { at, action: 'move-to' };
+    },
+    [graph, apply],
+  );
+  const drag = useStepDrag({ graph, canvas, announce: setMessage, onMove: moveTo });
+  const highlight = useCallback(
+    (moves: StepMoves, to: number) => setMessage(overMessage(moves, to)),
+    [],
+  );
+  /** Why each step that cannot move cannot: moves off, else the library's nearest reason. */
+  const blocked = useMemo(() => {
+    const why = new Map<string, string>();
+    for (const s of canvas.steps) {
+      if (canvas.movesOff) why.set(s.at.join('.'), canvas.movesOff);
+      // A step with no place has no neighbour it may swap with: Up and Down are off too.
+      else if (!s.up && !s.down) {
+        why.set(s.at.join('.'), stepMoves(graph, canvas, s.at).blocked ?? '');
+      }
+    }
+    return why;
+  }, [graph, canvas]);
+  const [menuNode, setMenuNode] = useState<string | null>(null);
+  const announceBlocked = useCallback(
+    (at: StepPath) => setMessage(blockedMessage(stepMoves(graph, canvas, at))),
+    [graph, canvas],
+  );
+  const gripOf = useCallback(
+    (node: CanvasNode): CardGrip => {
+      const why = blocked.get(node.at.join('.'));
+      return {
+        menuOpen: menuNode === node.id,
+        ...(why === undefined ? {} : { blocked: why }),
+        ...(why !== undefined && canvas.movesOff ? { describedBy: `${ids}-moves-off` } : {}),
+        begin: (n, e) => drag.begin(n.at, 'canvas', e),
+        onMenu: (n, open) => setMenuNode(open ? n.id : null),
+        onBlocked: (n) => announceBlocked(n.at),
+        getMoves: (n) => stepMoves(graph, canvas, n.at),
+        onChoose: (moves, to) => {
+          setMenuNode(null);
+          moveTo(moves, to, 'canvas');
+        },
+        onHighlight: highlight,
+        takeClick: drag.takeClick,
+      };
+    },
+    [blocked, menuNode, canvas, graph, ids, drag, announceBlocked, moveTo, highlight],
+  );
+
   const nodes = useMemo(
     (): CardNode[] =>
       canvas.nodes.map((node) => {
@@ -336,10 +443,12 @@ export function MappingCanvas({
               : {}),
             onDropField,
             onEditInCode: onEditNode,
+            ...(drag.stateOf(node.at) ? { drop: drag.stateOf(node.at) } : {}),
+            ...(editable ? { grip: gripOf(node) } : {}),
           },
         };
       }),
-    [canvas, editable, onDropField, onEditNode, current, ids, input, output],
+    [canvas, editable, onDropField, onEditNode, current, ids, input, output, drag, gripOf],
   );
   const edges = useMemo(
     (): Edge[] =>
@@ -404,6 +513,8 @@ export function MappingCanvas({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Keys in a step's "Move to" menu are the menu's (it renders in a portal inside the node).
+    if ((event.target as HTMLElement).closest('[role="menu"]')) return;
     const command = commandFor(event);
     if (command === null) return;
     if (command === 'help') {
@@ -435,7 +546,12 @@ export function MappingCanvas({
       }
       case 'open':
         if (node.code) onEditNode(node);
-        else list.current?.querySelector<HTMLElement>(`li[data-at="${at.join('.')}"]`)?.focus();
+        else section.current?.querySelector<HTMLElement>(`li[data-at="${at.join('.')}"]`)?.focus();
+        return;
+      case 'moveTo':
+        if (!editable) return;
+        if (blocked.has(at.join('.'))) announceBlocked(at);
+        else setMenuNode(node.id);
         return;
       case 'select':
         choose(node);
@@ -466,7 +582,7 @@ export function MappingCanvas({
   };
 
   return (
-    <section aria-label="Mapping canvas" className="flex flex-col gap-3">
+    <section ref={section} aria-label="Mapping canvas" className="flex flex-col gap-3">
       <p id={`${ids}-hint`} className="text-xs text-fg-muted">
         Inputs and context values on the left, then functions, then steps (variables, loops, guards,
         actions and grey read-only code), output fields on the right; each node shows its step
@@ -615,87 +731,20 @@ export function MappingCanvas({
         />
       )}
 
-      <div className="flex flex-col gap-1 text-sm">
-        <h3 id={`${ids}-steps`} className="font-semibold">
-          Step order
-        </h3>
-        {canvas.movesOff && (
-          <p id={`${ids}-moves-off`} className="text-xs text-fg-muted">
-            {canvas.movesOff}
-          </p>
-        )}
-        <ol ref={list} aria-labelledby={`${ids}-steps`} className="flex flex-col gap-1">
-          {canvas.steps.map((s) => {
-            const i = s.at.at(-1) as number;
-            return (
-              <li
-                key={s.at.join('.')}
-                data-at={s.at.join('.')}
-                data-step={s.number}
-                tabIndex={-1}
-                style={{ paddingInlineStart: `${s.depth * 1.5}rem` }}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <span className="font-mono text-xs">
-                  {s.number}. {s.text}
-                </span>
-                {s.order && <span className="text-xs font-semibold">Order-bound: {s.order}</span>}
-                {s.codeLine !== undefined && (
-                  <Button
-                    variant="secondary"
-                    className="px-2 py-0.5"
-                    aria-label={`Edit step ${s.number} in code`}
-                    onClick={() => editInCode(s.codeLine as number, s.at)}
-                  >
-                    Edit in code
-                  </Button>
-                )}
-                {editable && (
-                  <span className="flex gap-1">
-                    {(
-                      [
-                        ['Up', 'Move', 'up', s.up, i - 1],
-                        ['Down', 'Move', 'down', s.down, i + 1],
-                        ['Remove', 'Remove', '', s.remove, i],
-                      ] as const
-                    ).map(([text, verb, where, offered, to]) => {
-                      const name = `${verb} step ${s.number}${where ? ` ${where}` : ''}`;
-                      const done =
-                        verb === 'Move'
-                          ? `Moved step ${s.number} ${where}.`
-                          : `Removed step ${s.number}.`;
-                      return (
-                        <Button
-                          key={text}
-                          variant="secondary"
-                          className="px-2 py-0.5"
-                          aria-label={name}
-                          {...(verb === 'Move' && canvas.movesOff
-                            ? { 'aria-describedby': `${ids}-moves-off` }
-                            : {})}
-                          data-action={where || 'remove'}
-                          disabled={!offered}
-                          onClick={() => {
-                            const at = [...s.at.slice(0, -1), to];
-                            const result =
-                              verb === 'Remove'
-                                ? removeStep(graph, s.at)
-                                : moveStep(graph, s.at, to);
-                            if (apply(result, done))
-                              follow.current = { at, action: where || 'remove' };
-                          }}
-                        >
-                          {text}
-                        </Button>
-                      );
-                    })}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+      <CanvasStepList
+        graph={graph}
+        canvas={canvas}
+        editable={editable}
+        ids={ids}
+        apply={apply}
+        editInCode={editInCode}
+        drag={drag}
+        blocked={blocked}
+        announce={setMessage}
+        onMoveTo={moveTo}
+        onHighlight={highlight}
+        follow={follow}
+      />
       <p role="status" className="text-sm">
         {message}
       </p>

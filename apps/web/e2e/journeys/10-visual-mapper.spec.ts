@@ -8,6 +8,9 @@ import { passPresignedRequests, signIn } from './stack-helpers.ts';
 // only, see its test cases pass and publish it (AC1); (2) edit one mapping line of the WP-207
 // section 10 sample (the seeded demo mapping DEMO-ORDERS-JSON) on the canvas and see its test case
 // pass, with axe on the Visual tab in both themes (AC2); (3) a viewer opens the canvas read-only.
+// WP-921 AC6: reorder steps by dragging on the canvas and in the step list, see a refused place's
+// reason, do the same move with "Move to" by keyboard, save and see the tests pass, with axe during
+// a drag and with the menu open in both themes; the viewer sees no grips.
 // Tagged e2e-stack. Controls are reached with focus(), as a Tab would, and used with keys only.
 
 const RUN = Date.now().toString(36).toUpperCase();
@@ -229,6 +232,90 @@ test('WP-836 AC2 AC4 @e2e-stack journey: edit one line of the WP-207 sample on t
   ).toHaveCount(1);
 });
 
+/** Drags with the mouse from the centre of `from` to the centre of `to`, in small steps. */
+async function drag(page: Page, from: Locator, to: Locator, release = true): Promise<void> {
+  await from.scrollIntoViewIfNeeded();
+  const a = await from.boundingBox();
+  const b = await to.boundingBox();
+  if (!a || !b) throw new Error('nothing to drag from or to');
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  if (release) await page.mouse.up();
+}
+
+/** Axe on the studio in both themes, with whatever is open now. */
+async function axeBothThemes(page: Page, what: string): Promise<void> {
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(theme === 'dark');
+    await axeBlocking(page, `${what} (${theme})`);
+  }
+}
+
+test('WP-921 AC6 AC7 @e2e-stack journey: reorder steps by drag and by "Move to"; the tests still pass', async ({
+  page,
+}) => {
+  test.setTimeout(6 * 60_000);
+  await passPresignedRequests(page);
+  await signIn(page, `/t/acme/config/mappings/${DEMO_MAPPING}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await addCase(page, 'po-7001', true);
+  await openVisualTab(page);
+  const canvas = page.getByRole('region', { name: 'Mapping canvas' });
+  const status = canvas.getByRole('status');
+  const row = (n: number) => canvas.locator(`li[data-step="${n}"]`);
+  const node = (n: number) => canvas.locator(`.react-flow__node[aria-label^="Step ${n},"]`).first();
+  // The section 10 sample: step 3 sets the business reference, step 4 writes the header.
+  await expect(row(3)).toContainText('ctx.setBusinessRef(po);');
+  await expect(row(4)).toContainText("out.set('header'");
+
+  // On the canvas: drag step 4's grip onto a node of step 3.
+  await drag(page, node(4).getByRole('button', { name: 'Move step 4' }), node(3));
+  await expect(status).toHaveText('Moved step 4 to step 3.');
+  await expect(row(3)).toContainText("out.set('header'");
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+
+  // In the step list: drag step 3's row grip below step 4, which puts the steps back.
+  await drag(page, row(3).locator('[data-grip]'), row(4));
+  await expect(status).toHaveText('Moved step 3 to step 4.');
+  await expect(row(4)).toContainText("out.set('header'");
+
+  // A refused place: the header write cannot go above the `out` it writes; the row says why.
+  await drag(page, row(4).locator('[data-grip]'), row(1), false);
+  await expect(status).toHaveText(/^Step 4 cannot go there: .+\.$/);
+  await expect(row(1)).toHaveAttribute('data-drop', 'refused');
+  await expect(row(1)).toContainText("Can't go here:");
+  await axeBothThemes(page, 'mapping studio, a step drag in progress');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(status).toHaveText('Move cancelled. Step 4 stays where it was.');
+
+  // The same move with "Move to", by keyboard only.
+  await press(row(4).getByRole('button', { name: 'Move to: step 4' }));
+  const menu = page.getByRole('menu', { name: 'Move to: step 4' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Before step 3: ctx.setBusinessRef(po);']);
+  await axeBothThemes(page, 'mapping studio, the "Move to" menu open');
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText('Moved step 4 to step 3.');
+  await expect(row(3).getByRole('button', { name: 'Move to: step 3' })).toBeFocused();
+
+  // Saving after a move runs the test cases, and they pass: the move changed no behaviour.
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+  // Put the sample's order back for the journeys that follow, and save it.
+  await press(row(3).getByRole('button', { name: 'Move step 3 down' }));
+  await expect(status).toHaveText('Moved step 3 down.');
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+});
+
 test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-only', async ({
   page,
 }) => {
@@ -241,6 +328,9 @@ test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-
     await expect(page.getByRole('form', { name: form })).toHaveCount(0);
   }
   await expect(canvas.getByRole('button', { name: /^(Move|Remove) step/ })).toHaveCount(0);
+  // WP-921 AC6: no step grips, no "Move to" and no drag grips in the step list.
+  await expect(canvas.getByRole('button', { name: /^Move to: step/ })).toHaveCount(0);
+  await expect(canvas.locator('[data-grip]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
   // The keyboard moves around the canvas, and changes nothing.
   await page.locator('.react-flow__node[tabindex="0"]').focus();

@@ -1,0 +1,27 @@
+# The public landing page (WP-1001, REQ-WEB-018 to REQ-WEB-021), built by `pnpm landing:build`.
+# The five parts are fixed and in this order; WP-1003 writes their content. Guide links are written
+# as guide source paths (getting-started.md#anchor) and must exist in the guide's index.
+title: Spur
+summary: Spur moves business documents between trading partners. This page is a placeholder.
+parts:
+  - id: use-cases
+    title: Use cases
+    blocks:
+      - text: This part is still to be written.
+  - id: who-can-use-it
+    title: Who can use it
+    blocks:
+      - text: This part is still to be written.
+  - id: feature-tour
+    title: Feature tour
+    blocks:
+      - text: This part is still to be written.
+  - id: how-it-works
+    title: How it works
+    blocks:
+      - text: This part is still to be written.
+  - id: get-started
+    title: Get started
+    blocks:
+      - text: This part is still to be written. Until then, start from the guide.
+      - markdown: get-started.md

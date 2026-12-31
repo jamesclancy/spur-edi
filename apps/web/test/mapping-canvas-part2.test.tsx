@@ -76,7 +76,12 @@ describe('WP-834 AC3 code nodes are grey, read-only and open the Code tab at the
     fireEvent.dragOver(state, { dataTransfer });
     fireEvent.drop(state, { dataTransfer });
     expect(onChange).not.toHaveBeenCalled();
-    const names = codes.map((c) => within(c).getByRole('button').getAttribute('aria-label'));
+    // WP-921: each node also has its step grip, "Move step N".
+    const names = codes.map((c) =>
+      within(c)
+        .getByRole('button', { name: /^Edit in code/ })
+        .getAttribute('aria-label'),
+    );
     expect(new Set(names).size).toBe(2);
     expect(names[0]).toBe("Edit in code: step 4, ctx.state.get<string>('demo-orders', sen…");
     await user.click(within(state).getByRole('button', { name: /^Edit in code: step 4,/ }));

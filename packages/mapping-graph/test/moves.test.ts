@@ -1,5 +1,3 @@
-import type { ScriptInput } from '@spur/ports';
-import { scriptInput } from '@spur/ports/contract';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -14,12 +12,14 @@ import {
   MOVES_OFF,
   moveStep,
   movesOff,
+  moveTargets,
   printMapping,
   type Step,
   type StepPath,
   stepsIn,
 } from '../src/index.ts';
-import { behaviour, closeSandbox, graphOf, mapping } from './helpers.ts';
+import { closeSandbox, graphOf, loadSample, mapping, SAMPLES } from './helpers.ts';
+import { DATE, MENU, runs, script } from './move-scripts.ts';
 
 // WP-834 deliverable 3 (review round 1): a move never changes what a run does. Every allowed move
 // is run in the QuickJS sandbox on several inputs before and after, and every refused move in the
@@ -30,64 +30,6 @@ afterAll(closeSandbox);
 function ok(result: EditResult): MappingGraph {
   if (isEditFailure(result)) throw new Error(`edit refused: ${result.reason}`);
   return result;
-}
-
-type Fields = Record<string, string | Record<string, string>>;
-const node = (rec: string, f: Fields = {}, c?: unknown[]) => ({ rec, f, ...(c ? { c } : {}) });
-const input = (bgm: Fields, rest: unknown[]): ScriptInput =>
-  scriptInput({
-    document: {
-      editype: 'edifact',
-      messageType: 'ORDERS_D96A',
-      tree: { rec: 'ROOT', f: {}, c: [node('BGM', bgm), ...rest] } as never,
-    },
-  });
-const DTM = (date: string) => node('DTM', { C507: { '2005': '137', '2380': date } });
-const SG25 = (x: string, qty: boolean) =>
-  node('SG25', { x }, qty ? [node('QTY', { '6063': '21' })] : []);
-/** Inputs that take each guard both ways, fail each require and date, and loop 0 to 2 times. */
-const INPUTS = [
-  input({ '1004': 'PO-1', '1225': '9' }, [DTM('20240102'), SG25('X1', true), SG25('X2', false)]),
-  input({ '1004': 'PO-2', '1225': '1' }, [SG25('X3', false)]),
-  input({ '1004': 'PO-1' }, [DTM('2024')]),
-  input({ '1004': 'PO-3', '1225': '2' }, [DTM('20240102'), SG25('X4', true)]),
-  input({ '1004': 'PO-1' }, []),
-];
-
-type Effects = {
-  sideEffects?: {
-    counters: Array<{ key: string }>;
-    state: Array<{ namespace: string; key: string }>;
-  };
-};
-/**
- * Calls of different counter keys or state keys are independent: the runtime lists them in call
- * order, so they are compared per key (in call order within a key).
- */
-function perKey(result: Effects): unknown {
-  if (!result.sideEffects) return result;
-  const { counters, state } = result.sideEffects;
-  const sorted = <T>(items: T[], key: (t: T) => string) =>
-    items
-      .map((t, i) => [key(t), i, t] as const)
-      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))
-      .map((x) => x[2]);
-  return {
-    ...result,
-    sideEffects: {
-      counters: sorted(counters, (c) => c.key),
-      state: sorted(state, (x) => JSON.stringify([x.namespace, x.key])),
-    },
-  };
-}
-
-/** What the script does on every input. */
-async function runs(graph: MappingGraph): Promise<unknown[]> {
-  const source = printMapping(graph);
-  const results: unknown[] = [];
-  for (const i of INPUTS) results.push(perKey((await behaviour(source, i)) as Effects));
-  expect((results[0] as { compiled: boolean }).compiled, source).toBe(true);
-  return results;
 }
 
 /** The move made without any check, to show what a refused move would do. */
@@ -105,7 +47,6 @@ const FILL = ["    e1.set('h', { x: '1' });", "    e2.set('h', { x: '2' });"];
 const SKIP = "    if (inn.value('BGM', '1225') === '1') return ctx.skip('s');";
 const FAIL = "    if (!inn.one('DTM')) return ctx.fail('E1', 'm');";
 const EARLY = "    if (inn.value('BGM', '1004') === 'PO-2') return out;";
-const DATE = "ctx.fmt.date(inn.value('DTM', 'C507.2380') ?? '', 'CCYYMMDD', 'ISO')";
 const LOOP = (inner: string[]) => [
   "    for (const sg of inn.all('SG25')) {",
   "      if (!sg.one('QTY')) continue;",
@@ -867,46 +808,6 @@ const runCount = (() => {
   return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 1_000) : 60;
 })();
 
-/**
- * Statements a generated script is made of; `N` becomes the statement's number. All are canvas
- * steps: code or a call the canvas cannot follow turns every move off (see OPAQUE).
- */
-const MENU: string[][] = [
-  ["const vN = inn.value('BGM', '1004');"],
-  ["const rN = inn.require('BGM', '1225');"],
-  [`const dN = ${DATE};`],
-  ["const cN = ctx.codes.lookup('units', inn.value('BGM', '1004') ?? '');"],
-  ["ctx.log.info('mN');"],
-  ["ctx.counters.next('k');"],
-  ["ctx.counters.next('k2');"],
-  ["ctx.state.set('ns', 'k', 'N');"],
-  ["const sN = ctx.state.get('ns', 'k');"],
-  ["ctx.setBusinessRef('bN');"],
-  ["out.set('header', { a: 'N' });"],
-  ["out.set('header', { b: 'N' });"],
-  ["out.add('lines', { n: 'N' });"],
-  ["out.remove('header');"],
-  ["e1.set('h', { x: 'N' });"],
-  ['ctx.emit(e1);'],
-  ['ctx.emit(e2);'],
-  ['ctx.chain(e1);'],
-  ['ctx.chain(e2);'],
-  ["if (inn.value('BGM', '1225') === '1') return ctx.skip('sN');"],
-  ["if (!inn.one('DTM')) return ctx.fail('FN', 'm');"],
-  ["if (inn.value('BGM', '1004') === 'PO-2') return out;"],
-  [
-    "for (const gN of inn.all('SG25')) {",
-    "  if (!gN.one('QTY')) continue;",
-    "  ctx.counters.next('k');",
-    "  out.add('lines', { n: gN.get('x') ?? 'N' });",
-    "  ctx.log.info('lN');",
-    '}',
-  ],
-  // Next to each other, so moves meet the fail rule often.
-  ["ctx.log.info('pN');", "const qN = inn.require('BGM', '1225');", "ctx.log.info('qN');"],
-  ["const yN = inn.require('BGM', '1225');", `const zN = ${DATE};`],
-];
-
 /** Statements that turn every move off: code, and calls the canvas cannot follow. */
 const OPAQUE: string[][] = [
   ['let nN = 1;', 'nN += 1;'],
@@ -922,28 +823,6 @@ const OPAQUE: string[][] = [
   ["const oN = { toString: 'N' };"],
   ["const wN = { __proto__: 'N' };"],
 ];
-
-/**
- * Every script starts with two reads that may swap and two calls of one counter that may not, so
- * each case has at least one allowed move and one move the order rules refuse.
- */
-const script = (items: string[][]) =>
-  mapping(
-    [
-      'const out = ctx.newDoc();',
-      'const e1 = ctx.newDoc();',
-      'const e2 = ctx.newDoc();',
-      "e2.set('h', { x: 'e2' });",
-      "const p = inn.value('BGM', '1004');",
-      "const q = inn.value('BGM', '1225');",
-      "ctx.counters.next('k0');",
-      "ctx.counters.next('k0');",
-      ...items.flatMap((lines, i) => lines.map((l) => l.replace(/N/g, String(i)))),
-      'return out;',
-    ]
-      .map((l) => `    ${l}`)
-      .join('\n'),
-  );
 
 /** Every move of every step to every other place in its body: [where, to, refusal or null]. */
 function allMoves(g: MappingGraph): Array<[StepPath, number, string | null]> {
@@ -1014,6 +893,59 @@ describe('WP-834 deliverable 3 every allowed move is property-tested in the sand
           for (const [, , why] of allMoves(g)) expect(why).not.toBeNull();
         },
       ),
+      { numRuns: runCount },
+    );
+  });
+});
+
+describe('WP-921 deliverable 1 moveTargets lists the drop places of a step', () => {
+  /** Every allowed index and every refusal, straight from canMoveStep and moveStep. */
+  const expected = (g: MappingGraph, at: StepPath) => {
+    const length = (stepsIn(g, at.slice(0, -1)) as readonly Step[]).length;
+    const allowed: number[] = [];
+    const refused: Array<{ to: number; reason: string }> = [];
+    for (let to = 0; to < length; to++) {
+      if (to === at.at(-1)) continue;
+      const result = moveStep(g, at, to);
+      if (isEditFailure(result)) refused.push({ to, reason: result.reason });
+      else allowed.push(to);
+      expect(canMoveStep(g, at, to)).toBe(!isEditFailure(result));
+    }
+    return { allowed, refused };
+  };
+
+  it("WP-921 AC2 REQ-WEB-022 for every step of the WP-207 samples, the allowed set is canMoveStep and each refusal has moveStep's reason", () => {
+    let allowed = 0;
+    let off = 0;
+    for (const name of SAMPLES) {
+      const g = graphOf(loadSample(name).source);
+      for (const { at } of listSteps(g)) {
+        const targets = moveTargets(g, at);
+        expect(targets, `${name} ${at.join('.')}`).toEqual(expected(g, at));
+        allowed += targets.allowed.length;
+        if (movesOff(g)) {
+          expect(targets.allowed).toEqual([]);
+          off += targets.refused.length;
+        }
+      }
+    }
+    // Both kinds occur: samples whose moves are on, and samples whose moves are off.
+    expect(allowed).toBeGreaterThan(0);
+    expect(off).toBeGreaterThan(0);
+  });
+
+  it('WP-921 AC2 a step that is not there has no drop place', () => {
+    const g = graphOf(loadSample('edifact-orders-to-json').source);
+    expect(moveTargets(g, [99])).toEqual({ allowed: [], refused: [] });
+    expect(moveTargets(g, [4, 99])).toEqual({ allowed: [], refused: [] });
+  });
+
+  it(`WP-921 AC2 REQ-WEB-022 generated scripts: moveTargets agrees with canMoveStep and moveStep (${runCount} cases)`, () => {
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...ALL), { minLength: 2, maxLength: 7 }), (picks) => {
+        const g = graphOf(script(picks.map((i) => MENU[i] as string[])));
+        for (const { at } of listSteps(g)) expect(moveTargets(g, at)).toEqual(expected(g, at));
+      }),
       { numRuns: runCount },
     );
   });

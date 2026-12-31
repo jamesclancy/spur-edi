@@ -222,13 +222,21 @@ class GuideRenderer extends Renderer {
 }
 
 /**
- * Renders one guide page and collects its headings and links. Links to a page in `planned` render
- * as their text.
+ * Options for rendering. `planned` holds guide pages marked planned (WP-901b): links to them render
+ * as their text. A landing page fragment (WP-1001) has no h1 of its own, and its guide links point
+ * at the built guide under `pageHrefPrefix` (such as `../docs/`).
  */
+export interface RenderOptions {
+  planned?: ReadonlySet<string>;
+  fragment?: boolean;
+  pageHrefPrefix?: string;
+}
+
+/** Renders one guide page and collects its headings and links. */
 export function renderPage(
   source: string,
   markdown: string,
-  planned: ReadonlySet<string> = new Set(),
+  options: RenderOptions = {},
 ): RenderedPage {
   const tokens = new Lexer({ gfm: true }).lex(markdown);
   const slugger = new Slugger();
@@ -263,16 +271,17 @@ export function renderPage(
         slugs.set(token, slug);
         headings.push({ depth: heading.depth, text, slug });
         anchors.push(slug);
-        if (heading.depth === 1 && headings.length > 1) {
+        if (heading.depth === 1 && headings.length > 1 && options.fragment !== true) {
           problems.push(`${source}:${line}: a page has one h1, as its first heading`);
         }
       }
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line, planned);
+        const { ref, href } = classify(source, link.href, line, options.planned ?? new Set());
         links.push(ref);
-        hrefs.set(token, href);
+        const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
+        hrefs.set(token, href === undefined ? undefined : prefix + href);
       }
       visitChildren(token);
     }
@@ -307,7 +316,7 @@ export function renderPage(
   visit(tokens);
 
   const first = headings[0];
-  if (first === undefined || first.depth !== 1) {
+  if (options.fragment !== true && (first === undefined || first.depth !== 1)) {
     problems.push(`${source}:1: a page starts with one h1 heading`);
   }
   const renderer = new GuideRenderer(slugs, hrefs, cellAnchors);
