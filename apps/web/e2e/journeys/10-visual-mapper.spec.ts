@@ -366,12 +366,13 @@ test('WP-922 AC8 @e2e-stack journey: replace and combine a mapped field by drop 
   // Drop again and replace.
   await drag(page, bgm, orderNumber);
   await press(ask.getByRole('button', { name: 'Replace' }));
+  // An earlier journey may have saved this same line, so the draft need not change here.
   await expect(status).toHaveText('Replaced header · orderNumber in step 4 with BGM · 1004.');
-  await expect(page.getByText('Unsaved changes')).toBeVisible();
 
   // Combine another: BGM 1004 onto header · orderDate, used only when the date is missing.
   await drag(page, bgm, handle(canvas, 'Step 4, output field: header · orderDate', 'target'));
   const date = askFor('header · orderDate');
+  await expect(date.getByRole('radio', { name: 'Replace the current value' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(
     date.getByRole('radio', { name: 'Combine: use the first that is present' }),
@@ -380,6 +381,7 @@ test('WP-922 AC8 @e2e-stack journey: replace and combine a mapped field by drop 
   await expect(status).toHaveText(
     'Combined header · orderDate in step 4 with BGM · 1004: the first that is present.',
   );
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
 
   // The form, by keyboard only: BGM 1004 joined to header · buyer.id as text, with " / ".
   const form = page.getByRole('form', { name: 'Add a mapping line' });
