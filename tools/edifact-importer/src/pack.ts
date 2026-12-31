@@ -13,16 +13,24 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { SpurError } from '@spur/domain';
 import {
+  type ChecksumResult,
+  compareChecksums,
+  type Discovery,
+  type DiscoveryChoices,
+  discoveryTexts,
   type ExpectedSource,
   generatePack,
   parseDirectory,
-  type ReleaseConfig,
+  type ReleaseMetadata,
+  releaseMetadata,
+  serviceSegmentsText,
   toJson,
 } from '@spur/edifact-directory';
 import { z } from 'zod';
 import {
-  directoryTexts,
+  discoverSources,
   readSourceFiles,
+  roleFiles,
   type SourceFile,
   sha256,
   verifySources,
@@ -79,27 +87,36 @@ export function readManifest(packDir: string): Manifest | undefined {
 
 export const expectedSources = (manifest: Manifest): ExpectedSource[] => manifest.source.files;
 
-/** Generates the whole pack, manifest included, in memory. */
-export function buildPack(
+export interface SourcePack {
+  /** Path inside the pack folder to file content, manifest included. */
+  files: Map<string, string>;
+  release: ReleaseMetadata;
+  discovery: Discovery;
+}
+
+/**
+ * Discovers the directory in the source files and generates the whole pack, manifest included,
+ * in memory. `choices` settle a refusal (`release`, or a member per role).
+ */
+export function generateSourcePack(
   sources: readonly SourceFile[],
-  config: ReleaseConfig,
-): Map<string, string> {
-  const generated = generatePack(parseDirectory(directoryTexts(sources, config)), config);
+  choices: DiscoveryChoices = {},
+): SourcePack {
+  const discovery = discoverSources(sources, choices);
+  const release = releaseMetadata(discovery.release);
+  const generated = generatePack(parseDirectory(discoveryTexts(discovery)), discovery.release);
+  const required = roleFiles(discovery);
   const manifest: Manifest = {
     format: 1,
-    release: config.id,
+    release: release.id,
     source: {
-      label: config.label,
-      page: config.page,
-      downloads: config.downloads,
-      serviceSegments: config.layout.serviceSegments,
+      label: release.label,
+      page: release.page,
+      downloads: release.downloads,
+      serviceSegments: serviceSegmentsText(discovery),
       files: [...sources]
         .sort((a, b) => (a.name < b.name ? -1 : 1))
-        .map((s) => ({
-          name: s.name,
-          sha256: s.sha256,
-          required: config.required.includes(s.name),
-        })),
+        .map((s) => ({ name: s.name, sha256: s.sha256, required: required.has(s.name) })),
     },
     importer: { name: IMPORTER_NAME, version: IMPORTER_VERSION },
     messages: generated.messages,
@@ -111,8 +128,14 @@ export function buildPack(
       sha256: sha256(Buffer.from(text, 'utf8')),
     })),
   };
-  return new Map([...generated.files, [MANIFEST, toJson(manifest)]]);
+  return { files: new Map([...generated.files, [MANIFEST, toJson(manifest)]]), release, discovery };
 }
+
+/** The generated pack's files, manifest included (see generateSourcePack). */
+export const buildPack = (
+  sources: readonly SourceFile[],
+  choices: DiscoveryChoices = {},
+): Map<string, string> => generateSourcePack(sources, choices).files;
 
 function listFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -123,35 +146,58 @@ function listFiles(dir: string): string[] {
 }
 
 export interface ImportOptions {
+  /** A folder of source files, or the release zip itself. */
   sourceDir: string;
-  outDir: string;
-  config: ReleaseConfig;
-  /**
-   * Accept source files whose checksums differ from the existing manifest, or from the release's
-   * known checksums on a first import (a new download).
-   */
+  /** The pack folder, or how to name it from the discovered release. */
+  outDir: string | ((release: ReleaseMetadata) => string);
+  /** The release to read, when the message files hold more than one (an explicit choice). */
+  release?: string;
+  /** Accept source files whose checksums differ from the pack's existing manifest. */
   acceptSources?: boolean;
 }
 
+export interface ImportResult {
+  files: number;
+  outDir: string;
+  manifest: Manifest;
+  release: ReleaseMetadata;
+  /**
+   * A first import's source files against the release's published checksums: reported, never
+   * refused (WP-920). Absent when the pack's own manifest was the reference.
+   */
+  checksums?: ChecksumResult[];
+}
+
 /**
- * Reads and checks the sources, then replaces the pack in `outDir`. The sources are checked
- * against the pack's existing manifest, or, on a first import, the release's known checksums.
+ * Discovers and generates the pack, then replaces it in `outDir`. When `outDir` already holds a
+ * pack, the sources must match its manifest (`acceptSources` overrides); on a first import they
+ * are compared with the release's published checksums and the result is reported.
  */
-export function importPack(options: ImportOptions): { files: number; manifest: Manifest } {
-  const sources = readSourceFiles(options.sourceDir, options.config);
-  const expected = readManifest(options.outDir)?.source.files ?? options.config.sources;
-  if (expected !== undefined && options.acceptSources !== true) verifySources(sources, expected);
-  const pack = buildPack(sources, options.config);
-  for (const old of listFiles(options.outDir)) {
-    if (!pack.has(old)) rmSync(join(options.outDir, old));
+export function importPack(options: ImportOptions): ImportResult {
+  const sources = readSourceFiles(options.sourceDir);
+  const pack = generateSourcePack(
+    sources,
+    options.release === undefined ? {} : { release: options.release },
+  );
+  const outDir = typeof options.outDir === 'string' ? options.outDir : options.outDir(pack.release);
+  const existing = readManifest(outDir);
+  if (existing !== undefined && options.acceptSources !== true)
+    verifySources(sources, existing.source.files);
+  const checksums =
+    existing === undefined ? compareChecksums(sources, pack.release.sources) : undefined;
+  for (const old of listFiles(outDir)) {
+    if (!pack.files.has(old)) rmSync(join(outDir, old));
   }
-  for (const [path, text] of pack) {
-    mkdirSync(dirname(join(options.outDir, path)), { recursive: true });
-    writeFileSync(join(options.outDir, path), text);
+  for (const [path, text] of pack.files) {
+    mkdirSync(dirname(join(outDir, path)), { recursive: true });
+    writeFileSync(join(outDir, path), text);
   }
   return {
-    files: pack.size,
-    manifest: manifestSchema.parse(JSON.parse(pack.get(MANIFEST) as string)),
+    files: pack.files.size,
+    outDir,
+    manifest: manifestSchema.parse(JSON.parse(pack.files.get(MANIFEST) as string)),
+    release: pack.release,
+    ...(checksums === undefined ? {} : { checksums }),
   };
 }
 
@@ -183,19 +229,18 @@ export type RegenerationResult =
 export function regenerateAndCompare(
   packDir: string,
   sourceDir: string,
-  config: ReleaseConfig,
   options: { requireSources?: boolean } = {},
 ): RegenerationResult {
-  const skipped = missingSources(sourceDir, config, options);
+  const skipped = missingSources(sourceDir, options);
   if (skipped !== undefined) return skipped;
   const manifest = readManifest(packDir);
   if (manifest === undefined)
     return { status: 'compared', differences: [`${MANIFEST} is missing`] };
-  const sources = readSourceFiles(sourceDir, config);
+  const sources = readSourceFiles(sourceDir);
   verifySources(sources, expectedSources(manifest));
   const temp = mkdtempSync(join(tmpdir(), 'spur-edifact-regen-'));
   try {
-    for (const [path, text] of buildPack(sources, config)) {
+    for (const [path, text] of buildPack(sources, { release: manifest.release })) {
       mkdirSync(dirname(join(temp, path)), { recursive: true });
       writeFileSync(join(temp, path), text);
     }
@@ -216,21 +261,16 @@ export function regenerateAndCompare(
   }
 }
 
-/** A skip result when `sourceDir` holds none of the release's files; undefined when it does. */
+/** A skip result when `sourceDir` holds no source file; undefined when it does. */
 function missingSources(
   sourceDir: string,
-  config: ReleaseConfig,
   options: { requireSources?: boolean },
 ): RegenerationResult | undefined {
-  const present = existsSync(sourceDir) ? readdirSync(sourceDir).map((n) => n.toUpperCase()) : [];
-  if (config.required.some((name) => present.includes(name.toUpperCase()))) return undefined;
+  if (existsSync(sourceDir) && readdirSync(sourceDir).length > 0) return undefined;
   // A folder named on purpose (not the default cache) must hold the sources, so a mistyped
   // path can never pass as a verified regeneration.
   if (options.requireSources === true) {
-    throw new SpurError(
-      'NOT_FOUND',
-      `source folder ${sourceDir} holds none of the ${config.id} files`,
-    );
+    throw new SpurError('NOT_FOUND', `source folder ${sourceDir} holds no source files`);
   }
   return { status: 'skipped', reason: `no cached sources at ${sourceDir}` };
 }
@@ -243,16 +283,18 @@ function missingSources(
  */
 export function regenerateAndFingerprint(
   sourceDir: string,
-  config: ReleaseConfig,
+  release: string | ReleaseMetadata,
   options: { requireSources?: boolean } = {},
 ): RegenerationResult {
-  const skipped = missingSources(sourceDir, config, options);
+  const config = typeof release === 'string' ? releaseMetadata(release) : release;
+  const skipped = missingSources(sourceDir, options);
   if (skipped !== undefined) return skipped;
   if (config.manifestSha256 === undefined)
     return { status: 'skipped', reason: `${config.id} has no known manifest checksum` };
-  const sources = readSourceFiles(sourceDir, config);
+  const sources = readSourceFiles(sourceDir);
   if (config.sources !== undefined) verifySources(sources, config.sources);
-  const actual = sha256(Buffer.from(buildPack(sources, config).get(MANIFEST) as string, 'utf8'));
+  const manifest = buildPack(sources, { release: config.id }).get(MANIFEST) as string;
+  const actual = sha256(Buffer.from(manifest, 'utf8'));
   return {
     status: 'compared',
     differences:

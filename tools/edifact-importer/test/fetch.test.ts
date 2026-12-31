@@ -100,7 +100,7 @@ describe('AC9 fetch script', () => {
     expect(page.message).toMatch(/did not return a ZIP archive .*--source <folder>/);
     const partial = buildZip([{ name: 'TRSD.ZIP', data: files.get('TRSD.ZIP') as Uint8Array }]);
     const missing = await rejection(run(serve('/partial.zip', 200, partial)));
-    expect(missing.message).toMatch(/lacks PART4_D.ZIP.*--source <folder>/);
+    expect(missing.message).toMatch(/PART4_D.ZIP is missing.*--source <folder>/);
   });
 
   it('WP-111 AC9 a network failure and a missing manifest fail with the --source hint', async () => {

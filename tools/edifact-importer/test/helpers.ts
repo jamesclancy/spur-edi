@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { decodeCp437, RELEASES, type ReleaseConfig } from '../src/index.ts';
+import { decodeCp437, type ReleaseMetadata, releaseMetadata } from '../src/index.ts';
 
 export type FixtureRelease = 'D96A' | 'D01B';
 
@@ -106,20 +106,16 @@ export const FIXTURE_ARCHIVES: Record<FixtureRelease, Record<string, string[]>> 
 };
 
 /**
- * A release without its known source and manifest checksums: the invented fixtures are a
- * different download, so a first import of them must not be checked against the real one.
+ * A release's metadata without its published source and manifest checksums: the invented
+ * fixtures are a different download, so a check against the real one must not apply.
  */
-export function fixtureConfig(release: FixtureRelease): ReleaseConfig {
-  const {
-    sources: _sources,
-    manifestSha256: _manifest,
-    ...rest
-  } = RELEASES[release] as ReleaseConfig;
+export function fixtureConfig(release: FixtureRelease): ReleaseMetadata {
+  const { sources: _sources, manifestSha256: _manifest, ...rest } = releaseMetadata(release);
   return rest;
 }
 
 /** The D96A fixture release (see fixtureConfig). */
-export const config: ReleaseConfig = fixtureConfig('D96A');
+export const config: ReleaseMetadata = fixtureConfig('D96A');
 
 export const tempDir = (prefix: string): string =>
   mkdtempSync(join(tmpdir(), `spur-wp111-${prefix}-`));

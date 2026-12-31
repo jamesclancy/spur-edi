@@ -1,17 +1,19 @@
 // Source files of one directory release: how they are read and checked, and how the archives
-// are unpacked into directory members. The D.96A directory is a set of PKZIP archives (TRMD.ZIP
-// holds one file per message, TRSD.ZIP the segments, and so on) plus a few plain files;
-// `--source <dir>` points at a folder holding those files as UNECE publishes them. The release
-// configurations and the parsing live in @spur/edifact-directory (WP-915).
+// are unpacked into directory members. A UN/EDIFACT directory is a set of PKZIP archives (the
+// message directory archive holds one file per message, the segment directory archive the
+// segments, and so on) plus a few plain files; `--source` points at a folder holding those files
+// as UNECE publishes them, or at the release zip itself. Which member fills which role is
+// decided by discovery in @spur/edifact-directory (WP-920); this file only unpacks.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { SpurError } from '@spur/domain';
 import {
-  type DirectoryTexts,
+  type DirectoryMember,
+  type Discovery,
+  type DiscoveryChoices,
+  discoverDirectory,
   type ExpectedSource,
-  type ReleaseConfig,
-  readDirectoryMembers,
 } from '@spur/edifact-directory';
 import { readZip } from './zip.ts';
 
@@ -24,32 +26,40 @@ export interface SourceFile {
   bytes: Uint8Array;
 }
 
-/** Reads the release's source files from `dir` (names matched without regard to case). */
-export function readSourceFiles(dir: string, config: ReleaseConfig): SourceFile[] {
+/**
+ * How deep archives inside a source file are unpacked: d01b.zip > EDSD.ZIP > EDSD.01B is two
+ * levels. An archive below this depth is passed on unopened (and fills no role).
+ */
+export const MAX_ARCHIVE_DEPTH = 3;
+
+const isZip = (name: string): boolean => name.toUpperCase().endsWith('.ZIP');
+
+const sourceFile = (name: string, bytes: Uint8Array): SourceFile => ({
+  name,
+  sha256: sha256(bytes),
+  bytes,
+});
+
+/**
+ * Reads the source files: every top-level file of a folder (so service files the user put next
+ * to the download are seen), or the entries of a release zip named directly.
+ */
+export function readSourceFiles(source: string): SourceFile[] {
   let names: string[];
   try {
-    names = readdirSync(dir).filter((n) => statSync(join(dir, n)).isFile());
-  } catch (cause) {
-    throw new SpurError('NOT_FOUND', `source folder ${dir} cannot be read`, { cause });
-  }
-  const byUpper = new Map(names.map((n) => [n.toUpperCase(), n]));
-  const files: SourceFile[] = [];
-  const missing: string[] = [];
-  for (const wanted of [...config.required, ...config.optional]) {
-    const actual = byUpper.get(wanted.toUpperCase());
-    if (actual === undefined) {
-      if (config.required.includes(wanted)) missing.push(wanted);
-      continue;
+    if (statSync(source).isFile()) {
+      const bytes = new Uint8Array(readFileSync(source));
+      if (!isZip(source)) return [sourceFile(basename(source), bytes)];
+      return readZip(bytes, basename(source)).map((e) => sourceFile(basename(e.name), e.data));
     }
-    const bytes = new Uint8Array(readFileSync(join(dir, actual)));
-    files.push({ name: wanted, sha256: sha256(bytes), bytes });
+    names = readdirSync(source).filter((n) => statSync(join(source, n)).isFile());
+  } catch (cause) {
+    if (cause instanceof SpurError) throw cause;
+    throw new SpurError('NOT_FOUND', `source folder ${source} cannot be read`, { cause });
   }
-  if (missing.length > 0) {
-    throw new SpurError('NOT_FOUND', `source folder ${dir} lacks ${missing.join(', ')}`, {
-      details: { missing },
-    });
-  }
-  return files;
+  return names
+    .sort()
+    .map((name) => sourceFile(name, new Uint8Array(readFileSync(join(source, name)))));
 }
 
 /** Fails when a present file's SHA-256 differs from the manifest or a required one is absent. */
@@ -81,18 +91,40 @@ export function verifySources(
   }
 }
 
-/** Unpacks the archives and picks the directory files by their UNECE names. */
-export function directoryTexts(
-  files: readonly SourceFile[],
-  config: ReleaseConfig,
-): DirectoryTexts {
-  const members = new Map<string, Uint8Array>();
-  for (const file of files) {
-    if (file.name.toUpperCase().endsWith('.ZIP')) {
-      for (const entry of readZip(file.bytes, file.name)) members.set(entry.name, entry.data);
-    } else {
-      members.set(file.name, file.bytes);
+/** A directory member and the top-level source file it came from. */
+export interface SourceMember extends DirectoryMember {
+  file: string;
+  source: string;
+}
+
+/** Unpacks the archives, nested ones too, into members labelled with where they sat. */
+export function sourceMembers(files: readonly SourceFile[]): SourceMember[] {
+  const members: SourceMember[] = [];
+  const unpack = (file: string, path: string[], bytes: Uint8Array, depth: number): void => {
+    for (const entry of readZip(bytes, path.join(' > '))) {
+      const steps = [...path, entry.name];
+      if (isZip(entry.name) && depth < MAX_ARCHIVE_DEPTH)
+        unpack(file, steps, entry.data, depth + 1);
+      else members.push({ name: entry.name, content: entry.data, source: steps.join(' > '), file });
     }
+  };
+  for (const file of files) {
+    if (isZip(file.name)) unpack(file.name, [file.name], file.bytes, 1);
+    else members.push({ name: file.name, content: file.bytes, source: file.name, file: file.name });
   }
-  return readDirectoryMembers(members, config);
+  return members;
+}
+
+/** Discovers the directory in the source files (see discoverDirectory for the refusals). */
+export function discoverSources(
+  files: readonly SourceFile[],
+  choices: DiscoveryChoices = {},
+): Discovery {
+  return discoverDirectory(sourceMembers(files), choices);
+}
+
+/** Names of the source files that supplied a role (the manifest's `required`, Q-1144). */
+export function roleFiles(discovery: Discovery): Set<string> {
+  const found = [...Object.values(discovery.members), ...discovery.messages, ...discovery.codes];
+  return new Set(found.map((f) => (f.member as SourceMember).file));
 }
