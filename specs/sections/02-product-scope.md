@@ -31,6 +31,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 | Tell tenant systems about document events (P8 backlog, entry 6) | Signed event webhooks carrying metadata only (REQ-API-016, REQ-SEC-017) | P8 |
 | Map without writing code (P8 backlog, entry 7; v1.2) | A visual view of the mapping studio over the same script (REQ-WEB-015) | P8 |
 | Let AI assistants work with Spur on a tenant's behalf (P8 backlog, entry 8) | An MCP server over the GraphQL API, local and hosted (REQ-MCP-001 to REQ-MCP-010) | P8 |
+| Learn Spur without reading the build spec (P9 backlog, entry 1) | A user guide with a reference generated from the settings schemas and error catalogue, contextual help links from the console, and a starter kit config bundle (REQ-WEB-009) | P9 |
 
 ## Further goals
 

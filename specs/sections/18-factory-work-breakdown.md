@@ -10,6 +10,7 @@ flowchart TB
   G0 --> P5["P5 API and console, mock API first"] --> G5{{"G5 holdout C"}}
   G3 --> G4 --> G5 --> P6["P6 AWS deployment and hardening"] --> G6{{"G6 holdout D, load, security: v1.0"}} --> P7["P7 v1.1"]
   P7 --> P8["P8 v1.2: access, webhooks, sync API, onboarding, visual mapper, MCP"] --> G7{{"G7 holdout E, P8 security: v1.2"}}
+  G7 --> P9["P9 user documentation and starter kit"] --> G8{{"G8 docs accurate, kit imports"}}
 ```
 
 Core, channels and console start together after G0, and the console builds against the mock API until the engine lands. Gates G3, G4 and G5 close in that order, then everything converges on AWS for G6.
@@ -163,3 +164,20 @@ P8 (v1.2) builds the eight features of `specs/backlog/P8.md`, decided by the spe
 | WP-841b | Key revocation hardening: explicit tenant filter, create-during-removal race (spec owner, 2026-12-29) | 841 | `revokeByCreator` filters by tenant with RLS bypassed; a key created during its creator's removal is revoked or refused |
 | WP-842 | Payload viewer with a Format toggle (spec owner, 2026-12-29) | 504, 507, 508, 514 | Text payloads inline; Raw unchanged; Format whitespace-only; no HTML rendering; 256 KiB per load; Operator and above; audited as a download |
 | WP-843 | Trace landing page and partner names on trace cards (spec owner, 2026-12-30) | 508, 806, 842 | `/trace` searches by ref, filename or id and lists recent inbound files for every role, within the partner scope; cards show partner names; the received file shows its documents' partners (Q-1047) |
+
+P9 builds entry 1 of `specs/backlog/P9.md`, decided by the spec owner on 2026-12-27: a user guide (concepts, a first route in 15 minutes, each channel type, envelope settings, acknowledgements, a mapping cookbook, configuration promotion, and partner onboarding), a settings and error reference generated from the Zod schemas and the error catalogue (REQ-WEB-009), contextual help links from the console, and a starter kit config bundle imported with the existing preview and apply flow. Pages that describe the console wait for the finished P8 console (WP-828). The guide is Markdown under `docs/guide/`, built to a static site by `tools/docs-site` with one MIT dependency and served by the console under `/docs` (Q-1123). Topics beyond the backlog list wait for Q-1124; EDIFACT and X12 content in the kit follows Q-1125. Examples and the kit use invented data only: no ASC X12 transaction set (ADR-012) and no UNECE directory text (Q-1095). Gate G8 (section 17) closes the phase.
+
+| WP | Work package | Depends on | Minimum acceptance criteria |
+| --- | --- | --- | --- |
+| **P9** | **User documentation and starter kit** |  |  |
+| WP-901 | User guide skeleton and docs site build (Q-1123) | 001 | Deterministic build; broken link or anchor fails it; raw HTML escaped; license and osv gates pass with `marked` only |
+| WP-902 | Field descriptions in the channel, envelope and partner settings schemas | 401, 509, 703b, 704, 708, 714, 317 | Every field described; validation unchanged (schema snapshot without descriptions); console forms show the text |
+| WP-903 | Generated reference: channel settings, envelope settings, partner attributes, error codes | 901, 902 | Every registered type and direction, envelope variant and error code covered; staleness test; console form schemas byte-identical |
+| WP-904 | Concepts, a first route in 15 minutes, and an up-to-date README (Q-1124) | 901, 903, 310, 509, 511, 515, 823, 827, 828, 843 | Stack journey performs the tutorial's steps with its values in under 15 minutes; README matches the code; no release claim (Q-1092) |
+| WP-905 | A guide for each channel type | 903, 401 to 407, 409, 410, 412, 413, 415, 531, 539, 707, 708, 716 | Every registered type has a section linking its reference; filename template examples rendered by the real code; documentation hosts and addresses only |
+| WP-906 | Envelope settings, control numbers, merging and acknowledgements (Q-1125) | 903, 306, 308, 317, 522b, 703b, 704, 714, 827, 828 | Envelope examples equal the real writer's output; no X12 transaction set layout or UNECE text |
+| WP-907 | Mapping cookbook with tested recipes | 901, 205, 206, 511, 527, 528, 318, 319, 835, 836 | Every recipe compiles against the public SDK and passes its test cases in `pnpm verify`; page code equals the recipe file |
+| WP-908 | Configuration promotion and partner onboarding guide | 901, 903, 512, 522, 522c, 537, 538, 607, 719, 823, 827, 828, 829 | CLI usage, bundle file list and guided flow steps tied to the code by tests; secrets never exported or cloned, stated |
+| WP-909 | Starter kit: sample partners, channels and routes as an importable config bundle (Q-1125) | 901, 310, 522, 522c, 537, 538, 607, 719, 827, 828 | Empty tenant: only creates, apply succeeds, samples produce expected outputs; beside the seed: no deletes; deterministic zip; no EDIFACT or X12 transaction set content |
+| WP-910 | Contextual help links in the console, and the guide served under `/docs` (Q-1123) | 901, 903 to 909, 507, 509, 512, 534, 535, 828, 829, 843 | Every link target exists (index test); every screen has a help link; `/docs` signed out, no script, axe clean in both themes |
+| WP-911 | Documentation accuracy review, clean-room scan, G8 checklist and report | 901 to 910, 838 | Every G8 item mapped to evidence; every page reviewed against behaviour; clean-room scan passes; Gate G8 |
