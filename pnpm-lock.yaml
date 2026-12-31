@@ -1948,6 +1948,12 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@spur/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@spur/form-schemas':
+        specifier: workspace:*
+        version: link:../../packages/form-schemas
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

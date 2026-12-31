@@ -44,3 +44,19 @@ sections:
   - title: Reference
     pages:
       - reference/index.md
+      - reference/channels/as2.md
+      - reference/channels/database.md
+      - reference/channels/ftp.md
+      - reference/channels/ftps.md
+      - reference/channels/http-in.md
+      - reference/channels/http-out.md
+      - reference/channels/imap.md
+      - reference/channels/localdir.md
+      - reference/channels/pop3.md
+      - reference/channels/s3.md
+      - reference/channels/ses-in.md
+      - reference/channels/sftp.md
+      - reference/channels/smtp.md
+      - reference/envelopes.md
+      - reference/partner-attributes.md
+      - reference/errors.md
