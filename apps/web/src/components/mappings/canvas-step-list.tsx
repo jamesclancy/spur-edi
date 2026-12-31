@@ -203,7 +203,6 @@ export function CanvasStepList({
                     );
                   })}
                   <MoveToMenu
-                    number={s.number}
                     open={menu === key}
                     onOpenChange={(open) => setMenu(open ? key : null)}
                     getMoves={() => stepMoves(graph, canvas, s.at)}

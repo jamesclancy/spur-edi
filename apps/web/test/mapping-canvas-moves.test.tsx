@@ -271,7 +271,8 @@ describe('WP-921 AC5 single-pointer and keyboard alternatives, announced', () =>
     const button = within(rowOf([3])).getByRole('button', { name: 'Move to: step 4' });
     button.focus();
     await userEvent.keyboard('{Enter}');
-    const menu = screen.getByRole('menu');
+    // Radix names the menu by its trigger.
+    const menu = screen.getByRole('menu', { name: 'Move to: step 4' });
     expect(
       within(menu)
         .getAllByRole('menuitem')

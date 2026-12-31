@@ -295,7 +295,7 @@ test('WP-921 AC6 AC7 @e2e-stack journey: reorder steps by drag and by "Move to";
 
   // The same move with "Move to", by keyboard only.
   await press(row(4).getByRole('button', { name: 'Move to: step 4' }));
-  const menu = page.getByRole('menu', { name: 'Move step 4 to' });
+  const menu = page.getByRole('menu', { name: 'Move to: step 4' });
   await expect(menu.getByRole('menuitem')).toHaveText(['Before step 3: ctx.setBusinessRef(po);']);
   await axeBothThemes(page, 'mapping studio, the "Move to" menu open');
   await page.keyboard.press('Enter');

@@ -164,7 +164,6 @@ function Card({ data }: NodeProps<CardNode>) {
       <span className="flex items-center gap-1">
         {grip ? (
           <MoveToMenu
-            number={node.step}
             open={grip.menuOpen}
             onOpenChange={(open) => grip.onMenu(node, open)}
             getMoves={() => grip.getMoves(node)}

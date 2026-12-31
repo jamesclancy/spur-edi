@@ -4,8 +4,6 @@ import { type ReactElement, useMemo, useRef } from 'react';
 import type { StepMoves } from '../../lib/mappings/canvas-moves';
 
 export interface MoveToMenuProps {
-  /** The step's number, for the menu's name. */
-  number: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The step's places; worked out only when the menu opens. */
@@ -30,7 +28,6 @@ export interface MoveToMenuProps {
  * not open it, so a grip can start a drag; a click, Enter, Space or Down arrow does.
  */
 export function MoveToMenu({
-  number,
   open,
   onOpenChange,
   getMoves,
@@ -70,8 +67,8 @@ export function MoveToMenu({
         {children}
       </DropdownTrigger>
       {moves && (
+        // Radix names the menu by its trigger: "Move to: step 4", or "Move step 4" on the canvas.
         <DropdownContent
-          aria-label={`Move step ${number} to`}
           align="start"
           onCloseAutoFocus={(e) => {
             // After a move focus follows the moved step, not the trigger (WCAG 2.4.3).
