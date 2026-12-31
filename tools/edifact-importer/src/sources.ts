@@ -15,7 +15,7 @@ import {
   discoverDirectory,
   type ExpectedSource,
 } from '@spur/edifact-directory';
-import { readZip } from './zip.ts';
+import { ARCHIVE_LIMITS, type ArchiveLimits, archiveBudget, readZip } from './zip.ts';
 
 export const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
@@ -97,11 +97,20 @@ export interface SourceMember extends DirectoryMember {
   source: string;
 }
 
-/** Unpacks the archives, nested ones too, into members labelled with where they sat. */
-export function sourceMembers(files: readonly SourceFile[]): SourceMember[] {
+/**
+ * Unpacks the archives, nested ones too, into members labelled with where they sat. One budget
+ * covers every archive of every source file, so `limits` (total inflated bytes and entry count,
+ * MAX_TOTAL_INFLATED_BYTES and MAX_ARCHIVE_MEMBERS by default) hold across the whole tree;
+ * readZip also refuses shared or overlapping entries and unsafe member names.
+ */
+export function sourceMembers(
+  files: readonly SourceFile[],
+  limits: Readonly<ArchiveLimits> = ARCHIVE_LIMITS,
+): SourceMember[] {
   const members: SourceMember[] = [];
+  const budget = archiveBudget(limits);
   const unpack = (file: string, path: string[], bytes: Uint8Array, depth: number): void => {
-    for (const entry of readZip(bytes, path.join(' > '))) {
+    for (const entry of readZip(bytes, path.join(' > '), budget)) {
       const steps = [...path, entry.name];
       if (isZip(entry.name) && depth < MAX_ARCHIVE_DEPTH)
         unpack(file, steps, entry.data, depth + 1);
