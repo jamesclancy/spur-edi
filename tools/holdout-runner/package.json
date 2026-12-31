@@ -28,6 +28,7 @@
     "@spur/engine": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
+    "@spur/mcp": "workspace:*",
     "@spur/ports": "workspace:*",
     "@spur/web": "workspace:*",
     "@spur/worker": "workspace:*",

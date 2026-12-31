@@ -170,6 +170,26 @@ export const WEBHOOK_DELETE = `mutation HoldoutWebhookDelete($id: ID!) {
   deleteWebhookSubscription(id: $id) { deletedId errors { code field } }
 }`;
 
+// The `mcp` steps of set E (CR-093 section 5, WP-837b): a key per role for the scenario, revoked
+// when it ends; the tenant's MCP payload setting (CR-094); and the tool-call audit (Q-959).
+
+/** A key of one role for the stdio MCP server; its id, so it is revoked when the scenario ends. */
+export const MCP_KEY = `mutation HoldoutMcpKey($name: String!, $scopes: [String!]!) {
+  createApiKey(name: $name, scopes: $scopes) { apiKey { id } secret errors { code field } }
+}`;
+
+export const MCP_PAYLOAD_ACCESS = `mutation HoldoutMcpPayloadAccess($enabled: Boolean!) {
+  setTenantMcpPayloadAccess(enabled: $enabled) { tenant { mcpPayloadAccess } errors { code field } }
+}`;
+
+/** The tenant's `mcp.tool_call` entries: ids, call ids, and the tool and continuation flag only. */
+export const MCP_AUDIT = `query HoldoutMcpAudit($filter: AuditFilter!, $after: String) {
+  auditEvents(filter: $filter, first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    edges { node { id entityId after } }
+  }
+}`;
+
 export const DOCUMENTS: readonly string[] = [
   UPLOAD,
   PREVIEW,
@@ -192,6 +212,9 @@ export const DOCUMENTS: readonly string[] = [
   WEBHOOK_URL,
   WEBHOOK_SECRET,
   WEBHOOK_DELETE,
+  MCP_KEY,
+  MCP_PAYLOAD_ACCESS,
+  MCP_AUDIT,
 ];
 
 /** `sha256:<hex>` of a document's text, the id the API's manifests are keyed by (Q-581). */

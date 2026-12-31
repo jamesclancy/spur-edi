@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { SystemClock } from '@spur/adapters-local';
 import type { Clock } from '@spur/ports';
 import { REQUEST_TIMEOUT_MS, sessionClosed, sleepUnless } from './abort.ts';
-import { cannotRun, rootOf } from './capabilities.ts';
+import { cannotRun, refuseHostedMcp, rootOf } from './capabilities.ts';
 import {
   artifactSymptoms,
   busy,
@@ -18,6 +18,7 @@ import { faultChannels } from './faults.ts';
 import type { Feature } from './features.ts';
 import type { Expect2 } from './format2.ts';
 import { insideFolder, type Scenario, type SetId } from './manifest.ts';
+import { mcpKeys, setMcpPayloadAccess } from './mcp.ts';
 import { needsEvents, type Observations, observationSymptoms } from './observations.ts';
 import { resolver, runSteps, safe } from './steps.ts';
 import {
@@ -229,6 +230,7 @@ export async function runScenario(
   // CR-037 principles, CR-065 section 4: what the target cannot offer (a feature this build
   // lacks, a step, a twin, a token value or a secret) fails the scenario before any tenant exists.
   const named = channelsOf(scenario);
+  refuseHostedMcp([scenario], { kind: target.kind ?? 'local', profile: target.profile });
   const reasons = await cannotRun(
     scenario,
     named.channels,
@@ -283,6 +285,8 @@ export async function runScenario(
   /** WP-837: the webhook subscriptions made for the scenario, deleted when it ends. */
   const subscriptions: Subscription[] = [];
   const hooks = m.format === 2 ? (m.webhooks ?? []) : [];
+  /** WP-837b: the keys of the scenario's `mcp` steps, revoked when it ends (AC6). */
+  const keys = steps?.some((s) => s.do === 'mcp') === true ? mcpKeys(session) : undefined;
   const evaluate = () => bound(evaluateOnce());
   const evaluateOnce = async () => {
     const seen = await observe(session, needsEvents(observations));
@@ -324,6 +328,14 @@ export async function runScenario(
         return result([`setup failed: ${safe(error)}`]);
       }
     }
+    // CR-093 section 5: the tenant's MCP payload setting, before the first step.
+    if (m.format === 2 && m.tenantSettings !== undefined) {
+      try {
+        await setMcpPayloadAccess(session, m.tenantSettings.mcpPayloadAccess);
+      } catch (error) {
+        return result([`setup failed: tenantSettings: ${safe(error)}`]);
+      }
+    }
     const start = now();
     let deadline = start + m.timeBudgetSeconds * 1000;
     readsUntil = deadline + readBoundMs;
@@ -346,6 +358,7 @@ export async function runScenario(
           grammars,
           ...(consoleScenario === undefined ? {} : { console: consoleScenario }),
           target: target.kind,
+          ...(keys === undefined ? {} : { mcpKeys: keys }),
         },
         steps,
       );
@@ -439,8 +452,11 @@ export async function runScenario(
     // AC4: subscriptions go with the scenario, pass or fail, while the session can still call.
     const hooksLeft =
       hooks.length === 0 ? [] : await deleteSubscriptions(session, subscriptions).catch(() => []);
+    // WP-837b AC6: the scenario's MCP keys are revoked, pass or fail.
+    const keysLeft = (await keys?.revokeAll().catch(() => ['mcp keys not revoked'])) ?? [];
     const closed = await session.close().catch(() => undefined);
-    if (last !== undefined) withCleanup(last, [...hooksLeft, ...(closed?.cleanup ?? [])]);
+    if (last !== undefined)
+      withCleanup(last, [...hooksLeft, ...keysLeft, ...(closed?.cleanup ?? [])]);
   }
 }
 

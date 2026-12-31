@@ -9,6 +9,7 @@ import {
   type TwinTokens,
   tokensIn,
 } from './bindings.ts';
+import { UsageError } from './errors.ts';
 import { availableOnAws } from './faults.ts';
 import { FEATURES, type Feature, unsupported } from './features.ts';
 import type { Expect2 } from './format2.ts';
@@ -72,6 +73,29 @@ function bundleTokens(profile: TargetProfile, channel: TwinChannel): TwinTokens 
     return {};
   } finally {
     void driver?.close().catch(() => {});
+  }
+}
+
+/**
+ * CR-093 section 5: an `mcp` step with `transport: "http"` on a target whose deployment does not
+ * turn the hosted MCP server on fails at load, exit 2 (WP-837b AC4, SPEC-Q-1105).
+ */
+export function refuseHostedMcp(
+  scenarios: readonly Scenario[],
+  target: { kind: 'local' | 'aws'; profile?: TargetProfile | undefined },
+): void {
+  if (target.profile?.mcpHosted === true) return;
+  for (const scenario of scenarios) {
+    const m = scenario.manifest;
+    if (m.format !== 2) continue;
+    for (const [i, step] of (m.steps ?? []).entries()) {
+      if (step.do === 'mcp' && step.transport === 'http') {
+        throw new UsageError(
+          `Scenario ${scenario.name}: step ${i + 1} (mcp): transport http needs the hosted MCP ` +
+            `server, which target ${target.kind} does not turn on`,
+        );
+      }
+    }
   }
 }
 
