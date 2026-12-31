@@ -131,7 +131,7 @@ export interface ApiStackProps extends SpurStackProps {
 
 /**
  * The API edge (WP-602b, section 4): an API Gateway HTTP API with `api` (GraphQL, `/healthz`,
- * `/readyz`) and `inbound-http` (`POST /inbound/{tenant}/{channel}`, REQ-API-010), both in the
+ * `/readyz`, `POST /sync/...` of WP-821) and `inbound-http` (`POST /inbound/{tenant}/{channel}`, REQ-API-010), both in the
  * application subnets with the API security group, so they leave on 443 and reach the database
  * only through RDS Proxy (Q-701). CloudFront and WAF sit in front (the edge stack, WP-603, Q-694);
  * both functions refuse requests without CloudFront's origin header. `import` (WP-720, Q-750)
@@ -199,7 +199,7 @@ export class ApiStack extends SpurStack {
     this.api = new SpurFunction(this, 'Api', {
       config,
       name: 'api',
-      description: 'GraphQL API, /healthz and /readyz',
+      description: 'GraphQL API, /healthz, /readyz and /sync',
       entry: apiEntryFor(config.envName),
       code: props.functionCode,
       size: config.functions.api,
@@ -448,6 +448,14 @@ export class ApiStack extends SpurStack {
     httpApi.addRoutes({ path: '/graphql', methods: [HttpMethod.ANY], integration: api });
     httpApi.addRoutes({ path: '/healthz', methods: [HttpMethod.GET], integration: api });
     httpApi.addRoutes({ path: '/readyz', methods: [HttpMethod.GET], integration: api });
+    // WP-821 (REQ-API-015): within the API function's time limit, the 10-second budget included.
+    for (const endpoint of ['validate', 'translate']) {
+      httpApi.addRoutes({
+        path: `/sync/{tenant}/${endpoint}`,
+        methods: [HttpMethod.POST],
+        integration: api,
+      });
+    }
     httpApi.addRoutes({
       path: '/inbound/{tenant}/{channel}',
       methods: [HttpMethod.POST],

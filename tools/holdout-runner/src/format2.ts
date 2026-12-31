@@ -125,7 +125,27 @@ const expectEntries = {
 /** The keys `wait.until` may hold (CR-037 section 3). */
 export const WAIT_KEYS = Object.keys(expectEntries) as (keyof typeof expectEntries)[];
 
+/** The document events of REQ-API-016, as a manifest names them (CR-093 section 2). */
+export const WEBHOOK_EVENTS = ['received', 'translated', 'sent', 'acknowledged', 'failed'] as const;
+
+/** `expect.webhooks` (CR-093 section 3): not a `wait.until` key. */
+const webhookExpect = z.strictObject({
+  subscription: z.string().min(1),
+  match: z.strictObject({
+    event: z.enum(WEBHOOK_EVENTS),
+    kind: matchSchema.shape.kind,
+    direction: matchSchema.shape.direction,
+    filename: z.string().optional(),
+    businessRef: z.string().optional(),
+    messageType: z.string().optional(),
+    id: z.string().optional(),
+  }),
+  count,
+});
+export type WebhookExpect = z.infer<typeof webhookExpect>;
+
 const expect2 = z.strictObject({
+  webhooks: z.array(webhookExpect).optional(),
   ...(Object.fromEntries(Object.entries(expectEntries).map(([k, v]) => [k, v.optional()])) as {
     [K in keyof typeof expectEntries]: z.ZodOptional<(typeof expectEntries)[K]>;
   }),
@@ -370,6 +390,55 @@ const faultStep = z
     }
   });
 
+/** CR-093 section 4: a call of `POST /sync/{tenant}/validate` or `.../translate`. */
+const syncStep = z
+  .strictObject({
+    ...stepBase,
+    do: z.literal('sync'),
+    endpoint: z.enum(['validate', 'translate']),
+    file: relPath,
+    grammar: z.string().min(1).optional(),
+    route: code.optional(),
+    as: role.optional(),
+    expectStatus: z.number().int().min(100).max(599).optional(),
+    expect: z
+      .strictObject({
+        issues: z.array(z.strictObject({ code: z.string().min(1) })).optional(),
+        outputs: z
+          .array(z.strictObject({ file: relPath, compare: z.enum(['byte', 'semantic']) }))
+          .optional(),
+      })
+      .optional(),
+  })
+  .superRefine((s, ctx) => {
+    // Q-963: validate names a grammar, translate a route.
+    const want = s.endpoint === 'validate' ? 'grammar' : 'route';
+    const other = s.endpoint === 'validate' ? 'route' : 'grammar';
+    if (s[want] === undefined) issue(ctx, [want], `the ${s.endpoint} endpoint needs ${want}`);
+    if (s[other] !== undefined) issue(ctx, [other], `the ${s.endpoint} endpoint takes no ${other}`);
+    if (s.endpoint === 'validate' && s.expect?.outputs !== undefined)
+      issue(ctx, ['expect', 'outputs'], 'the validate endpoint returns no outputs');
+  });
+
+/**
+ * CR-093 section 5: a scripted MCP client's tool call. Parsed and validated here; WP-837b runs it,
+ * so the feature gate keeps it from starting until then.
+ */
+const mcpStep = z.strictObject({
+  ...stepBase,
+  do: z.literal('mcp'),
+  tool: z.string().min(1),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+  as: role.optional(),
+  transport: z.enum(['stdio', 'http']).optional(),
+  elicitation: z.enum(['accept', 'decline', 'unsupported']).optional(),
+  expect: z.strictObject({
+    error: z.string().min(1).optional(),
+    fields: z.record(z.string().min(1), z.string()).optional(),
+    noPayload: z.literal(true).optional(),
+  }),
+});
+
 const clockStep = z.strictObject({
   ...stepBase,
   do: z.literal('clock'),
@@ -387,6 +456,8 @@ const stepSchema = z.discriminatedUnion('do', [
   faultStep,
   clockStep,
   housekeepingStep,
+  syncStep,
+  mcpStep,
 ]);
 export type Step = z.infer<typeof stepSchema>;
 export type StepKind = Step['do'];
@@ -413,6 +484,24 @@ export const manifest2Schema = z
     exclusive: z.boolean().optional(),
     // WP-314g, CR-037 decision point 6: only keys the tenant settings schema defines.
     tenant: z.strictObject({ settings: tenantSettingsSchema }).optional(),
+    // CR-093 section 2: subscriptions the runner creates for the scenario.
+    webhooks: z
+      .array(
+        z.strictObject({
+          name: z
+            .string()
+            .min(1)
+            .max(100)
+            .refine((n) => !/[\r\n]/.test(n), { message: 'one line', params: NAMED }),
+          events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
+          partnerCodes: z.array(code).min(1).optional(),
+          messageTypes: z.array(code).min(1).optional(),
+        }),
+      )
+      .min(1)
+      .optional(),
+    // CR-093 section 5 (WP-837b).
+    tenantSettings: z.strictObject({ mcpPayloadAccess: z.boolean() }).optional(),
     channels: z
       .record(
         code,
@@ -567,6 +656,16 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
     }
   });
   checkMatchTokens(m.expect, ['expect'], captures, ctx);
+  // CR-093: webhook names are unique, and every expectation names one; set E needs format 2.
+  const hooks = new Set<string>();
+  (m.webhooks ?? []).forEach((w, i) => {
+    if (hooks.has(w.name)) issue(ctx, ['webhooks', i, 'name'], 'duplicate webhook name');
+    hooks.add(w.name);
+  });
+  (m.expect.webhooks ?? []).forEach((e, i) => {
+    if (!hooks.has(e.subscription))
+      issue(ctx, ['expect', 'webhooks', i, 'subscription'], 'names no webhook of the manifest');
+  });
   // WP-314h: a remote folder is the scenario's own (a bound or prepared folder): `{scenario}` is
   // its only token, and it follows the prepared folder rule.
   const folders: [unknown, PropertyKey[]][] = [

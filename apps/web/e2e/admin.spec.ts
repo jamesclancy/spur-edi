@@ -14,6 +14,7 @@ const ADMIN_PATHS = [
   'admin/audit',
   'admin/alert-rules',
   'admin/webhooks',
+  'admin/sign-in',
 ] as const;
 
 /** Variables of the console's GraphQL requests through /api/graphql, by operation name. */

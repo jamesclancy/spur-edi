@@ -8,14 +8,15 @@ import { CONSOLE_ORIGIN_HEADER, hasConsoleOrigin, primeWebSecrets } from './serv
 import { contentSecurityPolicy, newNonce, securityHeaders } from './server/security-headers';
 import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './server/session';
 
-/** Paths that need a session; login, callback and logout stay public. */
+/** Paths that need a session; sign-in, login, callback and logout stay public. */
 const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
 /**
  * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
  * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
  */
-const NO_REFERRER = /^\/(?:invite|auth)\//;
+const NO_REFERRER = /^\/(?:invite\/|auth\/|sign-in$)/;
 const GRAPHQL = '/api/graphql';
+const SIGN_IN = '/sign-in';
 
 /**
  * Every console response gets the browser security headers (R-06). The CSP's script nonce is
@@ -31,14 +32,16 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   request.headers.delete(CONSOLE_ORIGIN_HEADER);
   const env = webEnv();
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(
-    nonce,
-    env.storageOrigins,
-    env.OIDC_HOSTED_DOMAIN === undefined ? [] : [env.OIDC_HOSTED_DOMAIN],
-  );
+  const { pathname } = request.nextUrl;
+  const hosted = env.OIDC_HOSTED_DOMAIN === undefined ? [] : [env.OIDC_HOSTED_DOMAIN];
+  // WP-810: the sign-in page's email form posts to /auth/login, which redirects to the identity
+  // provider's authorization endpoint; form-action covers that redirect, so only this page also
+  // names the issuer's origin (Cognito's endpoint is on the hosted domain, already listed).
+  const formTargets =
+    pathname === SIGN_IN ? [...new Set([...hosted, new URL(env.OIDC_ISSUER).origin])] : hosted;
+  const csp = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
-  const { pathname } = request.nextUrl;
   // The GraphQL route's Origin and Content-Type check runs before the session is read or a token
   // refreshed, so a cross-site request can neither probe the session nor cause a refresh (R-06).
   const refused = pathname === GRAPHQL ? checkGraphQLRequest(request.headers, env.appOrigin) : null;
@@ -87,7 +90,8 @@ function signIn(request: NextRequest, cookieName: string): NextResponse {
         { status: 401 },
       )
     : NextResponse.redirect(
-        new URL(`/auth/login?returnTo=${encodeURIComponent(pathname + search)}`, request.url),
+        // WP-810 AC4: the email-first sign-in page, which picks the provider.
+        new URL(`/sign-in?returnTo=${encodeURIComponent(pathname + search)}`, request.url),
       );
   response.cookies.delete(cookieName);
   return response;

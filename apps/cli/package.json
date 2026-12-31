@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205); `spur run` starts a manual run on the local stack (WP-310); `spur config pull|diff|push` promotes configuration through the API (WP-607).",
+  "description": "The `spur` command line: `spur mapping test <dir>` runs a mapping's test cases from a local folder, for CI (WP-205); `spur run` starts a manual run on the local stack (WP-310); `spur config pull|diff|push` promotes configuration through the API (WP-607); `spur grammar import-x12` turns a customer X12 definition template into grammar YAML (WP-824).",
   "bin": {
     "spur": "./src/bin.ts"
   },

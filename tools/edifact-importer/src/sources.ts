@@ -24,6 +24,16 @@ export interface ReleaseConfig {
   required: string[];
   /** Other files UNECE ships with the release; checked when present, never needed. */
   optional: string[];
+  /**
+   * SHA-256 of each source file of the published release (Q-1095). A first import checks a
+   * download against these; the generated pack's own manifest takes over once it exists.
+   */
+  sources?: ExpectedSource[];
+  /**
+   * SHA-256 of the manifest.json the importer generates from those sources. The manifest lists
+   * every generated file's checksum, so a match proves a byte-identical pack (Q-1095).
+   */
+  manifestSha256?: string;
 }
 
 export const RELEASES: Record<string, ReleaseConfig> = {
@@ -53,6 +63,75 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       'PART3_D.ZIP',
       'README.TXT',
     ],
+    // Taken from the manifest of the pack that was committed until Q-1095 (WP-111, PR #80).
+    sources: [
+      {
+        name: 'AUDIT-D.96A',
+        sha256: 'd8c2d5d0afd8406e3557c9a9c5c5f51aa755d94367e55c14851ea03cfc84eea8',
+        required: false,
+      },
+      {
+        name: 'CONTENTD.96A',
+        sha256: '7ef1cf07ba8735780d9e601ae6dc1d382ce31fff24e420a3db1cff6a1dde4d39',
+        required: false,
+      },
+      {
+        name: 'D100_D.96A',
+        sha256: 'af2d9c6735ef8ff7f653a22ff09fdad60e6c9ef300645f8ca1db341e7ef6e383',
+        required: false,
+      },
+      {
+        name: 'PART2_D.ZIP',
+        sha256: '87e065590bc16c4a8f0b2572f60d10616954d802bd850cc6c4f08173db8d02d8',
+        required: false,
+      },
+      {
+        name: 'PART3_D.ZIP',
+        sha256: '07a2e5e133907e9401e8a8e9e0f379f37ceecc6d4d15d57cd9a1457564f1662f',
+        required: false,
+      },
+      {
+        name: 'PART4_D.ZIP',
+        sha256: '2cf7d135f2c19d5c6b09cf0c061d3c1edad6069f3bc5dbf70141f9552fc6db71',
+        required: true,
+      },
+      {
+        name: 'README.TXT',
+        sha256: '77ada609c90eb288883cae6f990b80c88fdb9aff791e14422db47f5405e1e91c',
+        required: false,
+      },
+      {
+        name: 'TRCD.ZIP',
+        sha256: 'e28ef5a68a990a6c904d01f3524c871c800b1707f41bc03e088c451344fa21fd',
+        required: true,
+      },
+      {
+        name: 'TRED.ZIP',
+        sha256: '68c86ea6c289429fe180dbac41fa1fbdbfa314eae42b1e51fd786bf971ad3b2e',
+        required: true,
+      },
+      {
+        name: 'TRMD.ZIP',
+        sha256: '9db62a5debd3ca3b9b5e8f86e711767b1ef3dbdfbd0cf117d46013ea87291339',
+        required: true,
+      },
+      {
+        name: 'TRSD.ZIP',
+        sha256: '75ad28bfb8a10491024d1d349c67708b10bbfac52af4be2e7331df63ec3d1df7',
+        required: true,
+      },
+      {
+        name: 'UNCL.ZIP',
+        sha256: 'e8d5c7905a1ee6c3e07ab9c55ca5f07f61c9ff35ee419b751b6d29bf7499c4d9',
+        required: true,
+      },
+      {
+        name: 'UNSL.ZIP',
+        sha256: '98a16775b87896bf2a5f0e23aaf7b8716ab1c840134375b446f3f391bdb30dd4',
+        required: true,
+      },
+    ],
+    manifestSha256: 'cfe8f168f61fed9cdd98bef767578cead15f1162eb8ee88dd7d4716c4b40b763',
   },
 };
 

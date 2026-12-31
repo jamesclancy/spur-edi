@@ -90,7 +90,10 @@ describe('WP-832 graph paths in the panes (AC1)', () => {
   it('REQ-GRM-018 AC1 search finds a field by id or title and reveals it', async () => {
     const user = userEvent.setup();
     render(<GrammarPane side="from" grammar={from} label="Input grammar" />);
-    await user.type(screen.getByRole('searchbox', { name: 'Search Input grammar' }), 'Product number');
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search Input grammar' }),
+      'Product number',
+    );
     const tree = screen.getByRole('tree', { name: 'Input grammar' });
     expect(item(tree, 'SG25/LIN#C212.7140')).not.toBeNull();
     expect(item(tree, 'BGM')).toBeNull();

@@ -53,6 +53,19 @@ describe('R-06 console security headers', () => {
     ]);
   });
 
+  it('WP-810 AC4 only the sign-in page lets its form redirect to the identity provider', async () => {
+    vi.stubEnv('OIDC_ISSUER', 'http://localhost:8080/spur-local');
+    const { proxy, request } = await loadProxy('http://localhost:3000');
+    const page = directives(
+      (await proxy(await request('/sign-in?returnTo=%2F'))).headers.get('content-security-policy'),
+    );
+    expect(page.get('form-action')).toEqual(["'self'", 'http://localhost:8080']);
+    const other = directives(
+      (await proxy(await request('/t/acme/', signedIn))).headers.get('content-security-policy'),
+    );
+    expect(other.get('form-action')).toEqual(["'self'"]);
+  });
+
   it('R-06 a page response carries the CSP, X-Frame-Options, nosniff and Referrer-Policy', async () => {
     const { proxy, request } = await loadProxy('http://localhost:3000');
     const res = await proxy(await request('/t/acme/', signedIn));

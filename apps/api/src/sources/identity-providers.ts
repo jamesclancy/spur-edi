@@ -30,6 +30,7 @@ import {
   type UserErrorShape,
 } from '@spur/graphql';
 import type { Clock, IdentityProviderAdmin } from '@spur/ports';
+import { sql } from 'drizzle-orm';
 import { isUniqueViolation } from './config-shared.ts';
 
 /** The TXT records at a name, each as its character strings; rejects when there are none. */
@@ -66,7 +67,22 @@ export interface IdentityProvidersDeps {
   admin: IdentityProviderAdmin | null;
   resolveTxt: TxtResolver;
   clock: Clock;
+  /**
+   * WP-810 AC6: runtimes `local` and `memory` only. A claim of a `.test` domain (RFC 6761, never
+   * a real one) counts as published, so the local stack verifies without DNS.
+   */
+  stubTestDomains?: boolean;
 }
+
+/**
+ * WP-810, Q-1067c (WP-809 review note 1): the console app client's provider list is shared by
+ * every tenant, and the service updates it by read-modify-write. Every change that may touch it
+ * takes this deployment-wide transaction lock first, so two tenants' changes run one after the
+ * other and neither drops the other's provider while both rows say enabled.
+ */
+export const PROVIDER_LIST_LOCK = 'spur:identity-provider-list';
+const lockProviderList = (tx: TenantTx) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${PROVIDER_LIST_LOCK}, 0))`);
 
 /** Rolls the transaction back and answers user errors; it never leaves this module. */
 class Refusal extends SpurError {
@@ -129,6 +145,7 @@ export function databaseIdentityProvidersSource(
       }),
     set: (input, record) =>
       refusable(async (tx) => {
+        await lockProviderList(tx);
         const before = await repo.lockProvider(tx);
         const beforeRec = before === null ? null : await recOf(tx, before);
         const name = identityProviderName(tenant());
@@ -173,6 +190,7 @@ export function databaseIdentityProvidersSource(
       }),
     setEnabled: (enabled, record) =>
       refusable(async (tx) => {
+        await lockProviderList(tx);
         const before = await current(tx);
         await admin().setEnabled(before.name, enabled);
         const after = (await repo.setEnabled(tx, enabled, clock.now())) ?? before;
@@ -182,6 +200,7 @@ export function databaseIdentityProvidersSource(
       }),
     remove: (record) =>
       refusable(async (tx) => {
+        await lockProviderList(tx);
         const before = await current(tx);
         const beforeRec = await recOf(tx, before);
         await admin().remove(before.name);
@@ -217,7 +236,8 @@ export function databaseIdentityProvidersSource(
         return { found };
       });
       if ('errors' in claim) return claim;
-      if (claim.found.verifiedAt === null) {
+      const stubbed = deps.stubTestDomains === true && domain.endsWith('.test');
+      if (claim.found.verifiedAt === null && !stubbed) {
         const expected = txtRecordValue(claim.found.txtToken);
         const records = await deps.resolveTxt(txtRecordName(domain)).catch(() => []);
         if (!records.some((chunks) => chunks.join('') === expected)) {
