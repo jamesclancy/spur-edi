@@ -4,13 +4,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SpurError } from '@spur/domain';
-import {
-  type ExpectedSource,
-  type ReleaseConfig,
-  readSourceFiles,
-  type SourceFile,
-  verifySources,
-} from './sources.ts';
+import type { ExpectedSource, ReleaseConfig } from '@spur/edifact-directory';
+import { readSourceFiles, type SourceFile, verifySources } from './sources.ts';
 import { readZip } from './zip.ts';
 
 export type Fetcher = (url: string) => Promise<Response>;

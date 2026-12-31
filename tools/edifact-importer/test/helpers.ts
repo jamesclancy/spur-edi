@@ -10,7 +10,10 @@ import { decodeCp437, RELEASES, type ReleaseConfig } from '../src/index.ts';
 export type FixtureRelease = 'D96A' | 'D01B';
 
 const fixtureFolder = (release: FixtureRelease): URL =>
-  new URL(`./fixtures/${release.toLowerCase()}/`, import.meta.url);
+  new URL(
+    `../../../packages/edifact-directory/test/fixtures/${release.toLowerCase()}/`,
+    import.meta.url,
+  );
 
 /** Fixture file text (UTF-8 in the repository), by directory member name. */
 export const fixtureText = (member: string, release: FixtureRelease = 'D96A'): string =>

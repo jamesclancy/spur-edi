@@ -15,10 +15,11 @@ import {
   parseElementDirectory,
   parseSegmentDirectory,
 } from './directory.ts';
+import type { DirectoryTexts } from './members.ts';
 import { type MessageDef, parseMessageFile, type TableNode } from './message.ts';
+import type { ReleaseConfig } from './releases.ts';
 import { fieldShape, parseRepresentation } from './repr.ts';
 import { parseServiceSegments, type ServiceSegments } from './service.ts';
-import type { DirectoryTexts, ReleaseConfig } from './sources.ts';
 import { sentenceCase } from './text.ts';
 
 export interface Directory {
