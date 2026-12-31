@@ -35,7 +35,7 @@ the pattern.
   commit, and the runbook adds a manual keyboard and screen-reader pass with its result recorded.
 - [ ] AC5 No third party, size budget, screenshots and clips: the WP-1004 request, cookie and
   byte-budget tests pass, the clip budget included. The manifest check for shots and clips passes after
-  the rerun of deliverable 2. If the clip budget is still unconfirmed, the report says so (Q-1162).
+  the rerun of deliverable 2 (Q-1162).
 - [ ] AC6 Invented data: the clean-room scan (WP-911) and the WP-1003 invented-data scan pass over
   `docs/landing` (ADR-012, Q-1095).
 

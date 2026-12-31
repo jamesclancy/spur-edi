@@ -15,7 +15,7 @@ landing build refuses any image or clip that is not in the manifest or whose has
 ## Inputs
 Q-1161 (decision: PNG stills in both themes plus short silent WebM clips, from the local stack with the
 starter kit, committed with a manifest; Playwright's `recordVideo`, no new dependency); Q-1162
-(decision: clip budget, the planner's proposal pending confirmation); the starter kit's
+(decision: clip budget, confirmed by the spec owner); the starter kit's
 bundle and sample files (WP-909); the stack journey runner (`apps/web/e2e/stack-run.ts`) and the
 `@getting-started` journey (WP-904) as the pattern for driving the stack; the console screens of
 section 14; WP-1001's asset rules and budgets.

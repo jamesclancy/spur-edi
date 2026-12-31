@@ -17,7 +17,7 @@ WP-901's renderer, slugger, layout and stylesheet (`tools/docs-site/src`), and i
 (pages and anchors); WP-903's build wiring; Q-1123 (static, served by the console, no script);
 Q-1160 (decision: served at `/welcome`, sibling of `/docs`); Q-1161 (decision: stills plus short
 silent WebM clips, no autoplay, poster under reduced motion); Q-1162 (decision: the budget numbers;
-the clip budget is the planner's proposal pending confirmation).
+the clip budget confirmed by the spec owner).
 
 ## Deliverables
 1. A landing source format in `docs/landing/`: `landing.yaml` (page title, summary, and the five
@@ -59,8 +59,7 @@ the clip budget is the planner's proposal pending confirmation).
    - Each still image under 300 KB; stills that one theme loads (clip posters included) under 2 MB in
      total; at most 12 stills per theme.
    - Clips, counted apart from the stills and the same for both themes: at most 4 clips, each under
-     1.5 MB and 20 seconds, and under 5 MB in total. The clip numbers are the planner's proposal,
-     pending the spec owner's confirmation.
+     1.5 MB and 20 seconds, and under 5 MB in total, as confirmed by the spec owner.
    - The build reports each file's size (and each clip's duration) and fails on an overrun with the
      file and the value.
 7. A wording check over the landing sources and output: fails on release-status phrases Q-1092
