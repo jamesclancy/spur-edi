@@ -704,3 +704,29 @@ export function moveStep(graph: MappingGraph, at: StepPath, to: number): EditRes
     return b;
   });
 }
+
+/** Where a step may be dragged in its body (WP-921), by the same rule as `moveStep`. */
+export interface MoveTargets {
+  /** The indexes of the step's body `canMoveStep` allows, in order. */
+  allowed: number[];
+  /** Every other index but the step's own, with the reason `moveStep` refuses it. */
+  refused: Array<{ to: number; reason: string }>;
+}
+
+/**
+ * The drop places of the step at `at` (WP-921 deliverable 1): the canvas and the step list mark
+ * the allowed ones and explain the refused ones, so the move rule has one copy, `moveBlocker`.
+ * A step that is not there has none.
+ */
+export function moveTargets(graph: MappingGraph, at: StepPath): MoveTargets {
+  const targets: MoveTargets = { allowed: [], refused: [] };
+  const body = stepsIn(graph, at.slice(0, -1));
+  if (!body || !stepAt(graph, at)) return targets;
+  for (let to = 0; to < body.length; to++) {
+    if (to === at.at(-1)) continue;
+    const reason = moveBlocker(graph, at, to);
+    if (reason === null) targets.allowed.push(to);
+    else targets.refused.push({ to, reason });
+  }
+  return targets;
+}
