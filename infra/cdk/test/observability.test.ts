@@ -21,7 +21,10 @@ type MetricQuery = {
   };
 };
 
-/** The section 16 alarm list, by `spur:alarm-id` (plus the EventBridge follow-up). */
+/**
+ * The section 16 alarm list, by `spur:alarm-id` (plus the EventBridge follow-up and WP-810b's
+ * identity provider reconcile).
+ */
 const ALARM_IDS = [
   'dlq-messages',
   'queue-oldest-message',
@@ -34,6 +37,7 @@ const ALARM_IDS = [
   'aurora-capacity-max',
   'queued-resent',
   'eventbridge-delivery-failed',
+  'identity-provider-reconcile',
 ].sort();
 
 /** Q-702: declared in the engine's list, but nothing emits them. */
@@ -282,6 +286,29 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     });
   });
 
+  it('WP-810b AC5 a failed identity provider reconcile: the function Errors above 0 in 15 minutes', () => {
+    const props = only('identity-provider-reconcile');
+    expect(props).toMatchObject({
+      AlarmName: `spur-${env}-identity-provider-reconcile`,
+      Namespace: 'AWS/Lambda',
+      MetricName: 'Errors',
+      Dimensions: [{ Name: 'FunctionName', Value: `spur-${env}-provider-reconcile` }],
+      Statistic: 'Sum',
+      Period: 900,
+      EvaluationPeriods: 1,
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      TreatMissingData: 'notBreaching',
+      AlarmActions: [{ Ref: topicId() }],
+    });
+    expect(props.AlarmDescription).toContain('docs/runbooks/identity-provider-reconcile.md');
+    const runbook = readFileSync(
+      new URL('../../../docs/runbooks/identity-provider-reconcile.md', import.meta.url),
+      'utf8',
+    );
+    expect(runbook).toContain('`spur:alarm-id` = `identity-provider-reconcile`');
+  });
+
   it('section 16 AC1 OpenSearch cluster health not green', () => {
     const props = only('opensearch-cluster-health');
     expect(props).toMatchObject({
@@ -324,6 +351,7 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
       [
         `AWS/Events FailedInvocations {"RuleName":"spur-${env}-inbox-object-created"}`,
         `AWS/Events FailedInvocations {"RuleName":"spur-${env}-transfer-as2-events"}`,
+        `AWS/Events FailedInvocations {"RuleName":"spur-${env}-auth-stack-updated"}`,
         `AWS/Scheduler InvocationDroppedCount {"ScheduleGroup":"default"}`,
         `AWS/Scheduler InvocationDroppedCount {"ScheduleGroup":"spur-${env}-polls"}`,
       ].sort(),
