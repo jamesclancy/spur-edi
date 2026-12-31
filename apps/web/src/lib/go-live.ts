@@ -9,8 +9,8 @@ import { configItemHref } from './config-paths';
 
 // WP-829, REQ-WEB-013: a partner's read-only go-live checklist, computed in the console from
 // existing queries only (Q-968: no new API). The API leaves archived routes, channels and rules out
-// of its lists (REQ-API-012) and an archived channel is skipped, so archived config never counts
-// as configured here.
+// of its lists (REQ-API-012), and a leg whose channel is archived or inactive is dropped before
+// any item is computed, so such config never counts as configured here.
 
 /** Routes with the legs and channels the checklist reads, the partner's rules and test traffic. */
 export const PartnerGoLiveQuery = graphql(`
@@ -156,16 +156,26 @@ export function goLiveChecklist({ tenant, partner, data, now }: GoLiveInput): Ch
     leg.toPartner?.id === partner.id || (leg.toGroup != null && groups.has(leg.toGroup.id));
   const anyPartner = (leg: Route['outbound'][number]) =>
     leg.toPartner == null && leg.toGroup == null;
-  const named = (r: Route) =>
+  // REQ-API-012, SPEC-Q-1090: a leg on an archived or inactive channel cannot carry documents, so
+  // it is dropped before any item is computed; its direction is then not one the routes use.
+  const live = (r: Route) => ({
+    route: r,
+    inbound: r.inbound.filter((l) => usable(l.channel)),
+    outbound: r.outbound.filter((l) => usable(l.channel)),
+  });
+  const named = (r: ReturnType<typeof live>) =>
     r.inbound.some((l) => l.fixedFromPartner?.id === partner.id) || r.outbound.some(toPartner);
-  const routes = data.routes.filter((r) => r.active && named(r));
-  const inbound = routes.flatMap((route) =>
-    route.inbound
+  const routes = data.routes
+    .filter((r) => r.active)
+    .map(live)
+    .filter(named);
+  const inbound = routes.flatMap(({ route, inbound: legs }) =>
+    legs
       .filter((l) => l.fixedFromPartner == null || l.fixedFromPartner.id === partner.id)
       .map((leg) => ({ route, channel: leg.channel })),
   );
-  const outbound = routes.flatMap((route) =>
-    route.outbound
+  const outbound = routes.flatMap(({ route, outbound: legs }) =>
+    legs
       .filter((l) => toPartner(l) || anyPartner(l))
       .map((leg) => ({ route, channel: leg.channel, testIndicator: leg.testIndicator === true })),
   );
@@ -196,6 +206,11 @@ export function goLiveChecklist({ tenant, partner, data, now }: GoLiveInput): Ch
   ];
 }
 
+/** REQ-API-012: an archived or inactive channel is not configured, even on a leg that names it. */
+function usable(channel: Channel): boolean {
+  return channel.active && channel.archivedAt == null;
+}
+
 function channelsItem(
   tenant: string,
   legs: { channel: Channel }[],
@@ -204,10 +219,7 @@ function channelsItem(
 ): ChecklistItem {
   const base = { key: 'channels' as const, label: 'Channels connected' };
   const byId = new Map<string, Channel>();
-  for (const { channel } of legs) {
-    // REQ-API-012: an archived channel is not configured, even on a leg that still names it.
-    if (channel.active && channel.archivedAt == null) byId.set(channel.id, channel);
-  }
+  for (const { channel } of legs) byId.set(channel.id, channel);
   const channels = [...byId.values()].map((c) => ({
     code: c.code,
     name: c.name,

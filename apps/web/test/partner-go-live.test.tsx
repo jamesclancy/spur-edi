@@ -223,6 +223,65 @@ describe('WP-829 go-live checklist items (REQ-WEB-013)', () => {
     expect(item(ready({ routes: [archived] }), 'channels').state).toBe('missing');
   });
 
+  // An outbound leg whose channel is archived or inactive cannot send, so the partner's routes do
+  // not use the outbound direction: no item may demand it (AC3, SPEC-Q-1090).
+  const deadOutbound = (dead: { active?: boolean; archivedAt?: string }) =>
+    ready({
+      routes: [
+        route({
+          outbound: [
+            {
+              channel: { ...channel('c-out'), ...dead },
+              toPartner: { id: P },
+              toGroup: null,
+              testIndicator: true,
+            },
+          ],
+        }),
+      ],
+      outboundSent: none,
+    });
+
+  it.each([
+    ['archived', { archivedAt: '2026-12-29T00:00:00.000Z' }],
+    ['inactive', { active: false }],
+  ])(
+    'WP-829 AC3 SPEC-Q-1090 an outbound leg on an %s channel makes the outbound items not applicable',
+    (_name, dead) => {
+      const data = deadOutbound(dead);
+      const indicator = item(data, 'testIndicatorOff');
+      expect(indicator.state).toBe('notApplicable');
+      const exchanged = item(data, 'testExchanged');
+      expect(exchanged.state).toBe('done');
+      expect(exchanged.detail).toContain('inbound');
+      expect(exchanged.detail).not.toContain('outbound');
+      expect(item(data, 'channels').channels?.map((c) => c.code)).toEqual(['C-IN']);
+      expect(item(data, 'inboundTranslated').state).toBe('done');
+    },
+  );
+
+  it.each([
+    ['archived', { archivedAt: '2026-12-29T00:00:00.000Z' }],
+    ['inactive', { active: false }],
+  ])(
+    'WP-829 AC3 SPEC-Q-1090 an inbound leg on an %s channel makes the inbound item not applicable',
+    (_name, dead) => {
+      const data = ready({
+        routes: [
+          route({
+            inbound: [{ channel: { ...channel('c-in'), ...dead }, fixedFromPartner: { id: P } }],
+          }),
+        ],
+        inboundOk: none,
+        inboundAny: none,
+      });
+      expect(item(data, 'inboundTranslated').state).toBe('notApplicable');
+      const exchanged = item(data, 'testExchanged');
+      expect(exchanged.state).toBe('done');
+      expect(exchanged.detail).not.toContain('inbound');
+    },
+  );
+
   it("WP-829 SPEC-Q-1090 a leg to one of the partner's groups and a leg for every partner count", () => {
     const viaGroup = route({
       inbound: [{ channel: channel('c-in'), fixedFromPartner: null }],
