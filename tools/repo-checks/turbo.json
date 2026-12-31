@@ -6,6 +6,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/specs/adr/**",
+        "$TURBO_ROOT$/specs/gates/G7-report.md",
+        "$TURBO_ROOT$/specs/backlog/P8.md",
+        "$TURBO_ROOT$/docs/security/p8-review.md",
+        "$TURBO_ROOT$/docs/runbooks/g7-verification.md",
         "$TURBO_ROOT$/.claude/skills/spur-factory/scripts/**"
       ]
     }

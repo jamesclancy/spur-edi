@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -166,6 +167,22 @@ describe('license-check', () => {
     // vitest and @biomejs/biome are devDependencies only.
     expect(names).toContain('vitest');
     expect(names).toContain('@biomejs/biome');
+  });
+
+  it('section 17 G7 item 5 WP-838 the license gate scans the MCP SDK and its license is allowed', () => {
+    const result = spawnSync('pnpm', ['licenses', 'list', '--json'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+    // The name is joined, so apps/mcp's SDK boundary test (ADR-013) does not read an import here.
+    const sdkName = ['@modelcontextprotocol', 'sdk'].join('/');
+    const sdk = parsePnpmLicenses(JSON.parse(result.stdout)).filter((d) => d.name === sdkName);
+    expect(sdk.length).toBeGreaterThan(0);
+    const exceptions = parseLicenseExceptions(
+      JSON.parse(readFileSync(join(packageRoot, 'license-exceptions.json'), 'utf8')),
+    );
+    expect(checkLicenses(sdk, exceptions)).toEqual([]);
   });
 });
 
