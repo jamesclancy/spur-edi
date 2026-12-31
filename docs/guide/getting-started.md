@@ -293,7 +293,11 @@ column; it shows the values in the third.
 | Inbound | `lantern-order.csv` | `tutorial-in` |
 | Documents | `PO-7001` `PARSED` | `LANTERN` `OK` |
 | Documents | `PO-7001` `TRANSLATED` | `SELF` `OK` |
-| Outbound | `PO-7001.json` | `SELF` `SENT` |
+| Outbound | `PO-7001.json` | `LANTERN` `tutorial-out` `SENT` |
+
+The outbound file's partner is `LANTERN`: unless the mapping names another receiver, an outbound
+document goes to the partner that sent the inbound one, as a reply would
+([partners and identifiers](concepts.md#partners-and-identifiers)).
 
 On **Outbound** (`/t/acme/outbound`), select **Trace** on the file's row. The trace shows the
 lineage from the received file through the parsed and translated documents to the file sent.

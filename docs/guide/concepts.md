@@ -36,7 +36,8 @@ too, marked as self; the local seed calls it `SELF`. On **Config > Partners**, e
 code, a name and its **Identifiers**: one per standard, a qualifier and a value. Spur reads the
 sender and receiver from an X12 or EDIFACT interchange header and looks them up there. Files
 without such a header, such as CSV or JSON, get their partners from the route's inbound leg (its
-fixed from and to partners) or from the mapping.
+fixed from and to partners) or from the mapping. An outbound document goes to the partner that
+sent the inbound one, as a reply would, unless the mapping names another receiver.
 
 A partner group is a named set of partners, accepted wherever a partner filter is, for example in
 a translation rule.
