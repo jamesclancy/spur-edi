@@ -42,27 +42,59 @@ const NAME = /^\P{Cc}+$/u;
 
 /** Connection fields both directions share. */
 export const databaseConnectionShape = {
-  dialect: z.enum(DATABASE_DIALECTS).default('postgres'),
-  host: hostSchema,
+  dialect: z
+    .enum(DATABASE_DIALECTS)
+    .default('postgres')
+    .describe(
+      'Database server: postgres (PostgreSQL), mysql or mssql (SQL Server). Default postgres.',
+    ),
+  host: hostSchema.describe(
+    'Host name or IP address of the database server, never a URL. A destination inside the deployment is refused.',
+  ),
   /** Default: the dialect's port (5432 PostgreSQL, 3306 MySQL, 1433 SQL Server). */
-  port: z.number().int().min(1).max(65_535).optional(),
-  database: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
-  user: z.string().min(1).max(128).regex(NAME, 'Control characters are not allowed'),
+  port: z
+    .number()
+    .int()
+    .min(1)
+    .max(65_535)
+    .optional()
+    .describe(
+      "TCP port. Unset means the dialect's port: 5432 PostgreSQL, 3306 MySQL, 1433 SQL Server.",
+    ),
+  database: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(NAME, 'Control characters are not allowed')
+    .describe('Name of the database to connect to.'),
+  user: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(NAME, 'Control characters are not allowed')
+    .describe('User name Spur signs in with. The password is a secret field.'),
   /** Verified TLS (REQ-SEC-004). Turning it off is refused under runtime `aws`. */
-  tls: z.boolean().default(true),
+  tls: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Connect with verified TLS. Turning it off is refused under runtime aws. Default on.',
+    ),
   connectTimeoutMs: z
     .number()
     .int()
     .min(100)
     .max(300_000)
-    .default(DATABASE_DEFAULTS.connectTimeoutMs),
+    .default(DATABASE_DEFAULTS.connectTimeoutMs)
+    .describe('Milliseconds allowed for connecting and signing in. Default 20000.'),
   /** Limit for one statement on the server (Q-745 point 5). */
   statementTimeoutMs: z
     .number()
     .int()
     .min(1_000)
     .max(900_000)
-    .default(DATABASE_DEFAULTS.statementTimeoutMs),
+    .default(DATABASE_DEFAULTS.statementTimeoutMs)
+    .describe('Milliseconds one statement may run on the server. Default 30000.'),
 };
 
 export interface DatabaseConnectionSettings {
@@ -83,19 +115,53 @@ export const DATABASE_POST_ACTIONS = ['none', 'update'] as const;
 const inboundShape = {
   ...databaseConnectionShape,
   /** One SELECT; `:watermark` is the only parameter (Q-745 point 1). */
-  query: statement,
+  query: statement.describe(
+    'One SELECT statement, without ;, whose rows become one JSON document. :watermark is the only parameter it may use.',
+  ),
   /** Result column whose highest value read is kept and passed as `:watermark` next time. */
-  watermarkColumn: databaseIdentifierSchema.optional(),
+  watermarkColumn: databaseIdentifierSchema
+    .optional()
+    .describe(
+      'Result column whose highest value read is kept and passed as :watermark on the next poll. Required unless the post-action is update.',
+    ),
   /** `:watermark` before the first stored file; default null. */
-  initialWatermark: z.string().min(1).max(200).optional(),
+  initialWatermark: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Value of :watermark before the first file is stored. Unset means null.'),
   /** `none` keeps a watermark; `update` runs `update` once per row read, after the store. */
-  postAction: z.enum(DATABASE_POST_ACTIONS).default('none'),
+  postAction: z
+    .enum(DATABASE_POST_ACTIONS)
+    .default('none')
+    .describe(
+      'none relies on the watermark; update runs the update statement once for each row read, after the file is stored. Default none.',
+    ),
   /** One UPDATE whose `:name` parameters are columns of the row read. */
-  update: statement.optional(),
+  update: statement
+    .optional()
+    .describe(
+      'One UPDATE statement, without ;, whose :name parameters are columns of the row read. Required with post-action update, refused otherwise.',
+    ),
   /** Most rows in one file (Q-745 point 2). */
-  maxRows: z.number().int().positive().max(100_000).default(DATABASE_DEFAULTS.maxRows),
+  maxRows: z
+    .number()
+    .int()
+    .positive()
+    .max(100_000)
+    .default(DATABASE_DEFAULTS.maxRows)
+    .describe('Most rows in one file. Default 10000, at most 100000.'),
   /** Rows are complete when committed, so nothing waits for a second listing. */
-  minAgeSeconds: z.number().int().nonnegative().max(86_400).default(0),
+  minAgeSeconds: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(86_400)
+    .default(0)
+    .describe(
+      'Seconds to wait before a poll reads. Rows are complete when committed, so the default is 0; at most 86400.',
+    ),
 };
 
 type InboundShape = z.infer<z.ZodObject<typeof inboundShape>>;
@@ -215,18 +281,38 @@ export const databaseOutboundSettingsSchema = z
   .strictObject({
     ...commonOutboundShape,
     ...databaseConnectionShape,
-    table: databaseTableSchema,
+    table: databaseTableSchema.describe(
+      'Table rows are written to, optionally with its schema: table or schema.table.',
+    ),
     /** JSON field to column; absent, each row's own keys are the columns. */
     columns: z
       .array(
-        z.strictObject({ field: z.string().min(1).max(200), column: databaseIdentifierSchema }),
+        z.strictObject({
+          field: z.string().min(1).max(200).describe('Field of a row in the JSON document.'),
+          column: databaseIdentifierSchema.describe('Table column the field is written to.'),
+        }),
       )
       .min(1)
       .max(500)
-      .optional(),
-    mode: z.enum(['insert', 'upsert']).default('insert'),
+      .optional()
+      .describe(
+        "Which JSON field goes to which column, 1 to 500 pairs. Unset uses each row's own keys as the columns.",
+      ),
+    mode: z
+      .enum(['insert', 'upsert'])
+      .default('insert')
+      .describe(
+        'insert adds every row; upsert updates the row with the same key columns, or adds it. Default insert.',
+      ),
     /** Columns of the unique key an upsert matches on (Q-745 point 4). */
-    keyColumns: z.array(databaseIdentifierSchema).min(1).max(32).optional(),
+    keyColumns: z
+      .array(databaseIdentifierSchema)
+      .min(1)
+      .max(32)
+      .optional()
+      .describe(
+        'Columns of the unique key an upsert matches on, 1 to 32. Required with upsert, refused otherwise.',
+      ),
   })
   .superRefine((s, ctx) => {
     if (s.mode === 'upsert' && s.keyColumns === undefined) {

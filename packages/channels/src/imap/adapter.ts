@@ -19,20 +19,40 @@ const mailboxName = z.string().min(1).max(512);
 export const imapInboundSettingsSchema = inboundSettingsSchema({
   ...mailConnectionShape,
   ...mailInboundShape,
-  mailbox: mailboxName.default('INBOX'),
+  mailbox: mailboxName.default('INBOX').describe('Mailbox folder read. Default INBOX.'),
   /** Server-side search on the sender and subject (IMAP SEARCH FROM and SUBJECT). */
   search: z
     .strictObject({
-      from: z.string().min(1).max(320).optional(),
-      subject: z.string().min(1).max(500).optional(),
+      from: z
+        .string()
+        .min(1)
+        .max(320)
+        .optional()
+        .describe('Read only messages whose sender contains this text.'),
+      subject: z
+        .string()
+        .min(1)
+        .max(500)
+        .optional()
+        .describe('Read only messages whose subject contains this text.'),
     })
-    .optional(),
+    .optional()
+    .describe('A search the mail server runs on sender and subject. Unset reads every message.'),
   /**
    * After every attachment of a message is stored: delete it, move it to `moveTo`, set
    * `\Seen` (only unseen messages are searched then), or leave it and remember it.
    */
-  postAction: z.enum(['delete', 'move', 'markSeen', 'leave']).default('leave'),
-  moveTo: mailboxName.optional(),
+  postAction: z
+    .enum(['delete', 'move', 'markSeen', 'leave'])
+    .default('leave')
+    .describe(
+      'What happens to a message once all its attachments are stored: delete it, move it to the moveTo mailbox, mark it seen (only unseen messages are then read), or leave it and remember it. Default leave.',
+    ),
+  moveTo: mailboxName
+    .optional()
+    .describe(
+      'Mailbox a read message is moved to. Required with post-action move, refused otherwise.',
+    ),
 });
 export type ImapInboundSettings = z.infer<typeof imapInboundSettingsSchema>;
 

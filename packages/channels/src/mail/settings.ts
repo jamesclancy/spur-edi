@@ -18,18 +18,46 @@ const PEM_CERTIFICATE =
 
 /** Connection fields of `smtp`, `imap` and `pop3`. */
 export const mailConnectionShape = {
-  host: z.string().min(1).max(253),
+  host: z
+    .string()
+    .min(1)
+    .max(253)
+    .describe(
+      'Host name or IP address of the mail server. A destination inside the deployment is refused (REQ-CH-013).',
+    ),
   /** Defaults to the protocol's port for the chosen security. */
-  port: z.number().int().min(1).max(65_535).optional(),
-  security: z.enum(MAIL_SECURITY).default('tls'),
+  port: z
+    .number()
+    .int()
+    .min(1)
+    .max(65_535)
+    .optional()
+    .describe("TCP port. Unset means the protocol's standard port for the chosen security."),
+  security: z
+    .enum(MAIL_SECURITY)
+    .default('tls')
+    .describe(
+      'tls connects with TLS from the start; starttls upgrades the connection and fails if the server cannot. Nothing is sent in clear text. Default tls.',
+    ),
   /** PEM CA certificate (a public value) trusted instead of the system roots. */
   caCertificate: z
     .string()
     .max(65_536)
     .regex(PEM_CERTIFICATE, 'caCertificate must be a PEM certificate')
-    .optional(),
+    .optional()
+    .describe(
+      'PEM CA certificate trusted in place of the system roots, for a server with a private CA. A public value, not a secret.',
+    ),
   /** Limit for connecting and for each command without an answer. */
-  timeoutMs: z.number().int().min(1_000).max(300_000).default(MAIL_DEFAULT_TIMEOUT_MS),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(1_000)
+    .max(300_000)
+    .default(MAIL_DEFAULT_TIMEOUT_MS)
+    .describe(
+      'Milliseconds allowed for connecting, and for each command to be answered. Default 30000.',
+    ),
 };
 
 export interface MailConnectionSettings {
@@ -46,19 +74,33 @@ export const allowedSendersSchema = z
     z.union([z.email(), z.string().regex(/^@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/, 'Expected @domain')]),
   )
   .min(1)
-  .max(100);
+  .max(100)
+  .describe(
+    'Sender addresses (a@b.example) or whole domains (@b.example) whose mail is read, 1 to 100, case insensitive. Mail from anyone else is skipped and remembered.',
+  );
 
 /** Fields every mail inbound type adds to the common inbound settings. */
 export const mailInboundShape = {
   /** Mail is complete when it is delivered, so nothing waits for a second listing by default. */
-  minAgeSeconds: z.number().int().nonnegative().max(86_400).default(0),
+  minAgeSeconds: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(86_400)
+    .default(0)
+    .describe(
+      'Seconds a new message must have waited before it is read. Mail is complete on delivery, so the default is 0; at most 86400.',
+    ),
   /** Largest raw message read; a larger one fails with CHANNEL_REJECTED (default 50 MB). */
   maxMessageBytes: z
     .number()
     .int()
     .positive()
     .max(MAX_MAIL_MESSAGE_BYTES)
-    .default(MAX_MAIL_MESSAGE_BYTES),
+    .default(MAX_MAIL_MESSAGE_BYTES)
+    .describe(
+      'Largest raw message read, in bytes; a larger one fails with CHANNEL_REJECTED. Default and maximum 52428800 (50 MB).',
+    ),
 };
 
 export const MAIL_SECRET_FIELDS: readonly SecretField[] = [
