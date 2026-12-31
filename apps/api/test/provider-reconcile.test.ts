@@ -196,7 +196,7 @@ function lambda(reconcile: ReconcileWorker['reconcile'], secrets = fakeSecrets()
     pool: { query } as unknown as ReconcileWorker['pool'],
     close: async () => {},
   };
-  const build = vi.fn(() => worker);
+  const build = vi.fn((_url: string, _logger: unknown) => worker);
   const handler = createReconcileLambda(ENV, { logger, build, secrets });
   return { handler, build, logger, query };
 }
