@@ -172,6 +172,20 @@ describe('WP-820 AC1 off, no MCP resources', () => {
     expect(named('AWS::WAFv2::WebACL', 'Name')).not.toContain('spur-test-mcp');
     expect(json(named('AWS::CloudWatch::Alarm', 'AlarmName'))).not.toContain('mcp');
   });
+
+  it('WP-820 AC1 with a domain and the MCP app client but the server off, still no MCP stack, alarm or web ACL', () => {
+    const { stacks, templates } = synth(configWith({ enabled: false, domainName: DOMAIN }));
+    expect(stacks.mcp).toBeUndefined();
+    const named = (type: string, key: string) =>
+      templates.flatMap((t) => resources(t, type).map(([, r]) => r.Properties[key]));
+    expect(named('AWS::Lambda::Function', 'FunctionName')).not.toContain('spur-test-mcp');
+    expect(named('AWS::ApiGateway::RestApi', 'Name')).toEqual([]);
+    expect(named('AWS::WAFv2::WebACL', 'Name')).not.toContain('spur-test-mcp');
+    expect(json(named('AWS::CloudWatch::Alarm', 'AlarmName'))).not.toContain('mcp');
+    const text = json(templates.map((t) => t.toJSON()));
+    expect(text).not.toContain(DOMAIN);
+    expect(text).not.toContain('apps/mcp/src/hosted-lambda.ts');
+  });
 });
 
 describe('WP-820 deliverable 2 on, the function, its role and its route', () => {
