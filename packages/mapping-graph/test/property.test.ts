@@ -476,76 +476,119 @@ const DROPS: Array<
   { kind: 'context', name: 'messageType' },
 ];
 
+/** The menu's loop, which writes `lines` per item: every case's script ends with one (WP-922b). */
+const LOOP = MENU.findIndex((lines) => lines[0]?.startsWith('for (const gN')) as number;
+
+/**
+ * One generated drop: the script's menu items (then the loop), whether the target is in the loop
+ * or in `map`'s body, and which target, value and choice to take. Each half always has a mapped
+ * field: e2's `h` at top level, the loop's `lines` inside it (WP-922b).
+ */
+const dropCase = fc.record({
+  picks: fc.array(fc.constantFrom(...MENU_ITEMS), { minLength: 0, maxLength: 5 }),
+  inLoop: fc.boolean(),
+  pickTarget: fc.nat(),
+  pickDrop: fc.nat(DROPS.length - 1),
+  pickChoice: fc.nat(CHOICES.length - 1),
+});
+type DropCase = typeof dropCase extends fc.Arbitrary<infer T> ? T : never;
+const EXAMPLE: DropCase = { picks: [0], inLoop: true, pickTarget: 0, pickDrop: 3, pickChoice: 1 };
+
+/** The script, the mapped field it drops on, the value and the choice of a generated case. */
+function planDrop(c: DropCase) {
+  const source = script([...c.picks, LOOP].map((i) => MENU[i] as string[]));
+  const graph = parseMapping(source);
+  if (isParseFailure(graph)) throw new Error(graph.reason);
+  const picked = DROPS[c.pickDrop] as (typeof DROPS)[number];
+  const valueAt = (t: { at: StepPath }) =>
+    buildValue(graph, { scope: t.at.slice(0, -1), value: picked, before: t.at.at(-1) as number });
+  // Targets on the chosen side; for a variable, only where it is visible (e2's `h` comes before
+  // p and q; every loop target comes after them, so the loop side always has one).
+  const side = mappedFields(graph).filter((t) => t.at.length > 1 === c.inLoop);
+  const visible = side.filter((t) => !isEditFailure(valueAt(t) as never));
+  const targets = visible.length > 0 ? visible : side;
+  const target = targets[c.pickTarget % targets.length] as (typeof targets)[number];
+  const scope = target.at.slice(0, -1);
+  const to = { path: target.path, field: target.field };
+  const tried = valueAt(target);
+  // A variable seen nowhere on the top-level side falls back to a field.
+  const drop = isEditFailure(tried as never) ? (DROPS[0] as (typeof DROPS)[number]) : picked;
+  const value = isEditFailure(tried as never)
+    ? buildValue(graph, { scope, value: drop, before: target.at.at(-1) as number })
+    : tried;
+  if (isEditFailure(value as never)) throw new Error((value as { reason: string }).reason);
+  const choice = CHOICES[c.pickChoice] as (typeof CHOICES)[number];
+  return { source, graph, target, scope, to, drop, value: value as Expr, choice };
+}
+
 describe('WP-922 AC5 a drop on a mapped field changes only the target field', () => {
   it(
     `WP-922 AC5 REQ-WEB-024 Q-1171 replace or combine prints a script that compiles and differs only in the target field (${dragRuns} cases)`,
     async () => {
-      const tally = { dropped: 0, inLoop: 0, combined: 0, variables: 0 };
+      const tally = { cases: 0, dropped: 0, inLoop: 0, combined: 0, variables: 0 };
       await fc.assert(
-        fc.asyncProperty(
-          fc.array(fc.constantFrom(...MENU_ITEMS), { minLength: 1, maxLength: 6 }),
-          fc.nat(),
-          fc.nat(DROPS.length - 1),
-          fc.nat(CHOICES.length - 1),
-          async (picks, pickTarget, pickDrop, pickChoice) => {
-            const source = script(picks.map((i) => MENU[i] as string[]));
-            const graph = parseMapping(source);
-            if (isParseFailure(graph)) throw new Error(graph.reason);
-            // Every script writes e2's h record, so a mapped field is always there.
-            const targets = mappedFields(graph);
-            const target = targets[pickTarget % targets.length] as (typeof targets)[number];
-            const scope = target.at.slice(0, -1);
-            const to = { path: target.path, field: target.field };
-            const state = writeState(graph, { scope, to, write: target.at });
-            if (isEditFailure(state as never) || !('mapped' in state) || !state.mapped) {
-              throw new Error(`a written field is not mapped: ${JSON.stringify(state)}`);
-            }
-            // A variable is offered only where it is visible: e2's write comes before p and q.
-            const before = target.at.at(-1) as number;
-            const picked = DROPS[pickDrop] as (typeof DROPS)[number];
-            const tried = buildValue(graph, { scope, value: picked, before });
-            const visible = !(isEditFailure(tried as never) && picked.kind === 'variable');
-            const drop = visible ? picked : (DROPS[0] as (typeof DROPS)[number]);
-            const value = visible ? tried : buildValue(graph, { scope, value: drop, before });
-            if (isEditFailure(value as never))
-              throw new Error((value as { reason: string }).reason);
-            if (drop.kind === 'variable') tally.variables += 1;
-            const choice = CHOICES[pickChoice] as (typeof CHOICES)[number];
-            const edited = addWrite(graph, {
-              scope,
-              to,
-              value: value as Expr,
-              write: target.at,
-              ...choice,
-            });
-            if (isEditFailure(edited)) throw new Error(`the drop was refused: ${edited.reason}`);
-            const printed = printMapping(edited, { original: source });
-            const again = parseMapping(printed);
-            if (isParseFailure(again)) {
-              throw new Error(`the printed script does not parse: ${again.reason}`);
-            }
-            // Every other step prints byte for byte, in the same order; only the target changed.
-            expect(cut(printed, stepAt(again, target.at))).toBe(
-              cut(source, stepAt(graph, target.at)),
-            );
-            expect(listSteps(again)).toHaveLength(listSteps(graph).length);
-            const record = target.path.split('/').at(-1) as string;
-            // runsOf expects the first input to compile.
-            expect(withoutField(await runsOf(printed), record, target.field), printed).toEqual(
-              withoutField(await runsOf(source), record, target.field),
-            );
-            tally.dropped += 1;
-            if (scope.length > 0) tally.inLoop += 1;
-            if (choice.mode === 'combine') tally.combined += 1;
-          },
-        ),
-        { numRuns: dragRuns, ...replay },
+        fc.asyncProperty(dropCase, async (c) => {
+          tally.cases += 1;
+          const { source, graph, target, scope, to, drop, value, choice } = planDrop(c);
+          const state = writeState(graph, { scope, to, write: target.at });
+          if (isEditFailure(state as never) || !('mapped' in state) || !state.mapped) {
+            throw new Error(`a written field is not mapped: ${JSON.stringify(state)}`);
+          }
+          if (drop.kind === 'variable') tally.variables += 1;
+          const edited = addWrite(graph, {
+            scope,
+            to,
+            value,
+            write: target.at,
+            ...choice,
+          });
+          if (isEditFailure(edited)) throw new Error(`the drop was refused: ${edited.reason}`);
+          const printed = printMapping(edited, { original: source });
+          const again = parseMapping(printed);
+          if (isParseFailure(again)) {
+            throw new Error(`the printed script does not parse: ${again.reason}`);
+          }
+          // Every other step prints byte for byte, in the same order; only the target changed.
+          expect(cut(printed, stepAt(again, target.at))).toBe(
+            cut(source, stepAt(graph, target.at)),
+          );
+          expect(listSteps(again)).toHaveLength(listSteps(graph).length);
+          const record = target.path.split('/').at(-1) as string;
+          // runsOf expects the first input to compile.
+          expect(withoutField(await runsOf(printed), record, target.field), printed).toEqual(
+            withoutField(await runsOf(source), record, target.field),
+          );
+          tally.dropped += 1;
+          if (scope.length > 0) tally.inLoop += 1;
+          if (choice.mode === 'combine') tally.combined += 1;
+        }),
+        // One fixed case in the loop, dropping a variable with a combine, runs first on every seed.
+        { numRuns: dragRuns, ...replay, examples: [[EXAMPLE]] },
       );
-      expect(tally.dropped).toBe(dragRuns);
+      expect(tally.dropped).toBe(tally.cases);
       expect(tally.inLoop).toBeGreaterThan(0);
       expect(tally.combined).toBeGreaterThan(0);
       expect(tally.variables).toBeGreaterThan(0);
     },
     Math.max(300_000, dragRuns * 300),
   );
+});
+
+// WP-922b: at the shared shard's case count the generator must reach a field in a loop, a variable
+// and a combine on every seed, or the guards above fail at random (main run 53050515356).
+describe('WP-922b AC5 the drop generator reaches every kind of case on any seed', () => {
+  it(`WP-922b AC5 REQ-WEB-024 every ${dragRuns}-case run reaches a loop, a variable and a combine (200 seeds)`, async () => {
+    const short: number[] = [];
+    for (let seed = 1; seed <= 200; seed++) {
+      const kinds = { inLoop: 0, variables: 0, combined: 0 };
+      for (const c of await fc.sample(dropCase, { numRuns: dragRuns, seed })) {
+        const plan = planDrop(c);
+        if (plan.scope.length > 0) kinds.inLoop += 1;
+        if (plan.drop.kind === 'variable') kinds.variables += 1;
+        if (plan.choice.mode === 'combine') kinds.combined += 1;
+      }
+      if (Object.values(kinds).some((n) => n === 0)) short.push(seed);
+    }
+    expect(short, 'seeds whose cases miss a kind').toEqual([]);
+  }, 120_000);
 });
