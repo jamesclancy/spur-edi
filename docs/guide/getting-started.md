@@ -299,7 +299,8 @@ The outbound file's partner is `LANTERN`: unless the mapping names another recei
 document goes to the partner that sent the inbound one, as a reply would
 ([partners and identifiers](concepts.md#partners-and-identifiers)).
 
-On **Outbound** (`/t/acme/outbound`), select **Trace** on the file's row. The trace shows the
+On **Outbound** (`/t/acme/outbound`), select the **Trace** link on the file's row (its full
+name, for screen readers, is "Open trace for PO-7001.json"). The trace shows the
 lineage from the received file through the parsed and translated documents to the file sent.
 The **Trace** screen also finds it by the order number `PO-7001`.
 
@@ -322,9 +323,10 @@ Its content is the same JSON as the test case's expected output.
   gives [`PARSE_STRUCTURE`](reference/errors.md#PARSE_STRUCTURE); a missing or inactive rule
   gives [`NO_TRANSLATION`](reference/errors.md#NO_TRANSLATION).
 - Saving a channel fails on the folder: the folder must be an absolute path.
-- Dropping the same file twice in 30 days: the second is refused as a duplicate
-  ([`DUPLICATE_FILE`](reference/errors.md#DUPLICATE_FILE)); change the order number or the
-  channel's [duplicate policy](reference/channels/localdir.md#localdir-in-duplicatePolicy).
+- Dropping the same file twice in 30 days: the second is skipped, refused with
+  [`DUPLICATE_FILE`](reference/errors.md#DUPLICATE_FILE) or allowed, depending on the channel's
+  [duplicate policy](reference/channels/localdir.md#localdir-in-duplicatePolicy) (`error` by
+  default). To run the tutorial again, change the order number.
 
 ## Running the journey
 

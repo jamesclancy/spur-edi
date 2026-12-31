@@ -61,8 +61,9 @@ A [route](#glossary) is a flow from inbound channels to outbound channels, on **
 - **Outbound legs** say which channel delivers the results and, optionally, for which partner,
   group or message type, with which envelope profile, and the **Merge policy**: one file per
   document, or documents to the same destination merged into one file per run or per time window.
-- **Mode** `TRANSLATE` parses each file and runs a mapping. Mode `PASSTHROUGH` sends the file on
-  unchanged, without parsing or translating it.
+- **Mode** `TRANSLATE` parses each file and runs a mapping. Mode `PASSTHROUGH` parses each file
+  but skips translation: its documents are enveloped and sent on as they are, and a file sent on
+  as one file keeps its name (Q-267).
 
 A route runs on the inbound channel's schedule, when a file arrives, or by hand with **Run route
 now** on **Runs**.
