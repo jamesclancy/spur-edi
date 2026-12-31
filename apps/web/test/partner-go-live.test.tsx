@@ -301,6 +301,64 @@ describe('WP-829 go-live checklist items (REQ-WEB-013)', () => {
     expect(item(data, 'testIndicatorOff').state).toBe('notApplicable');
   });
 
+  it.each([
+    ['archived', { archivedAt: '2026-12-29T00:00:00.000Z' }],
+    ['inactive', { active: false }],
+  ])(
+    "WP-829 SPEC-Q-1090 a route whose only leg naming the partner is on an %s channel is not the partner's",
+    (_name, dead) => {
+      const data = ready({
+        routes: [
+          route({
+            // A live auto-detect inbound leg names no partner, so it alone does not make the route
+            // the partner's.
+            inbound: [{ channel: channel('c-in'), fixedFromPartner: null }],
+            outbound: [
+              {
+                channel: { ...channel('c-out'), ...dead },
+                toPartner: { id: P },
+                toGroup: null,
+                testIndicator: true,
+              },
+            ],
+          }),
+        ],
+      });
+      const channels = item(data, 'channels');
+      expect(channels.state).toBe('missing');
+      expect(channels.channels).toBeUndefined();
+      expect(item(data, 'inboundTranslated').state).toBe('notApplicable');
+      const exchanged = item(data, 'testExchanged');
+      expect(exchanged.state).toBe('missing');
+      expect(exchanged.detail).toBe('No active route serves this partner yet.');
+      expect(item(data, 'testIndicatorOff').state).toBe('notApplicable');
+    },
+  );
+
+  it('WP-829 SPEC-Q-1091 a last success exactly 7 days old is recent; 1 ms older is not', () => {
+    const at = (iso: string) =>
+      item(
+        ready({
+          routes: [
+            route({
+              inbound: [],
+              outbound: [
+                {
+                  channel: channel('c-out', iso),
+                  toPartner: { id: P },
+                  toGroup: null,
+                  testIndicator: false,
+                },
+              ],
+            }),
+          ],
+        }),
+        'channels',
+      ).state;
+    expect(at(new Date(NOW.getTime() - 7 * 86_400_000).toISOString())).toBe('done');
+    expect(at(new Date(NOW.getTime() - 7 * 86_400_000 - 1).toISOString())).toBe('missing');
+  });
+
   it('WP-829 SPEC-Q-1091 test documents are searched over 400 days with the partner and test filters', () => {
     const v = goLiveVariables(P, NOW);
     expect(v.inboundOk).toMatchObject({
