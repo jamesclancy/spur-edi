@@ -102,7 +102,7 @@ dialog.
 
 ## Function palette
 
-Beside the canvas, the **Functions** palette lists every function the canvas can add, in three
+Above the canvas, the **Functions** palette lists every function the canvas can add, in three
 groups. Drop one on a mapping line and it wraps the value that line writes: the old value becomes
 the function's input, inside the same step.
 

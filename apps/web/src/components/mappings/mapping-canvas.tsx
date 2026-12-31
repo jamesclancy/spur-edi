@@ -659,49 +659,47 @@ export function MappingCanvas({
           : 'Arrow keys: next or previous node. Enter: open. Question mark: all shortcuts.'}
       </p>
       <CanvasHelp open={helpOpen} onOpenChange={setHelpOpen} editable={editable} />
-      <div className="flex gap-3">
-        {palette.palette}
-        {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
-        <div
-          ref={flow}
-          data-testid="mapping-canvas"
-          aria-describedby={`${ids}-hint`}
-          onKeyDown={onKeyDown}
-          onFocus={onFocus}
-          className="h-[560px] min-w-0 flex-1 rounded-md border border-border bg-bg"
+      {palette.palette}
+      {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
+      <div
+        ref={flow}
+        data-testid="mapping-canvas"
+        aria-describedby={`${ids}-hint`}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
+        className="h-[560px] rounded-md border border-border bg-bg"
+      >
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          nodesDraggable={false}
+          nodesConnectable={editable}
+          nodesFocusable
+          edgesFocusable={false}
+          elementsSelectable={false}
+          // The canvas's own keys (canvas-a11y.ts) replace React Flow's: no Space panning, no
+          // Backspace deleting, no arrow keys moving a node's position.
+          disableKeyboardA11y
+          deleteKeyCode={null}
+          panActivationKeyCode={null}
+          selectionKeyCode={null}
+          multiSelectionKeyCode={null}
+          isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
+          onConnect={onConnect}
+          // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
+          // clicking a code node opens its code, like its button.
+          onNodeClick={(_event, n: CardNode) => {
+            if (!palette.choose(n.data.node)) onEditNode(n.data.node);
+          }}
+          fitView
+          minZoom={0.1}
         >
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            nodesDraggable={false}
-            nodesConnectable={editable}
-            nodesFocusable
-            edgesFocusable={false}
-            elementsSelectable={false}
-            // The canvas's own keys (canvas-a11y.ts) replace React Flow's: no Space panning, no
-            // Backspace deleting, no arrow keys moving a node's position.
-            disableKeyboardA11y
-            deleteKeyCode={null}
-            panActivationKeyCode={null}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={null}
-            isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
-            onConnect={onConnect}
-            // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
-            // clicking a code node opens its code, like its button.
-            onNodeClick={(_event, n: CardNode) => {
-              if (!palette.choose(n.data.node)) onEditNode(n.data.node);
-            }}
-            fitView
-            minZoom={0.1}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-            {palette.zones}
-          </ReactFlow>
-        </div>
+          <Background />
+          <Controls showInteractive={false} />
+          {palette.zones}
+        </ReactFlow>
       </div>
 
       {editable && (

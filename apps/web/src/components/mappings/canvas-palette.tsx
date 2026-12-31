@@ -231,7 +231,7 @@ const ZONE_STYLE: Record<'allowed' | 'over' | 'refused', string> = {
 };
 
 export interface FunctionPalette {
-  /** The palette beside the canvas; null for viewers (REQ-WEB-004). */
+  /** The palette, above the canvas (the studio column is narrow); null for viewers (REQ-WEB-004). */
   palette: ReactNode;
   /** The drop zones at the edges' midpoints, inside React Flow; shown while a function is dragged. */
   zones: ReactNode;
@@ -442,7 +442,7 @@ export function useFunctionPalette({
   );
 
   const palette = editable ? (
-    <aside aria-labelledby={`${ids}-title`} className="flex w-56 shrink-0 flex-col gap-2 text-sm">
+    <aside aria-labelledby={`${ids}-title`} className="flex flex-col gap-2 text-sm">
       <h3 id={`${ids}-title`} className="font-semibold">
         Functions
       </h3>
@@ -450,56 +450,58 @@ export function useFunctionPalette({
         Drag a function onto an edge or an output field, or press Insert… and choose an output
         field.
       </p>
-      {PALETTE_GROUPS.map(({ group, kinds }) => (
-        <section key={group} aria-label={group} className="flex flex-col gap-1">
-          <h4 className="text-xs font-semibold text-fg-muted">{group}</h4>
-          <ul className="flex flex-col gap-1" data-testid="palette-group">
-            {kinds.map((kind) => {
-              const label = paletteLabel(kind);
-              return (
-                <li
-                  key={kind}
-                  data-testid="palette-entry"
-                  data-kind={kind}
-                  data-active={active === kind ? '' : undefined}
-                  className={cn(
-                    'flex items-center justify-between gap-1 rounded-md border border-border bg-surface px-2 py-1',
-                    active === kind && 'outline-2 outline-accent',
-                  )}
-                >
-                  {/* The drag handle; out of the tab order: Insert… is the keyboard and
-                      single-pointer way (WCAG 2.5.7). */}
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={`Drag ${label}`}
-                    onPointerDown={(e) => {
-                      if (e.button === 0) drag.start(kind, e);
-                    }}
-                    onClick={() => {
-                      if (!drag.takeClick()) startPlace(kind);
-                    }}
+      <div className="flex flex-wrap gap-4">
+        {PALETTE_GROUPS.map(({ group, kinds }) => (
+          <section key={group} aria-label={group} className="flex flex-col gap-1">
+            <h4 className="text-xs font-semibold text-fg-muted">{group}</h4>
+            <ul className="flex flex-col gap-1" data-testid="palette-group">
+              {kinds.map((kind) => {
+                const label = paletteLabel(kind);
+                return (
+                  <li
+                    key={kind}
+                    data-testid="palette-entry"
+                    data-kind={kind}
+                    data-active={active === kind ? '' : undefined}
                     className={cn(
-                      'min-w-0 flex-1 cursor-grab touch-none truncate text-left',
-                      focusRing,
+                      'flex w-64 items-center justify-between gap-1 rounded-md border border-border bg-surface px-2 py-1',
+                      active === kind && 'outline-2 outline-accent',
                     )}
                   >
-                    {label}
-                  </button>
-                  <button
-                    type="button"
-                    aria-describedby={`${ids}-hint`}
-                    onClick={() => startPlace(kind)}
-                    className={cn('rounded border border-border px-1 text-xs', focusRing)}
-                  >
-                    Insert…<span className="sr-only"> {label}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+                    {/* The drag handle; out of the tab order: Insert… is the keyboard and
+                      single-pointer way (WCAG 2.5.7). */}
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={`Drag ${label}`}
+                      onPointerDown={(e) => {
+                        if (e.button === 0) drag.start(kind, e);
+                      }}
+                      onClick={() => {
+                        if (!drag.takeClick()) startPlace(kind);
+                      }}
+                      className={cn(
+                        'min-w-0 flex-1 cursor-grab touch-none truncate text-left',
+                        focusRing,
+                      )}
+                    >
+                      {label}
+                    </button>
+                    <button
+                      type="button"
+                      aria-describedby={`${ids}-hint`}
+                      onClick={() => startPlace(kind)}
+                      className={cn('rounded border border-border px-1 text-xs', focusRing)}
+                    >
+                      Insert…<span className="sr-only"> {label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
       {placing !== null && (
         <p className="text-xs font-semibold">
           Placing {paletteLabel(placing)}: choose an output field. Escape leaves place mode.
