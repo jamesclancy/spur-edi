@@ -28,7 +28,7 @@ const options: RoutingOptionsQuery = {
   mappings: [{ id: 'm1', code: 'ORDERS-850', versions: [{ id: 'v1', version: 1 }] }],
 };
 
-const retail = { id: 'g2', code: 'RETAIL', name: 'Retail' };
+const retail = { id: 'g2', code: 'RETAIL', name: 'Retail', archivedAt: null };
 const partners: RoutingPartner[] = [
   {
     id: 'p1',
@@ -41,7 +41,7 @@ const partners: RoutingPartner[] = [
     id: 'p2',
     code: 'INITECH',
     name: 'Initech',
-    groups: [retail, { id: 'g1', code: 'ALPHA', name: 'Alpha' }],
+    groups: [retail, { id: 'g1', code: 'ALPHA', name: 'Alpha', archivedAt: null }],
     envelopeProfiles: [],
   },
 ];

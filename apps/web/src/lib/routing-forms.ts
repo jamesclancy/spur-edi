@@ -7,6 +7,7 @@ import type {
   RoutingOptionsQuery,
   RoutingPartnersQuery,
 } from '../gql/graphql';
+import { notArchived } from './archive';
 
 // Route forms (WP-515, section 13 `RouteInput`) as JSON Schema for SchemaForm. The translation
 // rule forms build on the same choices. Channels, partners, groups, profiles and mappings are chosen by
@@ -71,7 +72,11 @@ export function routingChoices(
   partners: readonly RoutingPartner[],
 ): RoutingChoices {
   const groups = new Map<string, Choice>();
-  for (const p of partners) for (const g of p.groups) groups.set(g.id, { id: g.id, label: g.code });
+  for (const p of partners) {
+    // REQ-API-012: pickers never offer archived items. The lists leave them out already, but a
+    // partner's `groups` names archived groups too.
+    for (const g of notArchived(p.groups)) groups.set(g.id, { id: g.id, label: g.code });
+  }
   const byCode = (a: Choice, b: Choice) => a.label.localeCompare(b.label);
   return {
     inChannels: data.channels

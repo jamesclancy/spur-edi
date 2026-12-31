@@ -2,8 +2,8 @@ import { graphql } from '../../gql';
 
 /** Shared packs and tenant grammars, filtered by editype and search (section 13 `grammars`). */
 export const GrammarListQuery = graphql(`
-  query GrammarList($editype: Editype, $search: String) {
-    grammars(editype: $editype, search: $search) {
+  query GrammarList($editype: Editype, $search: String, $includeArchived: Boolean = false) {
+    grammars(editype: $editype, search: $search, includeArchived: $includeArchived) {
       id
       editype
       messageType
@@ -11,6 +11,7 @@ export const GrammarListQuery = graphql(`
       status
       shared
       title
+      archivedAt
       extends {
         id
         messageType
@@ -34,6 +35,7 @@ export const GrammarEditorQuery = graphql(`
       status
       shared
       title
+      archivedAt
       body
       extends {
         id

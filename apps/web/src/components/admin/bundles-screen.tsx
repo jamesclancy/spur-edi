@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { AdminBundlesQuery } from '../../gql/graphql';
 import {
   type BundleChange,
+  bundleActionLabel,
   type ChangeGroup,
   entityTypeLabel,
   exportScope,
@@ -394,8 +395,6 @@ function ImportPanel() {
   );
 }
 
-const ACTION_LABEL = { CREATE: 'Create', UPDATE: 'Update', DELETE: 'Delete' } as const;
-
 /** The preview grouped by entity type, with counts and a before and after view per change. */
 export function DiffView({
   filename,
@@ -438,7 +437,7 @@ export function DiffView({
               <li key={`${change.action}:${change.code}`}>
                 <details className="text-sm">
                   <summary className={cn('cursor-pointer rounded', focusRing)}>
-                    {ACTION_LABEL[change.action]} {change.code}
+                    {bundleActionLabel(change)} {change.code}
                   </summary>
                   <div className="mt-2">
                     <JsonDiff

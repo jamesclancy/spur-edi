@@ -1,5 +1,6 @@
 import { ChannelsScreen } from '../../../../../components/config/channels-screen';
 import { scopedRefusal } from '../../../../../components/screen-placeholder';
+import { showArchived } from '../../../../../lib/archive';
 import { ConfigChannelsQuery } from '../../../../../lib/config-documents';
 import { FORM_SCHEMAS } from '../../../../../lib/generated-forms';
 import { serverQuery } from '../../../../../server/graphql';
@@ -27,7 +28,10 @@ export default async function ChannelsPage({ params, searchParams }: Props) {
   const type = one(query.type);
   const data = await serverQuery(
     ConfigChannelsQuery,
-    { direction: direction === 'IN' || direction === 'OUT' ? direction : null },
+    {
+      direction: direction === 'IN' || direction === 'OUT' ? direction : null,
+      includeArchived: showArchived(query),
+    },
     { tenant },
   );
   return (

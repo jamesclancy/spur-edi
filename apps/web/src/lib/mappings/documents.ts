@@ -2,11 +2,12 @@ import { graphql } from '../../gql';
 
 /** Mappings screen list (section 13 `mappings`). */
 export const MappingListQuery = graphql(`
-  query MappingList($search: String) {
-    mappings(search: $search) {
+  query MappingList($search: String, $includeArchived: Boolean = false) {
+    mappings(search: $search, includeArchived: $includeArchived) {
       id
       code
       name
+      archivedAt
       fromEditype
       fromMessageType
       toEditype
@@ -28,6 +29,7 @@ export const MappingStudioQuery = graphql(`
   query MappingStudio($id: ID!) {
     mapping(id: $id) {
       id
+      archivedAt
       code
       name
       fromEditype

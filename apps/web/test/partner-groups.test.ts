@@ -25,32 +25,50 @@ describe('WP-530 REQ-API-007 partner groups from partnerGroups', () => {
       .mockResolvedValueOnce(
         page(
           [
-            { id: 'g1', code: 'ALPHA', name: 'Alpha', members: [] },
-            { id: 'g2', code: 'RETAIL', name: 'Retail', members: [globex, initech] },
+            { archivedAt: null, id: 'g1', code: 'ALPHA', name: 'Alpha', members: [] },
+            {
+              archivedAt: null,
+              id: 'g2',
+              code: 'RETAIL',
+              name: 'Retail',
+              members: [globex, initech],
+            },
           ],
           'c2',
           true,
         ),
       )
       .mockResolvedValueOnce(
-        page([{ id: 'g3', code: 'ZULU', name: 'Zulu', members: [initech] }], 'c3', false),
+        page(
+          [{ archivedAt: null, id: 'g3', code: 'ZULU', name: 'Zulu', members: [initech] }],
+          'c3',
+          false,
+        ),
       );
     const groups = await loadPartnerGroups('acme');
     expect(serverQuery.mock.calls.map((c) => c[1])).toEqual([
-      { after: undefined },
-      { after: 'c2' },
+      { after: undefined, includeArchived: false },
+      { after: 'c2', includeArchived: false },
     ]);
     expect(serverQuery.mock.calls[0]?.[2]).toEqual({ tenant: 'acme' });
     expect(groups).toEqual([
-      { id: 'g1', code: 'ALPHA', name: 'Alpha', members: [], memberIds: [] },
+      { id: 'g1', code: 'ALPHA', name: 'Alpha', archivedAt: null, members: [], memberIds: [] },
       {
         id: 'g2',
         code: 'RETAIL',
         name: 'Retail',
+        archivedAt: null,
         members: [globex, initech],
         memberIds: ['p1', 'p2'],
       },
-      { id: 'g3', code: 'ZULU', name: 'Zulu', members: [initech], memberIds: ['p2'] },
+      {
+        id: 'g3',
+        code: 'ZULU',
+        name: 'Zulu',
+        archivedAt: null,
+        members: [initech],
+        memberIds: ['p2'],
+      },
     ]);
   });
 

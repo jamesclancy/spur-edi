@@ -23,6 +23,7 @@ import {
   userErrorMarkers,
 } from '../../lib/grammars/yaml';
 import { clientQuery } from '../client-graphql';
+import { ArchiveActions, ArchivedBadge } from '../config/archive-controls';
 import { useTenant } from '../providers';
 import { GrammarTree } from './grammar-tree';
 import { type ParseIssue, ParseSample } from './parse-sample';
@@ -184,7 +185,10 @@ function Loaded({ grammar }: { grammar: Grammar }) {
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold">{grammar.title ?? grammar.messageType}</h1>
+        <h1 className="text-2xl font-semibold">
+          {grammar.title ?? grammar.messageType}
+          <ArchivedBadge archivedAt={grammar.archivedAt} />
+        </h1>
         <span className="text-sm text-fg-muted">
           {grammar.editype.toLowerCase()} · {grammar.messageType} v{grammar.version} ·{' '}
           {grammar.status.toLowerCase()}
@@ -192,6 +196,19 @@ function Loaded({ grammar }: { grammar: Grammar }) {
             ? ` · extends ${grammar.extends.messageType} v${grammar.extends.version}`
             : ''}
         </span>
+        {!grammar.shared && (
+          <ArchiveActions
+            kind="GRAMMAR"
+            id={grammar.id}
+            label={`${grammar.messageType} v${grammar.version}`}
+            archivedAt={grammar.archivedAt}
+            onChanged={() => {
+              // CR-087: every version of the message type changes with it.
+              void queryClient.invalidateQueries({ queryKey: ['grammar', tenant] });
+              void queryClient.invalidateQueries({ queryKey: ['grammars', tenant] });
+            }}
+          />
+        )}
       </div>
       {readOnlyReason && <p className="mt-1 text-sm">{readOnlyReason}</p>}
       <div className="mt-3 flex flex-wrap gap-2">

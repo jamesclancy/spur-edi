@@ -253,6 +253,26 @@ export function groupChanges(changes: readonly BundleChange[]): ChangeGroup[] {
   return [...groups.values()].sort((a, b) => (a.entityType < b.entityType ? -1 : 1));
 }
 
+const ACTION_LABEL: Record<ChangeAction, string> = {
+  CREATE: 'Create',
+  UPDATE: 'Update',
+  DELETE: 'Delete',
+};
+
+/**
+ * The verb of one change. CR-087, Q-964: an import that names an archived item restores it; the
+ * API sends that as an update from `{ code, archived: true }`, so it reads "Restore".
+ */
+export function bundleActionLabel(change: BundleChange): string {
+  const before = change.before;
+  const restores =
+    change.action === 'UPDATE' &&
+    typeof before === 'object' &&
+    before !== null &&
+    (before as { archived?: unknown }).archived === true;
+  return restores ? 'Restore' : ACTION_LABEL[change.action];
+}
+
 /** "Partner group" for `partner_group`. */
 export function entityTypeLabel(entityType: string): string {
   const words = entityType.replace(/[_-]+/g, ' ').trim();

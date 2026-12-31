@@ -3,8 +3,8 @@ import { graphql } from '../gql';
 // Typed documents for the Translations config screen (WP-515, section 13).
 
 export const ConfigTranslationRulesQuery = graphql(`
-  query ConfigTranslationRules($filter: RuleFilter) {
-    translationRules(filter: $filter) {
+  query ConfigTranslationRules($filter: RuleFilter, $includeArchived: Boolean = false) {
+    translationRules(filter: $filter, includeArchived: $includeArchived) {
       id
       fromEditype
       fromMessageType
@@ -29,6 +29,7 @@ export const ConfigTranslationRulesQuery = graphql(`
       }
       priority
       active
+      archivedAt
     }
   }
 `);

@@ -1,4 +1,5 @@
 import { PartnersScreen } from '../../../../../components/config/partners-screen';
+import { showArchived } from '../../../../../lib/archive';
 import { ConfigPartnersQuery } from '../../../../../lib/config-documents';
 import { FORM_SCHEMAS } from '../../../../../lib/generated-forms';
 import { serverQuery } from '../../../../../server/graphql';
@@ -22,6 +23,7 @@ export default async function PartnersPage({ params, searchParams }: Props) {
   const { membership } = await membershipFor(tenant);
   if (!membership) return null; // the tenant layout shows the not-authorized page
   const active = one(query.active);
+  const archived = showArchived(query);
   const [page, groups] = await Promise.all([
     serverQuery(
       ConfigPartnersQuery,
@@ -33,11 +35,12 @@ export default async function PartnersPage({ params, searchParams }: Props) {
         },
         first: 50,
         after: one(query.after),
+        includeArchived: archived,
       },
       { tenant },
     ),
     // REQ-SEC-015, Q-1041: `partnerGroups` answers FORBIDDEN to a scoped member.
-    membership.scope == null ? loadPartnerGroups(tenant) : [],
+    membership.scope == null ? loadPartnerGroups(tenant, archived) : [],
   ]);
   return (
     <PartnersScreen

@@ -42,6 +42,7 @@ import {
 } from '../../lib/mappings/markers';
 import { mappingSkeleton, studioLibs } from '../../lib/mappings/types';
 import { clientQuery } from '../client-graphql';
+import { ArchiveActions, ArchivedBadge } from '../config/archive-controls';
 import { fetchCodeMeanings } from '../grammars/grammar-reference';
 import { useTenant } from '../providers';
 import { DataTreeView } from './data-tree';
@@ -351,7 +352,10 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold">{mapping.name}</h1>
+        <h1 className="text-2xl font-semibold">
+          {mapping.name}
+          <ArchivedBadge archivedAt={initial.archivedAt} />
+        </h1>
         <span className="text-sm text-fg-muted">
           {mapping.code} · {lower(mapping.fromEditype)} {mapping.fromMessageType} to{' '}
           {lower(mapping.toEditype)} {mapping.toMessageType} ·{' '}
@@ -360,6 +364,17 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
             : 'not published'}
           {draft ? ` · draft v${draft.version}` : ''}
         </span>
+        <ArchiveActions
+          kind="MAPPING"
+          id={mapping.id}
+          label={mapping.code}
+          // The query result, not the local copy, so a restore shows at once.
+          archivedAt={initial.archivedAt}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['mapping', tenant, mapping.id] });
+            void queryClient.invalidateQueries({ queryKey: ['mappings', tenant] });
+          }}
+        />
       </div>
       {!canEdit && <p className="mt-1 text-sm">Your role can view this mapping but not edit it.</p>}
       {canEdit && (

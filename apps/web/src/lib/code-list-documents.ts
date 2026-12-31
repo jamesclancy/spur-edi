@@ -3,13 +3,14 @@ import { graphql } from '../gql';
 // Typed documents for the Code lists config screen (WP-523, section 13).
 
 export const ConfigCodeListsQuery = graphql(`
-  query ConfigCodeLists {
-    codeLists {
+  query ConfigCodeLists($includeArchived: Boolean = false) {
+    codeLists(includeArchived: $includeArchived) {
       id
       code
       name
       columns
       updatedAt
+      archivedAt
     }
   }
 `);
@@ -22,6 +23,7 @@ export const ConfigCodeListQuery = graphql(`
       name
       columns
       updatedAt
+      archivedAt
       entries(search: $search, first: $first, after: $after) {
         pageInfo {
           hasNextPage

@@ -87,6 +87,7 @@ const domain = {
 const schemas = buildFormSchemas(createFormRegistry(), domain);
 
 const sftp: ChannelRow = {
+  archivedAt: null,
   id: 'c1',
   code: 'GLOBEX-SFTP',
   name: 'Globex SFTP',
@@ -368,11 +369,14 @@ const partner: PartnerRow = {
   name: 'Globex',
   isSelf: false,
   active: true,
+  archivedAt: null,
   ackSlaMinutes: 60,
   attributes: {},
   identifiers: [{ standard: 'X12', qualifier: 'ZZ', value: 'GLOBEX' }],
   groups: [{ id: 'g1', code: 'RETAIL', name: 'Retail' }],
-  envelopeProfiles: [{ id: 'e1', editype: 'X12', settings: { editype: 'x12', senderId: 'ACME' } }],
+  envelopeProfiles: [
+    { archivedAt: null, id: 'e1', editype: 'X12', settings: { editype: 'x12', senderId: 'ACME' } },
+  ],
 };
 
 const globex2: PartnerRow = { ...partner, id: 'p2', code: 'INITECH', name: 'Initech', groups: [] };
@@ -596,6 +600,7 @@ describe('REQ-WEB-009 envelope profiles per partner and editype (AC1, AC4)', () 
           envelopeProfiles: [
             ...partner.envelopeProfiles,
             {
+              archivedAt: null,
               id: 'e-new',
               editype: 'EDIFACT',
               settings: { editype: 'edifact', syntaxIdentifier: 'UNOC' },
