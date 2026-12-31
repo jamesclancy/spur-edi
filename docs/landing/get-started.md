@@ -1,3 +1,3 @@
 - [A first route in 15 minutes](getting-started.md)
-- [Starter kit](starter-kit.md)
+- [Concepts](concepts.md)
 - [User guide home](index.md)

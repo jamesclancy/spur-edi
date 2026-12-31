@@ -7,21 +7,21 @@ parts:
   - id: use-cases
     title: Use cases
     blocks:
-      - text: The content of this part comes in WP-1003.
+      - text: This part is still to be written.
   - id: who-can-use-it
     title: Who can use it
     blocks:
-      - text: The content of this part comes in WP-1003.
+      - text: This part is still to be written.
   - id: feature-tour
     title: Feature tour
     blocks:
-      - text: The content of this part comes in WP-1003.
+      - text: This part is still to be written.
   - id: how-it-works
     title: How it works
     blocks:
-      - text: The content of this part comes in WP-1003.
+      - text: This part is still to be written.
   - id: get-started
     title: Get started
     blocks:
-      - text: The content of this part comes in WP-1003. Until then, start from the guide.
+      - text: This part is still to be written. Until then, start from the guide.
       - markdown: get-started.md

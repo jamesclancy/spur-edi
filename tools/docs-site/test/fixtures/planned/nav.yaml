@@ -1,0 +1,10 @@
+title: Planned fixture
+home: index.md
+sections:
+  - title: Written
+    pages:
+      - sub/page.md
+      - soon.md
+  - title: Later
+    pages:
+      - later/one.md

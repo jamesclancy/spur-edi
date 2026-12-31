@@ -26,7 +26,7 @@ if (build.problems.length > 0) {
   writeSite(build, values.out);
   const external = build.index.externalLinks;
   process.stdout.write(
-    `docs: ${build.index.pages.length} pages written to ${values.out}; ${external.length} external links (not fetched)\n`,
+    `docs: ${build.index.pages.length} pages written to ${values.out}; ${build.planned.length} planned pages left out; ${external.length} external links (not fetched)\n`,
   );
   for (const note of external)
     process.stdout.write(`  ${note.source}:${note.line} ${note.target}\n`);

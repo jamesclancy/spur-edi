@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # Getting grammars
 
-This page is planned. WP-919 writes it.
+This page is not written yet.

@@ -133,7 +133,7 @@ Other things that can happen:
 
 After matching, an inbound acknowledgement that no translation rule matches skips translation: it
 ends `ok` without translation and without a `NO_TRANSLATION` error, with an `ACK_NOT_TRANSLATED`
-event (Q-285). If you want acknowledgements forwarded, for example to your ERP, add a translation
+event. If you want acknowledgements forwarded, for example to your ERP, add a translation
 rule for them like for any other document.
 
 ### Overdue acknowledgements

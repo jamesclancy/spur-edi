@@ -26,12 +26,43 @@ export interface SiteIndex {
   externalLinks: LinkNote[];
 }
 
+/**
+ * The planned marker (WP-901b): a page that starts with this front matter is not written yet. The
+ * build leaves it out of the site, the navigation and the index, and links to it render as text.
+ * Publishing the page means deleting the front matter block.
+ */
+export const PLANNED_MARKER = 'status: planned';
+
+interface FrontMatter {
+  planned: boolean;
+  /** The Markdown without the front matter, which is blanked so that line numbers still match. */
+  markdown: string;
+  problem?: string;
+}
+
+/** Splits off a leading `---` front matter block; only the planned marker, or nothing, is allowed. */
+export function readFrontMatter(source: string, text: string): FrontMatter {
+  const match = /^---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(text);
+  if (match === null || match.index !== 0) return { planned: false, markdown: text };
+  const markdown = match[0].replace(/[^\n]/g, '') + text.slice(match[0].length);
+  const content = (match[1] ?? '').trim();
+  if (content === '') return { planned: false, markdown };
+  if (content === PLANNED_MARKER) return { planned: true, markdown };
+  return {
+    planned: false,
+    markdown,
+    problem: `${source}:1: front matter may only be "${PLANNED_MARKER}"`,
+  };
+}
+
 export interface SiteBuild {
   /** Output files by path relative to the site root, in a stable order. */
   files: Map<string, string>;
   index: SiteIndex;
   /** Links with a scheme that is not allowed; they render as plain text. */
   droppedLinks: LinkNote[];
+  /** Pages marked planned, left out of the site (WP-901b). */
+  planned: string[];
   /** Anything here fails the build. */
   problems: string[];
 }
@@ -82,6 +113,7 @@ export function buildSite(guideDir: string): SiteBuild {
     files,
     index: { pages: [], externalLinks: [] },
     droppedLinks: [],
+    planned: [],
     problems: [],
   };
   const navFile = join(guideDir, 'nav.yaml');
@@ -98,10 +130,20 @@ export function buildSite(guideDir: string): SiteBuild {
     if (!onDisk.includes(page)) problems.push(`nav.yaml: ${page} has no page`);
   }
 
-  const rendered = new Map<string, RenderedPage>();
+  const sources = new Map<string, string>();
+  const planned = new Set<string>();
   for (const source of listed) {
     if (!onDisk.includes(source)) continue;
-    const page = renderPage(source, readFileSync(join(guideDir, source), 'utf8'));
+    const front = readFrontMatter(source, readFileSync(join(guideDir, source), 'utf8'));
+    if (front.problem !== undefined) problems.push(front.problem);
+    if (front.planned) planned.add(source);
+    else sources.set(source, front.markdown);
+  }
+  if (planned.has(nav.home)) problems.push(`${nav.home}: the home page cannot be planned`);
+
+  const rendered = new Map<string, RenderedPage>();
+  for (const [source, markdown] of sources) {
+    const page = renderPage(source, markdown, { planned });
     rendered.set(source, page);
     problems.push(...page.problems);
   }
@@ -131,7 +173,7 @@ export function buildSite(guideDir: string): SiteBuild {
     externalLinks,
   };
   files.set('index.json', `${JSON.stringify(index, null, 2)}\n`);
-  return { files, index, droppedLinks, problems };
+  return { files, index, droppedLinks, planned: [...planned], problems };
 }
 
 /** Replaces `outDir` with the built files. */

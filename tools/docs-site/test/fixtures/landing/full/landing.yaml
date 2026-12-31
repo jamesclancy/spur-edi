@@ -34,4 +34,4 @@ parts:
   - id: get-started
     title: Get started
     blocks:
-      - text: Read [the guide](index.md) or the [starter kit](starter-kit.md). Mail help@example.com or see https://docs.example.com/spur.
+      - text: Read [the guide](index.md) or the [concepts](concepts.md). Mail help@example.com or see https://docs.example.com/spur.

@@ -27,7 +27,8 @@ const landingDir = fileURLToPath(new URL('../../../docs/landing', import.meta.ur
 const fullFixture = fileURLToPath(new URL('./fixtures/landing/full', import.meta.url));
 const guideCli = fileURLToPath(new URL('../src/cli/build.ts', import.meta.url));
 const landingCli = fileURLToPath(new URL('../src/cli/landing.ts', import.meta.url));
-const guide = buildSite(guideDir).index.pages;
+const guideSite = buildSite(guideDir);
+const guide = guideSite.index.pages;
 
 const temps: string[] = [];
 const tempDir = () => {
@@ -176,7 +177,7 @@ describe('AC2 link check (REQ-WEB-019)', () => {
     const get = page.slice(page.indexOf('<h2 id="get-started">'));
     for (const href of [
       '../docs/getting-started.html',
-      '../docs/starter-kit.html',
+      '../docs/concepts.html',
       '../docs/index.html',
     ]) {
       expect(get).toContain(`href="${href}"`);
@@ -186,7 +187,16 @@ describe('AC2 link check (REQ-WEB-019)', () => {
   it('REQ-WEB-019 AC2 a guide link to a missing page fails with the file, key and target', () => {
     const dir = fixture(() => {}, { 'who.md': 'See [nothing](no-such-page.md).\n' });
     expect(build(dir).problems).toEqual([
-      'who.md:1: parts.1.blocks.0: broken link "no-such-page.md": no guide page no-such-page.md',
+      'who.md:1: parts.1.blocks.0: broken link "no-such-page.md": no guide page no-such-page.md (it does not exist or is still planned)',
+    ]);
+  });
+
+  it('REQ-WEB-019 WP-901b a link to a planned guide page fails the landing link check', () => {
+    const planned = guideSite.planned[0];
+    expect(planned).toBeDefined();
+    const dir = fixture(() => {}, { 'who.md': `See [later](${planned}).\n` });
+    expect(build(dir).problems).toEqual([
+      `who.md:1: parts.1.blocks.0: broken link "${planned}": no guide page ${planned} (it does not exist or is still planned)`,
     ]);
   });
 
@@ -958,6 +968,22 @@ describe('AC8 no unbacked claim (Q-1092, REQ-WEB-021)', () => {
     );
     expect(build(fixture(() => {}, { 'assets/how-it-works.svg': svg })).problems).toEqual([
       'assets/how-it-works.svg:2: release-status phrase "released" (Q-1092): "released"',
+    ]);
+  });
+});
+
+describe('WP-901b no planning ids on the public page', () => {
+  it('REQ-WEB-021 the placeholder page names no work package, question or change request', () => {
+    const page = html(landingDir);
+    expect(page.match(/\b(?:WP-\d{3,4}[a-z]?|Q-\d+|CR-\d+)\b/g)).toBeNull();
+  });
+
+  it('REQ-WEB-021 a planning id in the page text fails the build with file and line', () => {
+    const dir = fixture(() => {}, { 'who.md': 'Written in WP-1003, see Q-1161 and CR-12.\n' });
+    expect(build(dir).problems).toEqual([
+      expect.stringMatching(/^index\.html:\d+: planning id "WP-1003" on the public page$/),
+      expect.stringMatching(/^index\.html:\d+: planning id "Q-1161" on the public page$/),
+      expect.stringMatching(/^index\.html:\d+: planning id "CR-12" on the public page$/),
     ]);
   });
 });

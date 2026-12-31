@@ -225,7 +225,12 @@ function checkLinks(ctx: Context, guide: readonly PageIndexEntry[], headings: Se
       }
       if (link.kind === 'page') {
         const target = pages.get(link.path);
-        if (target === undefined) broken(link.line, link.target, `no guide page ${link.path}`);
+        if (target === undefined)
+          broken(
+            link.line,
+            link.target,
+            `no guide page ${link.path} (it does not exist or is still planned)`,
+          );
         else if (
           link.anchor !== undefined &&
           link.anchor !== '' &&
@@ -259,6 +264,22 @@ function wordingProblems(ctx: Context, files: Map<string, string>): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * The public page names no work package, question or change request (as WP-901b requires of the
+ * guide): those ids belong to the build, not to readers. Source comments may still cite them.
+ */
+const PLANNING_ID = /\b(?:WP-\d{3,4}[a-z]?|Q-\d+|CR-\d+)\b/g;
+
+function planningIds(html: string): string[] {
+  return html
+    .split('\n')
+    .flatMap((line, index) =>
+      [...line.matchAll(PLANNING_ID)].map(
+        (m) => `index.html:${index + 1}: planning id "${m[0]}" on the public page`,
+      ),
+    );
 }
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -306,6 +327,7 @@ export function buildLanding(sourceDir: string, guide: readonly PageIndexEntry[]
   }
   texts.set('index.html', html);
   ctx.problems.push(...wordingProblems(ctx, texts));
+  ctx.problems.push(...planningIds(html));
 
   const files = new Map<string, Buffer>();
   files.set('index.html', Buffer.from(html));

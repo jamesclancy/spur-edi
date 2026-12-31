@@ -11,13 +11,15 @@ export interface Heading {
 /**
  * A link found in a page. `page` links point at another guide page (`path` relative to the guide
  * root, with an optional anchor); `anchor` links point into the same page; `external` links are
- * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text.
+ * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text;
+ * `planned` links point at a page marked planned (WP-901b) and render as text until it is written.
  */
 export type LinkRef =
   | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
   | { kind: 'anchor'; line: number; target: string; anchor: string }
   | { kind: 'external'; line: number; target: string }
   | { kind: 'dropped'; line: number; target: string }
+  | { kind: 'planned'; line: number; target: string; path: string }
   | { kind: 'invalid'; line: number; target: string; reason: string };
 
 export interface RenderedPage {
@@ -105,7 +107,12 @@ function decodeHref(href: string): string {
 }
 
 /** Classifies one link target and, for a page link, works out the href to render. */
-function classify(source: string, target: string, line: number): { ref: LinkRef; href?: string } {
+function classify(
+  source: string,
+  target: string,
+  line: number,
+  planned: ReadonlySet<string>,
+): { ref: LinkRef; href?: string } {
   const trimmed = target.trim();
   if (trimmed.startsWith('#')) {
     const anchor = decodeHref(trimmed.slice(1));
@@ -141,6 +148,7 @@ function classify(source: string, target: string, line: number): { ref: LinkRef;
   if (path === undefined) {
     return { ref: { kind: 'invalid', line, target, reason: 'leaves the guide' } };
   }
+  if (planned.has(path)) return { ref: { kind: 'planned', line, target, path } };
   const href = `${rawPath.replace(/\.md$/, '.html')}${hashAt === -1 ? '' : trimmed.slice(hashAt)}`;
   const ref: LinkRef =
     anchor === undefined
@@ -214,10 +222,12 @@ class GuideRenderer extends Renderer {
 }
 
 /**
- * Options for rendering Markdown outside the guide (WP-1001): a landing page fragment has no h1 of
- * its own, and its guide links point at the built guide under `pageHrefPrefix` (such as `../docs/`).
+ * Options for rendering. `planned` holds guide pages marked planned (WP-901b): links to them render
+ * as their text. A landing page fragment (WP-1001) has no h1 of its own, and its guide links point
+ * at the built guide under `pageHrefPrefix` (such as `../docs/`).
  */
 export interface RenderOptions {
+  planned?: ReadonlySet<string>;
   fragment?: boolean;
   pageHrefPrefix?: string;
 }
@@ -268,7 +278,7 @@ export function renderPage(
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line);
+        const { ref, href } = classify(source, link.href, line, options.planned ?? new Set());
         links.push(ref);
         const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
         hrefs.set(token, href === undefined ? undefined : prefix + href);
