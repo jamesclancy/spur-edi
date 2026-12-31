@@ -3,7 +3,7 @@
 // `isDirectoryMemberName` accepts are decompressed, so this module keeps no list of releases or
 // member names. A `.EXE` is opened only as zip data found in its bytes (a self-extracting
 // archive); it is never run. The download's own `PKUNZIP.EXE` is a program, not an archive, and
-// is passed over unread (SPEC-Q-1138).
+// is passed over unread (SPEC-Q-1138, decided by the spec owner: see its Decision section).
 import { type DirectoryMember, isDirectoryMemberName } from '@spur/edifact-directory';
 import { Budget, DEFAULT_LIMITS, type ReadLimits, refuse } from './limits';
 import { normaliseEntryName } from './names';
@@ -40,7 +40,7 @@ export interface Unpacked {
   hashable: Hashable[];
 }
 
-// SPEC-Q-1138: PKUNZIP.EXE is passed over; any other .EXE without zip data is refused.
+// SPEC-Q-1138 (decided): PKUNZIP.EXE is passed over; any other .EXE without zip data is refused.
 /** Programs shipped beside the directory files that are never read (Q-1117). */
 const PROGRAMS: ReadonlySet<string> = new Set(['PKUNZIP.EXE']);
 
