@@ -127,11 +127,16 @@ describe('WP-836 deliverable 1 map the chosen input field to the chosen output f
     press(target, ' ');
     expect(status()).toContain('Chose header · orderNumber as the output field.');
     press(target, 'm');
+    // WP-922: header · orderNumber is mapped (to `po`), so M asks first; Replace maps it.
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => {
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Replace' }));
+    });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(printMapping(onChange.mock.calls[0]?.[0])).toContain(
       "orderNumber: inn.value('BGM', '1004'),",
     );
-    expect(status()).toBe('Added a mapping line from BGM · 1004 to header · orderNumber.');
+    expect(status()).toBe('Replaced header · orderNumber in step 4 with BGM · 1004.');
     // The form shows the same choice, so the map command and the form are one action.
     const form = screen.getByRole('form', { name: 'Add a mapping line' });
     expect(within(form).getByLabelText<HTMLSelectElement>('Input field').value).toBe('BGM · 1004');

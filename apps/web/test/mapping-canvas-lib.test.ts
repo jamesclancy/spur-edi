@@ -14,14 +14,15 @@ import { describe, expect, it } from 'vitest';
 import {
   type CanvasNode,
   canConnect,
-  connectWrite,
-  dropWrite,
+  connectRequest,
+  dropRequest,
   fieldOptions,
+  fieldRequest,
   graphToCanvas,
   parseHandleData,
   scopeOptions,
-  writeField,
 } from '../src/lib/mappings/canvas';
+import { isAsk, planWrite, writeChoice } from '../src/lib/mappings/canvas-write';
 import { HANDLE_MIME } from '../src/lib/mappings/handles';
 import { SECTION_10_SAMPLE } from './fixtures/section-10-sample';
 
@@ -32,6 +33,24 @@ const graphOf = (source: string): MappingGraph => {
 };
 const graph = graphOf(SECTION_10_SAMPLE);
 const canvas = graphToCanvas(graph);
+
+// The Q-1011 drops as they were before WP-922: a mapped field is replaced, the dialog's Replace.
+const replacing = (g: MappingGraph, request: Parameters<typeof planWrite>[1]) => {
+  const plan = planWrite(g, request);
+  return isAsk(plan) ? writeChoice(g, plan, { mode: 'replace' }) : plan;
+};
+const dropWrite = (
+  g: MappingGraph,
+  ...rest: Parameters<typeof dropRequest> extends [unknown, ...infer R] ? R : never
+) => replacing(g, dropRequest(g, ...rest));
+const connectWrite = (
+  g: MappingGraph,
+  ...rest: Parameters<typeof connectRequest> extends [unknown, ...infer R] ? R : never
+) => replacing(g, connectRequest(g, ...rest));
+const writeField = (
+  g: MappingGraph,
+  ...rest: Parameters<typeof fieldRequest> extends [unknown, ...infer R] ? R : never
+) => replacing(g, fieldRequest(g, ...rest));
 const ofKind = (kind: CanvasNode['kind']) =>
   canvas.nodes.filter((n) => n.kind === kind).map((n) => `${n.step} ${n.label}`);
 const node = (kind: CanvasNode['kind'], label: string) => {
@@ -169,7 +188,12 @@ describe('WP-833 AC2 and AC3 drops and connections add a write step', () => {
     const value = readField(graph, [], { path: 'BGM', field: '1004' });
     if (isEditFailure(value)) throw new Error(value.reason);
     expect(result).toEqual(
-      addWrite(graph, { scope: [], to: { path: 'header', field: 'orderNumber' }, value }),
+      addWrite(graph, {
+        scope: [],
+        to: { path: 'header', field: 'orderNumber' },
+        value,
+        mode: 'replace',
+      }),
     );
     if (isEditFailure(result)) throw new Error(result.reason);
     expect(printMapping(result)).toContain("orderNumber: inn.value('BGM', '1004'),");

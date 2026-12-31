@@ -11,6 +11,9 @@ import { passPresignedRequests, signIn } from './stack-helpers.ts';
 // WP-921 AC6: reorder steps by dragging on the canvas and in the step list, see a refused place's
 // reason, do the same move with "Move to" by keyboard, save and see the tests pass, with axe during
 // a drag and with the menu open in both themes; the viewer sees no grips.
+// WP-922 AC8: drop a field on a mapped field (a connection from its read handle) and replace it,
+// then combine another; do the same with the form by keyboard only; cancel and see no change; save
+// and see the tests run, with axe on the dialog in both themes; the viewer gets no dialog.
 // Tagged e2e-stack. Controls are reached with focus(), as a Tab would, and used with keys only.
 
 const RUN = Date.now().toString(36).toUpperCase();
@@ -209,8 +212,12 @@ test('WP-836 AC2 AC4 @e2e-stack journey: edit one line of the WP-207 sample on t
   await arrowTo(page, 'Step 4, output field: header · orderNumber');
   await page.keyboard.press('Space');
   await page.keyboard.press('m');
+  // WP-922: header · orderNumber is already mapped (to `po`), so M asks first; Replace maps it.
+  const ask = page.getByRole('dialog', { name: 'header · orderNumber is already mapped' });
+  await press(ask.getByRole('button', { name: 'Replace' }));
+  await expect(ask).toBeHidden();
   await expect(
-    page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
+    page.getByText('Replaced header · orderNumber in step 4 with BGM · 1004.'),
   ).toBeVisible();
   await expect(page.getByText('Unsaved changes')).toBeVisible();
 
@@ -316,6 +323,92 @@ test('WP-921 AC6 AC7 @e2e-stack journey: reorder steps by drag and by "Move to";
   });
 });
 
+/** The handle of a canvas node: the read side's source, or an output field's target. */
+const handle = (canvas: Locator, name: string, kind: 'source' | 'target') =>
+  canvas.locator(`.react-flow__node[aria-label="${name}"] .react-flow__handle.${kind}`);
+
+test('WP-922 AC8 @e2e-stack journey: replace and combine a mapped field by drop and by form; cancel changes nothing', async ({
+  page,
+}) => {
+  test.setTimeout(6 * 60_000);
+  await passPresignedRequests(page);
+  await signIn(page, `/t/acme/config/mappings/${DEMO_MAPPING}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await addCase(page, 'po-7001', true);
+  await openVisualTab(page);
+  const canvas = page.getByRole('region', { name: 'Mapping canvas' });
+  // While the dialog is open the page behind it is hidden from assistive tech, so the status
+  // line is read by locator; the dialog says the same.
+  const status = canvas.locator('[role="status"]');
+  const bgm = handle(canvas, 'Step 2, read: BGM · 1004', 'source');
+  const orderNumber = handle(canvas, 'Step 4, output field: header · orderNumber', 'target');
+  const askFor = (field: string) =>
+    page.getByRole('dialog', { name: `${field} is already mapped` });
+
+  // Drop BGM 1004 on header · orderNumber, which step 4 sets to `po`: the dialog asks first.
+  await drag(page, bgm, orderNumber);
+  const ask = askFor('header · orderNumber');
+  await expect(ask).toBeVisible();
+  await expect(status).toHaveText(
+    'header · orderNumber is already mapped in step 4: choose replace or combine.',
+  );
+  await expect(ask.getByRole('radio', { name: 'Replace the current value' })).toBeFocused();
+  await expect(ask).toContainText("orderNumber: inn.value('BGM', '1004'),");
+  await expect(ask).toContainText("orderNumber: po ?? inn.value('BGM', '1004'),");
+  await axeBothThemes(page, 'mapping studio, the replace or combine dialog open');
+  // Cancel changes nothing.
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(status).toHaveText('Not changed.');
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+
+  // Drop again and replace.
+  await drag(page, bgm, orderNumber);
+  await press(ask.getByRole('button', { name: 'Replace' }));
+  await expect(status).toHaveText('Replaced header · orderNumber in step 4 with BGM · 1004.');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+
+  // Combine another: BGM 1004 onto header · orderDate, used only when the date is missing.
+  await drag(page, bgm, handle(canvas, 'Step 4, output field: header · orderDate', 'target'));
+  const date = askFor('header · orderDate');
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    date.getByRole('radio', { name: 'Combine: use the first that is present' }),
+  ).toBeChecked();
+  await press(date.getByRole('button', { name: 'Combine' }));
+  await expect(status).toHaveText(
+    'Combined header · orderDate in step 4 with BGM · 1004: the first that is present.',
+  );
+
+  // The form, by keyboard only: BGM 1004 joined to header · buyer.id as text, with " / ".
+  const form = page.getByRole('form', { name: 'Add a mapping line' });
+  await choose(page, form.getByLabel(/^Input field/), 'BGM · 1004');
+  await choose(page, form.getByLabel(/^Output field/), 'header · buyer.id');
+  const submit = form.getByRole('button', { name: 'Add mapping line' });
+  await press(submit);
+  const buyer = askFor('header · buyer.id');
+  await type(page, buyer.getByLabel('Separator for join as text'), ' / ');
+  await expect(buyer.getByRole('radio', { name: 'Combine: join as text' })).toBeChecked();
+  await expect(buyer).toContainText(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+    "id: `${ctx.partners.from.code ?? ''} / ${inn.value('BGM', '1004') ?? ''}`,",
+  );
+  // Cancel from the keyboard leaves the draft as it was, and focus goes back to the form.
+  await press(buyer.getByRole('button', { name: 'Cancel' }));
+  await expect(status).toHaveText('Not changed.');
+  await expect(submit).toBeFocused();
+
+  // Saving runs the test cases; replace and "first that is present" keep the sample's outputs.
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+  await press(page.getByRole('tab', { name: 'Code' }));
+  await expect(
+    page.locator('.view-line').filter({ hasText: "orderNumber: inn.value('BGM', '1004')," }),
+  ).toHaveCount(1);
+});
+
 test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-only', async ({
   page,
 }) => {
@@ -339,4 +432,8 @@ test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-
   await expect(canvas.getByRole('status')).toHaveText('The canvas is read-only.');
   await page.keyboard.press('Delete');
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  // WP-922 AC8: no handle takes a drop, so a viewer never sees the replace or combine dialog.
+  await expect(canvas.locator('.react-flow__handle.connectable')).toHaveCount(0);
+  await page.keyboard.press('m');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

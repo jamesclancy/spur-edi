@@ -9,9 +9,9 @@
 
 import type { StructureNode } from '@spur/grammar';
 import {
-  addWrite,
   canMoveStep,
   canRemoveStep,
+  type EditFailure,
   type EditResult,
   type Expr,
   type FieldAddress,
@@ -29,6 +29,7 @@ import {
   WRITE_METHODS,
 } from '@spur/mapping-graph';
 import { z } from 'zod';
+import type { WriteRequest } from './canvas-write';
 import type { SideGrammar, StudioGrammars } from './docs';
 import { allHandles, type HandleData, plainSteps } from './handles';
 
@@ -453,29 +454,31 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
 }
 
 const fail = (reason: string): EditResult => ({ kind: 'failure', reason });
+const failure = (reason: string): EditFailure => ({ kind: 'failure', reason });
 
 /**
  * A write of an input field to an output field in `scope`, read relative to its loop (AC3). With
  * `write`, the field joins the write of that step; without it (the keyboard form), a scope with
- * more than one write of the record is refused, since the form cannot tell them apart.
+ * more than one write of the record is refused, since the form cannot tell them apart. WP-922:
+ * this builds the request; `planWrite` (canvas-write.ts) writes it or asks first.
  */
-export function writeField(
+export function fieldRequest(
   graph: MappingGraph,
   scope: StepPath,
   from: FieldAddress,
   to: FieldAddress,
   write?: StepPath,
   repeat?: string,
-): EditResult {
+): WriteRequest | EditFailure {
   const value = readField(graph, scope, from);
   if (isEditFailure(value)) return value;
-  const edit = {
+  return {
     scope,
     to: { path: to.path, field: to.field },
     value,
+    ...(write === undefined ? {} : { write }),
     ...(repeat === undefined ? {} : { repeat }),
   };
-  return addWrite(graph, write === undefined ? edit : { ...edit, write });
 }
 
 /**
@@ -535,12 +538,16 @@ export function loopOptions(
  * write of the same record (review round 3: DTM+137 and DTM+2 in one scope); inside a loop the
  * value is read relative to the loop item (AC3).
  */
-export function dropWrite(graph: MappingGraph, target: CanvasNode, from: FieldAddress): EditResult {
+export function dropRequest(
+  graph: MappingGraph,
+  target: CanvasNode,
+  from: FieldAddress,
+): WriteRequest | EditFailure {
   if (target.kind !== 'target' || target.address?.field === undefined) {
-    return fail('Drop the field on an output field');
+    return failure('Drop the field on an output field');
   }
   const to = { path: target.address.path, field: target.address.field };
-  return writeField(graph, target.scope, from, to, target.at);
+  return fieldRequest(graph, target.scope, from, to, target.at);
 }
 
 const readAddress = (n: CanvasNode | undefined): FieldAddress | null =>
@@ -559,16 +566,16 @@ export function canConnect(canvas: Canvas, source: string, target: string): bool
 }
 
 /** The write a connection from a read handle to a target handle makes. */
-export function connectWrite(
+export function connectRequest(
   graph: MappingGraph,
   canvas: Canvas,
   source: string,
   target: string,
-): EditResult {
+): WriteRequest | EditFailure {
   const from = readAddress(canvas.nodes.find((n) => n.id === source));
   const to = canvas.nodes.find((n) => n.id === target);
-  if (!from || !to) return fail('Connect an input field to an output field');
-  return dropWrite(graph, to, from);
+  if (!from || !to) return failure('Connect an input field to an output field');
+  return dropRequest(graph, to, from);
 }
 
 const HANDLE_DATA = z.object({
