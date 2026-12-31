@@ -2,7 +2,7 @@
 // D.01B file layouts), as directory members encoded to code page 437 like the published files.
 // Q-1095: no name, description or code meaning in them comes from a UNECE file.
 import { readdirSync, readFileSync } from 'node:fs';
-import { decodeCp437 } from '../src/index.ts';
+import { type DirectoryMember, decodeCp437 } from '../src/index.ts';
 
 export type FixtureRelease = 'D96A' | 'D01B';
 
@@ -28,7 +28,7 @@ export function encodeCp437(text: string): Uint8Array {
   return Uint8Array.from(out);
 }
 
-/** Names of the fixture members of a release (D.01B includes the borrowed D.96A service files). */
+/** Names of the fixture members of a release (D.01B includes the D.96A service files, Q-1117). */
 export const fixtureMemberNames = (release: FixtureRelease): string[] =>
   readdirSync(fixtureFolder(release))
     .filter((n) => n.endsWith('.txt'))
@@ -42,5 +42,36 @@ export function fixtureMembers(
 ): Map<string, Uint8Array> {
   return new Map(
     fixtureMemberNames(release).map((m) => [m, encodeCp437(edit(m, fixtureText(m, release)))]),
+  );
+}
+
+/** Members with a `source` label each, as a reader that unpacked nested archives passes them. */
+export function withSources(
+  members: ReadonlyMap<string, Uint8Array | string>,
+  sourceOf: (member: string) => string,
+): DirectoryMember[] {
+  return [...members].map(([name, content]) => ({ name, content, source: sourceOf(name) }));
+}
+
+const TO_99Z: Record<string, string> = {
+  'TRSD.96A': 'EDSD.99Z',
+  'TRCD.96A': 'EDCD.99Z',
+  'TRED.96A': 'EDED.99Z',
+  'UNCL-1.96A': 'UNCL-1.99Z',
+  'UNSL.96A': 'UNSL.99Z',
+  'D422_D.96A': 'D422_D.99Z',
+  'ZZMINI_D.96A': 'ZZMINI_D.99Z',
+  'ZZTEST_D.96A': 'ZZTEST_D.99Z',
+};
+
+/**
+ * An invented release no table knows, D.99Z, in the ED.. naming style with its own syntax rules
+ * and service code list: the D96A fixture texts under D.99Z names (invented text only).
+ */
+export function release99Z(): Map<string, Uint8Array> {
+  return new Map(
+    [
+      ...fixtureMembers('D96A', (_, t) => t.replace('Release      : 96A', 'Release      : 99Z')),
+    ].map(([name, bytes]) => [TO_99Z[name] as string, bytes]),
   );
 }

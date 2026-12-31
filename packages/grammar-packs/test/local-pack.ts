@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importPack, releaseConfig } from '@spur/edifact-importer';
+import { importPack } from '@spur/edifact-importer';
 import { EDIFACT_PACKS_ENV, OWN_PACKS_ROOT, PACK_MANIFEST } from '../src/index.ts';
 
 /** The variable naming a folder of hand-downloaded source files of a release. */
@@ -40,11 +40,12 @@ export function generatedPacks(env: NodeJS.ProcessEnv = process.env, release = '
 export const sourceDir = (env: NodeJS.ProcessEnv = process.env, release = 'D96A'): string =>
   env[sourceEnv(release)] ?? sourceCache(release);
 
-/** Whether `dir` holds any of the release's required source files. */
-export function hasSources(dir: string, release = 'D96A'): boolean {
-  if (!existsSync(dir)) return false;
-  const present = readdirSync(dir).map((n) => n.toUpperCase());
-  return releaseConfig(release).required.some((n) => present.includes(n.toUpperCase()));
+/**
+ * Whether `dir` holds any source file. Discovery decides which files fill which role and
+ * refuses what is missing (WP-920), so no list of a release's file names is kept here.
+ */
+export function hasSources(dir: string, _release = 'D96A'): boolean {
+  return existsSync(dir) && readdirSync(dir).length > 0;
 }
 
 /**
@@ -58,7 +59,7 @@ export function localPack(release: string, env: NodeJS.ProcessEnv = process.env)
   const sources = sourceDir(env, release);
   if (env[sourceEnv(release)] !== undefined || hasSources(sources, release)) {
     const out = mkdtempSync(join(tmpdir(), `spur-${release.toLowerCase()}-pack-`));
-    importPack({ config: releaseConfig(release), sourceDir: sources, outDir: out });
+    importPack({ sourceDir: sources, outDir: out, release });
     return { dir: out, origin: `a pack generated from ${sources}`, temporary: true };
   }
   return {
