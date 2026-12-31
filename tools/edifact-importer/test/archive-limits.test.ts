@@ -1,18 +1,23 @@
 // WP-920 review change 1: nested-zip unpacking is bounded by total inflated size and member
 // count across the whole archive tree, and refuses shared or overlapping entries and unsafe
 // member names. Every archive here is small and invented, built in the test.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { isSpurError, type SpurError } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import {
   ARCHIVE_LIMITS,
+  importPack,
   MAX_ARCHIVE_MEMBERS,
+  MAX_ENTRY_BYTES,
   MAX_TOTAL_INFLATED_BYTES,
+  readSourceFiles,
   readZip,
   type SourceFile,
   sourceMembers,
 } from '../src/index.ts';
-import { buildZip } from './helpers.ts';
+import { buildZip, tempDir } from './helpers.ts';
 
 const bytesOf = (n: number, char = 'A'): Uint8Array => new TextEncoder().encode(char.repeat(n));
 const file = (name: string, bytes: Uint8Array): SourceFile => ({ name, sha256: '', bytes });
@@ -245,5 +250,131 @@ describe('WP-920 archive tree limits and member safety', () => {
       limit: 5_000,
       reason: 'total-bytes-inflating',
     });
+  });
+
+  /** Writes a release zip to a fresh folder and returns its path, as `--source` would name it. */
+  const releaseZip = (bytes: Uint8Array): string => {
+    const path = join(tempDir('rel'), 'rel.zip');
+    writeFileSync(path, bytes);
+    return path;
+  };
+
+  const emptyMembers = (tag: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      name: `${tag}${i}`,
+      data: new Uint8Array(),
+      deflate: false,
+    }));
+
+  it('WP-920 REVIEW-2 a release zip named directly shares one member budget with its nested archives', () => {
+    // 3,000 top-level entries plus an inner zip of 3,000: 6,001 entries in the tree, but each
+    // read (the release zip, then the archives inside it) stays under the 4,096 cap.
+    const inner = buildZip(emptyMembers('I', 3000));
+    const rel = buildZip([...emptyMembers('T', 3000), { name: 'INNER.ZIP', data: inner }]);
+    const path = releaseZip(rel);
+    const files = readSourceFiles(path);
+    expect(files).toHaveLength(3001);
+    const error = caught(() => sourceMembers(files));
+    expect(error.code).toBe('FILE_TOO_LARGE');
+    expect(error.details).toMatchObject({
+      file: 'INNER.ZIP',
+      limit: MAX_ARCHIVE_MEMBERS,
+      reason: 'member-count',
+    });
+    // The import path refuses the same tree.
+    const imported = caught(() => importPack({ sourceDir: path, outDir: tempDir('out') }));
+    expect(imported.code).toBe('FILE_TOO_LARGE');
+    expect(imported.details).toMatchObject({ reason: 'member-count' });
+  });
+
+  it('WP-920 REVIEW-2 a release zip named directly shares one byte budget with its nested archives', () => {
+    // 30,000 inflated bytes at the top level and 30,000 inside INNER.ZIP: each read stays under
+    // the 50,000 test limit, the tree does not.
+    const inner = buildZip([{ name: 'B.96A', data: bytesOf(30_000, 'B') }]);
+    const rel = buildZip([
+      { name: 'A.96A', data: bytesOf(30_000) },
+      { name: 'INNER.ZIP', data: inner },
+    ]);
+    const limits = { maxBytes: 50_000, maxMembers: 100 };
+    const path = releaseZip(rel);
+    expect(
+      sourceMembers(readSourceFiles(path, limits), { ...limits, maxBytes: 70_000 }),
+    ).toHaveLength(2);
+    const files = readSourceFiles(path, limits);
+    const error = caught(() => sourceMembers(files, limits));
+    expect(error.code).toBe('FILE_TOO_LARGE');
+    expect(error.details).toMatchObject({ file: 'INNER.ZIP', member: 'B.96A', limit: 50_000 });
+    expect(error.details?.reason).toMatch(/^total-bytes/);
+  });
+
+  it('WP-920 REVIEW-2 an entry over the per-entry cap names the member, limit and reason', () => {
+    const data = bytesOf(10);
+    const local = buildZip([{ name: 'BIG', data, deflate: false }]).subarray(0, 30 + 3 + 10);
+    const zip = rawZip(local, [
+      {
+        name: 'BIG',
+        local: 0,
+        method: 0,
+        crc: crc32(data),
+        compressed: 10,
+        size: MAX_ENTRY_BYTES + 1,
+      },
+    ]);
+    const error = caught(() => readZip(zip, 'big.zip'));
+    expect(error.code).toBe('FILE_TOO_LARGE');
+    expect(error.details).toEqual({
+      file: 'big.zip',
+      member: 'BIG',
+      limit: MAX_ENTRY_BYTES,
+      reason: 'entry-bytes',
+    });
+  });
+
+  it('WP-920 REVIEW-2 inflating past the per-entry cap names the member, limit and reason', () => {
+    // Declares 10 bytes; inflates past 64 MiB with far more budget left than that.
+    const data = new Uint8Array(MAX_ENTRY_BYTES + 1024);
+    const body = deflateRawSync(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(1, 26);
+    const area = new Uint8Array(Buffer.concat([local, Buffer.from('M'), body]));
+    const zip = rawZip(area, [
+      { name: 'M', local: 0, method: 8, crc: crc32(data), compressed: body.length, size: 10 },
+    ]);
+    const error = caught(() => readZip(zip, 'entry.zip'));
+    expect(error.code).toBe('FILE_TOO_LARGE');
+    expect(error.details).toEqual({
+      file: 'entry.zip',
+      member: 'M',
+      limit: MAX_ENTRY_BYTES,
+      reason: 'entry-bytes',
+    });
+  });
+
+  it('WP-920 REVIEW-2 corrupt or truncated deflate data is refused as PARSE_SYNTAX naming the member', () => {
+    const data = bytesOf(5_000, 'Q');
+    const zip = buildZip([{ name: 'M.96A', data: new TextEncoder().encode('xyz'.repeat(2000)) }]);
+    // An invalid block type (0b11) as the first deflate header.
+    const corrupt = zip.slice();
+    corrupt[30 + 5] = 0xff;
+    const bad = caught(() => readZip(corrupt, 'bad.zip'));
+    expect(bad.code).toBe('PARSE_SYNTAX');
+    expect(bad.message).toContain('M.96A');
+    expect(bad.details).toMatchObject({ file: 'bad.zip', member: 'M.96A' });
+    // A stream cut short.
+    const body = deflateRawSync(data);
+    const cut = body.subarray(0, Math.floor(body.length / 2));
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(1, 26);
+    const area = new Uint8Array(Buffer.concat([local, Buffer.from('T'), cut]));
+    const truncated = rawZip(area, [
+      { name: 'T', local: 0, method: 8, crc: crc32(data), compressed: cut.length, size: 5_000 },
+    ]);
+    const short = caught(() => readZip(truncated, 'cut.zip'));
+    expect(short.code).toBe('PARSE_SYNTAX');
+    expect(short.details).toMatchObject({ file: 'cut.zip', member: 'T' });
   });
 });

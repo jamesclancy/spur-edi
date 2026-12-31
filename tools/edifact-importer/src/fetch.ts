@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { SpurError } from '@spur/domain';
 import type { ExpectedSource, ReleaseMetadata } from '@spur/edifact-directory';
 import { readSourceFiles, type SourceFile, verifySources } from './sources.ts';
-import { readZip } from './zip.ts';
+import { archiveBudget, readZip } from './zip.ts';
 
 export type Fetcher = (url: string) => Promise<Response>;
 
@@ -57,6 +57,9 @@ async function download(
 ): Promise<SourceFile[]> {
   const { config, cacheDir } = options;
   const wanted = new Map(expected.map((e) => [e.name.toUpperCase(), e.name]));
+  // One budget for the downloads and the archives inside them: the files returned carry what
+  // was spent, so importing them (importPack's `sources`) stays within the same limits.
+  const budget = archiveBudget();
   for (const download of options.downloads ?? config.downloads) {
     let response: Response;
     try {
@@ -80,7 +83,7 @@ async function download(
     const bytes = new Uint8Array(await response.arrayBuffer());
     let entries: ReturnType<typeof readZip>;
     try {
-      entries = readZip(bytes, download.name);
+      entries = readZip(bytes, download.name, budget);
     } catch (cause) {
       throw new SpurError(
         'CHANNEL_REJECTED',
@@ -97,7 +100,7 @@ async function download(
     }
   }
   try {
-    const files = readSourceFiles(cacheDir);
+    const files = readSourceFiles(cacheDir, budget);
     verifySources(files, expected);
     return files;
   } catch (cause) {

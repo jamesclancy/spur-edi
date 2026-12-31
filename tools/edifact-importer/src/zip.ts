@@ -79,6 +79,13 @@ const tooLarge = (name: string, entryName: string, budget: ArchiveBudget, reason
     { member: entryName, limit: budget.limits.maxBytes, reason },
   );
 
+const entryTooLarge = (name: string, entryName: string): never =>
+  refuse('FILE_TOO_LARGE', name, `${entryName} is larger than ${MAX_ENTRY_BYTES} bytes`, {
+    member: entryName,
+    limit: MAX_ENTRY_BYTES,
+    reason: 'entry-bytes',
+  });
+
 /**
  * Reads the entries of one archive. `budget` carries the limits across an archive tree; a call
  * without one gets a fresh budget with the default limits.
@@ -139,7 +146,7 @@ export function readZip(
     }
     if (entryName.endsWith('/')) continue;
     if ((flags & 1) !== 0) bad(name, `${entryName} is encrypted`);
-    if (size > MAX_ENTRY_BYTES) bad(name, `${entryName} is larger than ${MAX_ENTRY_BYTES} bytes`);
+    if (size > MAX_ENTRY_BYTES) entryTooLarge(name, entryName);
     if (local + 30 > bytes.length || view.getUint32(local, true) !== LOCAL) {
       bad(name, `${entryName} has no local header`);
     }
@@ -161,13 +168,20 @@ export function readZip(
     if (method === 0) data = raw;
     else if (method === 8) {
       // Bounded by what the budget has left, not by the declared size alone.
+      const budgetBound = remaining <= MAX_ENTRY_BYTES;
       const cap = Math.max(1, Math.min(MAX_ENTRY_BYTES, remaining));
       try {
         data = inflateRawSync(raw, { maxOutputLength: cap });
       } catch (cause) {
-        if (!(cause instanceof RangeError)) throw cause;
-        if (cap === remaining) tooLarge(name, entryName, used, 'total-bytes-inflating');
-        return bad(name, `${entryName} is larger than ${MAX_ENTRY_BYTES} bytes`);
+        if (!(cause instanceof RangeError)) {
+          // A corrupt or truncated stream: zlib's own error, wrapped (AGENTS.md: SpurError).
+          throw new SpurError('PARSE_SYNTAX', `${name}: ${entryName} is not valid deflate data`, {
+            details: { file: name, member: entryName },
+            cause,
+          });
+        }
+        if (budgetBound) tooLarge(name, entryName, used, 'total-bytes-inflating');
+        return entryTooLarge(name, entryName);
       }
     } else return bad(name, `${entryName} uses unsupported compression method ${method}`);
     if (data.length !== size || crc32(data) !== crc)

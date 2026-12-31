@@ -71,6 +71,13 @@ describe('AC9 fetch script', () => {
       expect(readFileSync(join(cacheDir, name)).equals(bytes)).toBe(true);
   });
 
+  it('WP-920 REVIEW-2 the files carry what the downloads spent from the archive budget', async () => {
+    // importPack's `sources` then starts the tree's budget here, not from zero.
+    const sources = await run(serve('/spent.zip', 200, archive()));
+    const bytes = [...files.values()].reduce((sum, b) => sum + b.length, 0);
+    for (const source of sources) expect(source.spent).toEqual({ bytes, members: files.size });
+  });
+
   it('WP-111 AC9 refuses a downloaded file whose SHA-256 differs from the manifest', async () => {
     const cacheDir = tempDir('cache');
     const tampered = archive((name, bytes) =>

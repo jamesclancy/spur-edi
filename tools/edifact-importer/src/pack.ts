@@ -154,6 +154,11 @@ export interface ImportOptions {
   release?: string;
   /** Accept source files whose checksums differ from the pack's existing manifest. */
   acceptSources?: boolean;
+  /**
+   * The source files of `sourceDir`, already read (fetch-import passes what fetchSources
+   * returned, so the downloads and the archives inside them share one archive budget).
+   */
+  sources?: readonly SourceFile[];
 }
 
 export interface ImportResult {
@@ -174,7 +179,7 @@ export interface ImportResult {
  * are compared with the release's published checksums and the result is reported.
  */
 export function importPack(options: ImportOptions): ImportResult {
-  const sources = readSourceFiles(options.sourceDir);
+  const sources = options.sources ?? readSourceFiles(options.sourceDir);
   const pack = generateSourcePack(
     sources,
     options.release === undefined ? {} : { release: options.release },

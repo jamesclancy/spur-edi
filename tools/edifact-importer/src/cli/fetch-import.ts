@@ -21,12 +21,12 @@ const outDir = args.out
 const cacheDir = resolve(root, 'tools/edifact-importer/.cache', config.id);
 
 try {
-  await fetchSources({
+  const sources = await fetchSources({
     config,
     cacheDir,
     expected: readManifest(outDir)?.source.files ?? config.sources,
   });
-  const result = importPack({ sourceDir: cacheDir, outDir, release: config.id });
+  const result = importPack({ sourceDir: cacheDir, sources, outDir, release: config.id });
   console.log(`wrote ${result.files} files to ${outDir}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

@@ -15,15 +15,33 @@ import {
   discoverDirectory,
   type ExpectedSource,
 } from '@spur/edifact-directory';
-import { ARCHIVE_LIMITS, type ArchiveLimits, archiveBudget, readZip } from './zip.ts';
+import {
+  ARCHIVE_LIMITS,
+  type ArchiveBudget,
+  type ArchiveLimits,
+  archiveBudget,
+  readZip,
+} from './zip.ts';
 
 export const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
+
+/** What reading the source files already took from the archive limits. */
+export interface ArchiveSpend {
+  readonly bytes: number;
+  readonly members: number;
+}
 
 export interface SourceFile {
   name: string;
   sha256: string;
   bytes: Uint8Array;
+  /**
+   * Set by readSourceFiles: what reading the files took from the archive limits (unpacking a
+   * release zip named directly, or fetch-import's downloads). sourceMembers starts its budget
+   * here, so the limits hold across the whole tree, not once per read.
+   */
+  spent?: ArchiveSpend;
 }
 
 /**
@@ -34,33 +52,46 @@ export const MAX_ARCHIVE_DEPTH = 3;
 
 const isZip = (name: string): boolean => name.toUpperCase().endsWith('.ZIP');
 
-const sourceFile = (name: string, bytes: Uint8Array): SourceFile => ({
+const sourceFile = (name: string, bytes: Uint8Array, spent: ArchiveSpend): SourceFile => ({
   name,
   sha256: sha256(bytes),
   bytes,
+  spent,
 });
 
 /**
  * Reads the source files: every top-level file of a folder (so service files the user put next
- * to the download are seen), or the entries of a release zip named directly.
+ * to the download are seen), or the entries of a release zip named directly. `budget` is the
+ * archive tree's budget: unpacking a release zip spends from it, and the files record what was
+ * spent (with what an earlier read, such as fetch-import's downloads, already spent from it).
  */
-export function readSourceFiles(source: string): SourceFile[] {
+export function readSourceFiles(
+  source: string,
+  budget: ArchiveBudget | Readonly<ArchiveLimits> = ARCHIVE_LIMITS,
+): SourceFile[] {
+  const used: ArchiveBudget = 'limits' in budget ? budget : archiveBudget(budget);
   let names: string[];
   try {
     if (statSync(source).isFile()) {
       const bytes = new Uint8Array(readFileSync(source));
-      if (!isZip(source)) return [sourceFile(basename(source), bytes)];
-      return readZip(bytes, basename(source)).map((e) => sourceFile(basename(e.name), e.data));
+      if (!isZip(source)) return [sourceFile(basename(source), bytes, spend(used))];
+      const entries = readZip(bytes, basename(source), used);
+      const spent = spend(used);
+      return entries.map((e) => sourceFile(basename(e.name), e.data, spent));
     }
     names = readdirSync(source).filter((n) => statSync(join(source, n)).isFile());
   } catch (cause) {
     if (cause instanceof SpurError) throw cause;
     throw new SpurError('NOT_FOUND', `source folder ${source} cannot be read`, { cause });
   }
+  const spent = spend(used);
   return names
     .sort()
-    .map((name) => sourceFile(name, new Uint8Array(readFileSync(join(source, name)))));
+    .map((name) => sourceFile(name, new Uint8Array(readFileSync(join(source, name))), spent));
 }
+
+const spend = (budget: ArchiveBudget): ArchiveSpend =>
+  Object.freeze({ bytes: budget.bytes, members: budget.members });
 
 /** Fails when a present file's SHA-256 differs from the manifest or a required one is absent. */
 export function verifySources(
@@ -101,7 +132,9 @@ export interface SourceMember extends DirectoryMember {
  * Unpacks the archives, nested ones too, into members labelled with where they sat. One budget
  * covers every archive of every source file, so `limits` (total inflated bytes and entry count,
  * MAX_TOTAL_INFLATED_BYTES and MAX_ARCHIVE_MEMBERS by default) hold across the whole tree;
- * readZip also refuses shared or overlapping entries and unsafe member names.
+ * readZip also refuses shared or overlapping entries and unsafe member names. The budget starts
+ * from what reading the files already spent (`SourceFile.spent`), so a release zip named
+ * directly counts towards the same limits as the archives inside it.
  */
 export function sourceMembers(
   files: readonly SourceFile[],
@@ -109,6 +142,10 @@ export function sourceMembers(
 ): SourceMember[] {
   const members: SourceMember[] = [];
   const budget = archiveBudget(limits);
+  for (const file of files) {
+    budget.bytes = Math.max(budget.bytes, file.spent?.bytes ?? 0);
+    budget.members = Math.max(budget.members, file.spent?.members ?? 0);
+  }
   const unpack = (file: string, path: string[], bytes: Uint8Array, depth: number): void => {
     for (const entry of readZip(bytes, path.join(' > '), budget)) {
       const steps = [...path, entry.name];
