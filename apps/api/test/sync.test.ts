@@ -9,12 +9,13 @@ import {
 import { RATE_LIMIT_DEFAULTS } from '@spur/domain';
 import { checkSample, dryRunRoute } from '@spur/engine';
 import { grammarSource, loadGrammar, parseGrammar } from '@spur/grammar';
-import type { CompiledConfig } from '@spur/ports';
+import type { CompiledConfig, SecretStore } from '@spur/ports';
 import { compileMapping, createQuickJsRuntime } from '@spur/script-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAuthenticator } from '../src/auth.ts';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
 import { startLocalServer } from '../src/node-adapter.ts';
+import { PLACEHOLDER_SECRET, placeholderSecrets } from '../src/placeholder-secrets.ts';
 import { createRateLimiter, RATE_LIMIT_NAMESPACE, rateLimitWindow } from '../src/rate-limit.ts';
 import {
   createSyncHandler,
@@ -115,6 +116,28 @@ const partner = (pid: string, code: string, value: string) => ({
   groupIds: [],
 });
 
+/** An EDIFACT profile naming a recipient reference (UNB S005) and an application password (UNG 0058). */
+const SECRET_PROFILE: CompiledConfig['envelopeProfiles'][number] = {
+  id: 'p',
+  editype: 'edifact',
+  settings: {
+    editype: 'edifact',
+    unaEmission: 'when-non-default',
+    syntaxIdentifier: 'UNOC',
+    syntaxVersion: '3',
+    sender: { id: 'SPUR', qualifier: 'ZZ' },
+    recipient: { id: 'DEMOBUYER', qualifier: 'ZZ' },
+    testIndicator: false,
+    recipientReferenceRef: 'partner/unb',
+    recipientReferenceQualifier: 'AA',
+    groups: {
+      sender: { id: 'GS' },
+      recipient: { id: 'GR' },
+      applicationPasswordRef: 'partner/ung',
+    },
+  },
+};
+
 /** The section 10 example route: ORDERS D96A in on `IN`, the example mapping, JSON out. */
 async function config(tenantId: string, source = exampleSource): Promise<CompiledConfig> {
   const channel = (cid: string, direction: 'in' | 'out') => ({
@@ -153,6 +176,16 @@ async function config(tenantId: string, source = exampleSource): Promise<Compile
         inbound: [{ id: 'in', channelId: IN, unknownPartnerPolicy: 'accept', seq: 1 }],
         outbound: [{ id: 'out', channelId: OUT, mergePolicy: { kind: 'none' }, seq: 1 }],
       },
+      {
+        // WP-838b: re-enveloped under a profile with both EDIFACT password references.
+        id: id(0xd2),
+        code: 'PASS',
+        name: 'Passthrough',
+        mode: 'passthrough',
+        settings: {},
+        inbound: [{ id: 'in', channelId: IN, unknownPartnerPolicy: 'accept', seq: 1 }],
+        outbound: [{ id: 'out', channelId: OUT, mergePolicy: { kind: 'none' }, seq: 1 }],
+      },
     ],
     translationRules: [
       {
@@ -168,7 +201,7 @@ async function config(tenantId: string, source = exampleSource): Promise<Compile
     grammars: [grammar(ORDERS_GRAMMAR), grammar(JSON_GRAMMAR)],
     mappingBundles: [mapping],
     codeLists: [],
-    envelopeProfiles: [],
+    envelopeProfiles: [SECRET_PROFILE],
     partners: [partner(BUYER, 'BUYER', 'SPURBUYER'), partner(id(0xe2), 'SUPPLIER', 'SPURSUPPLIER')],
     partnerGroups: [],
     channels: [channel(IN, 'in'), channel(OUT, 'out')],
@@ -212,7 +245,11 @@ async function setup(
     localdir: false,
     destinations: { enforce: false, allowedNetworks: [] },
   });
-  const deps: SyncDeps = {
+  // The real store, holding the profile's passwords: what a wiring mistake would hand the handler.
+  const realSecrets = new MemorySecretStore();
+  await realSecrets.put('partner/unb', { password: 'S3CRETUNB' });
+  await realSecrets.put('partner/ung', { password: 'S3CRETUNG' });
+  const deps: SyncDeps & { secrets: SecretStore } = {
     authenticator:
       options.authenticator ??
       createAuthenticator({
@@ -225,7 +262,7 @@ async function setup(
       }),
     rateLimiter,
     snapshots,
-    secrets: new MemorySecretStore(),
+    secrets: realSecrets,
     scripts: createQuickJsRuntime(),
     channels,
     clock,
@@ -322,7 +359,7 @@ describe('WP-821 POST /sync/{tenant}/translate', () => {
         snapshots,
         scratch: {
           clock,
-          secrets: deps.secrets,
+          secrets: placeholderSecrets,
           scripts: deps.scripts,
           blobs: new MemoryBlobStore({ clock }),
           tracking: createMemoryTrackingStore({ clock }),
@@ -351,6 +388,17 @@ describe('WP-821 POST /sync/{tenant}/translate', () => {
     expect((await tracking.listRuns(T.acme, {})).items).toEqual([]);
     expect(await tracking.getCounter(T.acme, 'invoice')).toBe(41n);
     expect((await snapshots.current(T.acme)).version).toBe(before.version);
+  });
+
+  it('REQ-CH-004 WP-838b AC1 AC3 envelope passwords in the outputs are placeholders, never the stored values', async () => {
+    const { repo, call, logger } = await setup();
+    const { status, json } = await call('/sync/acme/translate?route=PASS', ORDERS, adminKey(repo));
+    expect(status).toBe(200);
+    expect(json).toMatchObject({ ok: true, placeholders: true });
+    const body: string = json.outputs[0].body;
+    expect(body).toContain(`+1+${PLACEHOLDER_SECRET}:AA'UNG+`);
+    expect(body).toContain(`+${PLACEHOLDER_SECRET}'UNH`);
+    expect(JSON.stringify({ json, lines: logger.lines })).not.toContain('S3CRET');
   });
 
   it('WP-821 AC2 a broken body answers 200 ok false with its issues and no outputs', async () => {
@@ -640,6 +688,20 @@ describe('WP-821 limits, auth and roles', () => {
       expect(seen).not.toContain(content);
     }
     expect(logger.lines.filter((l) => l.message === 'sync call')).toHaveLength(3);
+  });
+
+  it('REQ-CON-008 WP-838b AC5 the sync log line names the principal kind, never the principal', async () => {
+    const { repo, call, logger } = await setup();
+    await call(TRANSLATE, ORDERS, adminKey(repo));
+    await call(VALIDATE, ORDERS, await bearer('sub-bob'));
+    const lines = logger.lines.filter((l) => l.message === 'sync call');
+    expect(lines.map((l) => (l.data as { principalKind?: unknown }).principalKind)).toEqual([
+      'api-key',
+      'user',
+    ]);
+    const seen = JSON.stringify(lines);
+    for (const principal of [U.ada, U.bob, KEY_IDS.adminByAdmin])
+      expect(seen).not.toContain(principal);
   });
 
   it('WP-821 SyncCalls and SyncDurationMs are emitted by endpoint and outcome', async () => {

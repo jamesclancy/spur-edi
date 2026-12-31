@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { MemoryBlobStore, MemoryConfigSnapshots, MemorySecretStore } from '@spur/adapters-local';
 import { parseGrammar } from '@spur/grammar';
 import { stagingKey } from '@spur/graphql';
-import type { CompiledConfig } from '@spur/ports';
+import type { CompiledConfig, SecretStore } from '@spur/ports';
 import { createQuickJsRuntime } from '@spur/script-runtime';
 import { describe, expect, it } from 'vitest';
 import { apiChannelRegistry } from '../src/channel-registry.ts';
+import { PLACEHOLDER_SECRET } from '../src/placeholder-secrets.ts';
 import { type DryRunDeps, routeDryRun } from '../src/sources/dry-run.ts';
 import { clock, offlineChannelClients, T } from './fakes.ts';
 
@@ -58,7 +59,7 @@ const partner = (pid: string, code: string, value: string) => ({
 });
 
 /** A passthrough route from one inbound channel to one outbound channel. */
-function config(tenantId: string, routeId: string): CompiledConfig {
+function config(tenantId: string, routeId: string, passwords = false): CompiledConfig {
   const channel = (cid: string, direction: 'in' | 'out') => ({
     id: cid,
     code: direction.toUpperCase(),
@@ -112,6 +113,18 @@ function config(tenantId: string, routeId: string): CompiledConfig {
           sender: { id: 'SPUR', qualifier: 'ZZ' },
           recipient: { id: 'DEMOBUYER', qualifier: 'ZZ' },
           testIndicator: false,
+          // WP-838b: UNB S005 and UNG 0058 from the SecretStore.
+          ...(passwords
+            ? {
+                recipientReferenceRef: 'partner/unb',
+                recipientReferenceQualifier: 'AA',
+                groups: {
+                  sender: { id: 'GS' },
+                  recipient: { id: 'GR' },
+                  applicationPasswordRef: 'partner/ung',
+                },
+              }
+            : {}),
         },
       },
     ],
@@ -137,9 +150,9 @@ function record<T extends object>(port: string, target: T, calls: string[]): T {
   });
 }
 
-async function world() {
+async function world(options: { passwords?: boolean } = {}) {
   const snapshots = new MemoryConfigSnapshots();
-  await snapshots.publish(T.acme, config(T.acme, ROUTE));
+  await snapshots.publish(T.acme, config(T.acme, ROUTE, options.passwords));
   await snapshots.publish(T.globex, config(T.globex, OTHER_ROUTE));
   const blobs = new MemoryBlobStore({ clock });
   const key = stagingKey(T.acme, 'sample', id(0x5a));
@@ -148,11 +161,15 @@ async function world() {
     artifactId: id(0x5a),
     contentType: 'application/octet-stream',
   });
+  // The real store, holding the profile's passwords: what a wiring mistake would hand the dry run.
+  const realSecrets = new MemorySecretStore();
+  await realSecrets.put('partner/unb', { password: 'S3CRETUNB' });
+  await realSecrets.put('partner/ung', { password: 'S3CRETUNG' });
   const calls: string[] = [];
-  const deps: DryRunDeps = {
+  const deps: DryRunDeps & { secrets: SecretStore } = {
     snapshots: record('snapshots', snapshots, calls),
     blobs: record('blobs', blobs, calls),
-    secrets: record('secrets', new MemorySecretStore(), calls),
+    secrets: record('secrets', realSecrets, calls),
     runtime: createQuickJsRuntime(),
     channelRegistry: apiChannelRegistry({
       ...offlineChannelClients,
@@ -219,6 +236,19 @@ describe('WP-504c RoutesSource.dryRun', () => {
       severity: 'error',
       retryable: false,
     });
+  });
+
+  it('REQ-CH-004 WP-838b AC2 AC3 envelope passwords in the preview are placeholders, never the stored values', async () => {
+    const { deps, calls, key } = await world({ passwords: true });
+    const result = await routeDryRun(deps, T.acme)(ROUTE, key);
+    if (!('ok' in result)) throw new Error('expected a result');
+    expect(result.ok).toMatchObject({ ok: true, error: null });
+    const preview = result.ok.outputs[0]?.preview ?? '';
+    expect(preview).toContain(`+1+${PLACEHOLDER_SECRET}:AA'UNG+`);
+    expect(preview).toContain(`+${PLACEHOLDER_SECRET}'UNH`);
+    expect(JSON.stringify(result)).not.toContain('S3CRET');
+    // The real store is never read.
+    expect(calls.filter((c) => c.startsWith('secrets'))).toEqual([]);
   });
 
   it('WP-504c AC6 two dry runs of one sample return the same result', async () => {
