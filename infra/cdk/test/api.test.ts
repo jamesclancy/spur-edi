@@ -13,8 +13,10 @@ import {
   AWS_PERSISTED_DOCUMENTS,
   apiEntryFor,
   HOLDOUT_RUNNER_DOCUMENTS,
+  PROVIDER_RECONCILE_SCHEDULE_INPUT,
   persistedDocumentsFor,
 } from '../src/stacks/api-stack.ts';
+import { BUNDLED_ENTRIES } from '../src/stacks/entries.ts';
 import {
   identityStatements,
   type PolicyStatementJson,
@@ -207,7 +209,12 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
         )
         .map(({ statement }) => ({ stack, statement })),
     );
-    expect(found.map((f) => f.stack)).toEqual(['api']);
+    // The api role, and the WP-810b reconcile role with setEnabled's three actions only.
+    expect(found.map((f) => f.stack)).toEqual(['api', 'api']);
+    const managing = found.filter(({ statement }) =>
+      asArray(statement.Action).some((a) => /(Create|Delete)IdentityProvider$/.test(a)),
+    );
+    expect(managing.map(({ statement }) => statement)).toEqual(withAction('api', 'cognito-idp:'));
     const [statement] = withAction('api', 'cognito-idp:');
     expect(asArray(statement?.Action).sort()).toEqual(
       [
@@ -461,6 +468,134 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(invokeConfig?.Properties).toMatchObject({ MaximumRetryAttempts: 0 });
     // Not behind API Gateway, so not bound by its 30 s (Q-750).
     expect(Number(fn('import')[1].Properties.Timeout)).toBe(config.functions.import.timeoutSeconds);
+  });
+
+  it('WP-810b AC7 REQ-SEC-011 the reconcile role: three Cognito actions on the pool, the application secret, nothing else', () => {
+    const all = statements('provider-reconcile');
+    const cognito = withAction('provider-reconcile', 'cognito-idp:');
+    expect(cognito).toHaveLength(1);
+    expect(asArray(cognito[0]?.Action).sort()).toEqual([
+      'cognito-idp:DescribeIdentityProvider',
+      'cognito-idp:DescribeUserPoolClient',
+      'cognito-idp:UpdateUserPoolClient',
+    ]);
+    const pool = asArray(cognito[0]?.Resource);
+    expect(pool).toHaveLength(1);
+    expect(json(pool)).toMatch(/UserPool.*Arn/);
+    expect(json(pool)).not.toContain('*');
+    const secrets = withAction('provider-reconcile', 'secretsmanager:');
+    expect(secrets.flatMap((s) => asArray(s.Action))).toEqual(['secretsmanager:GetSecretValue']);
+    expect(secrets.flatMap((s) => asArray(s.Resource)).map(json)).toEqual([
+      expect.stringMatching(/AppSecret/),
+    ]);
+    // Beyond those: its own logs, VPC access, tracing, and KMS Decrypt through Secrets Manager.
+    const actions = new Set(all.flatMap((s) => asArray(s.Action)));
+    for (const action of actions) {
+      expect(action).toMatch(/^(cognito-idp|secretsmanager|logs|ec2|xray|kms):/);
+    }
+    expect([...actions].filter((a) => a.startsWith('kms:'))).toEqual(['kms:Decrypt']);
+    for (const prefix of ['sqs:', 'dynamodb:', 's3:', 'es:', 'scheduler:', 'lambda:', 'iam:']) {
+      expect(withAction('provider-reconcile', prefix)).toEqual([]);
+    }
+    expect(json(withAction('provider-reconcile', 'kms:'))).toContain('secretsmanager.');
+    expect(json(all)).not.toMatch(/OwnerSecret|db\/owner/);
+    // The API's database access and the console client, nothing of the adapter set.
+    const vars = variables('provider-reconcile');
+    for (const key of ['SPUR_DATABASE_SECRET_ARN', 'SPUR_DATABASE_HOST', 'SPUR_DATABASE_CA_FILE']) {
+      expect(vars[key]).toEqual(variables('api')[key]);
+    }
+    expect(vars.SPUR_COGNITO_USER_POOL_ID).toEqual(variables('api').SPUR_COGNITO_USER_POOL_ID);
+    expect(vars.SPUR_COGNITO_CONSOLE_CLIENT_ID).toEqual(
+      variables('api').SPUR_COGNITO_CONSOLE_CLIENT_ID,
+    );
+    expect(vars.SPUR_AUTH_STACK_NAME).toBe(`spur-${env}-auth`);
+    expect(vars.SPUR_SQS_INGEST_URL).toBeUndefined();
+    expect(vars.SPUR_DYNAMODB_TABLE).toBeUndefined();
+  });
+
+  it('WP-810b AC7 the reconcile scheduler role may invoke only the reconcile function, for its one schedule', () => {
+    const roles = resources(template(), 'AWS::IAM::Role').filter(
+      ([, r]) => r.Properties.RoleName === `spur-${env}-provider-reconcile-scheduler`,
+    );
+    expect(roles).toHaveLength(1);
+    const [roleLogicalId, role] = roles[0] as [string, Resource];
+    const trust = json(role.Properties.AssumeRolePolicyDocument);
+    expect(trust).toContain('scheduler.amazonaws.com');
+    expect(trust).toContain(`schedule/default/spur-${env}-identity-provider-reconcile`);
+    expect(trust).toContain('aws:SourceAccount');
+    const policies = resources(template(), 'AWS::IAM::Policy').filter(([, p]) =>
+      json(p.Properties.Roles).includes(`"${roleLogicalId}"`),
+    );
+    const granted = policies.flatMap(
+      ([, p]) => (p.Properties.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement,
+    );
+    const [fnId] = fn('provider-reconcile');
+    expect(granted).toEqual([
+      {
+        Effect: 'Allow',
+        Action: 'lambda:InvokeFunction',
+        Resource: { 'Fn::GetAtt': [fnId, 'Arn'] },
+      },
+    ]);
+  });
+
+  it('WP-810b AC9 SPEC-Q-1085 the auth-stack rule: CloudFormation status changes of the auth stack only, two statuses, to the function', () => {
+    const rules = resources(template(), 'AWS::Events::Rule').filter(
+      ([, r]) => r.Properties.Name === `spur-${env}-auth-stack-updated`,
+    );
+    expect(rules).toHaveLength(1);
+    const rule = (rules[0] as [string, Resource])[1].Properties;
+    const pattern = rule.EventPattern as {
+      source: string[];
+      'detail-type': string[];
+      detail: { 'stack-id': { prefix: unknown }[]; 'status-details': { status: string[] } };
+    };
+    expect(pattern.source).toEqual(['aws.cloudformation']);
+    expect(pattern['detail-type']).toEqual(['CloudFormation Stack Status Change']);
+    expect(pattern.detail['status-details'].status.sort()).toEqual([
+      'UPDATE_COMPLETE',
+      'UPDATE_ROLLBACK_COMPLETE',
+    ]);
+    const stack = pattern.detail['stack-id'];
+    expect(stack).toHaveLength(1);
+    expect(json(stack[0]?.prefix)).toContain(`:stack/spur-${env}-auth/`);
+    expect(json(stack[0]?.prefix)).not.toContain('*');
+    const [fnId] = fn('provider-reconcile');
+    const targets = rule.Targets as { Arn: unknown; RetryPolicy?: Record<string, number> }[];
+    expect(targets).toHaveLength(1);
+    expect(targets[0]?.Arn).toEqual({ 'Fn::GetAtt': [fnId, 'Arn'] });
+    expect(targets[0]?.RetryPolicy?.MaximumRetryAttempts).toBeGreaterThan(0);
+    // Only EventBridge, from this rule, may invoke it by resource policy.
+    const permissions = resources(template(), 'AWS::Lambda::Permission').filter(([, p]) =>
+      json(p.Properties.FunctionName).includes(fnId),
+    );
+    expect(permissions.map(([, p]) => p.Properties.Principal)).toEqual(['events.amazonaws.com']);
+    expect(json(permissions[0]?.[1].Properties.SourceArn)).toContain(
+      (rules[0] as [string, Resource])[0],
+    );
+  });
+
+  it('WP-810b AC9 SPEC-Q-1083 the backstop schedule runs every 15 minutes and targets the function; it is bundled', () => {
+    const schedules = resources(template(), 'AWS::Scheduler::Schedule').filter(
+      ([, r]) => r.Properties.Name === `spur-${env}-identity-provider-reconcile`,
+    );
+    expect(schedules).toHaveLength(1);
+    const schedule = (schedules[0] as [string, Resource])[1].Properties;
+    expect(schedule.ScheduleExpression).toBe('rate(15 minutes)');
+    expect(schedule.GroupName).toBeUndefined();
+    const [fnId] = fn('provider-reconcile');
+    const target = schedule.Target as { Arn: unknown; RoleArn: unknown; Input: string };
+    expect(target.Arn).toEqual({ 'Fn::GetAtt': [fnId, 'Arn'] });
+    expect(json(target.RoleArn)).toContain('ProviderReconcileSchedulerRole');
+    expect(JSON.parse(target.Input)).toEqual(PROVIDER_RECONCILE_SCHEDULE_INPUT);
+    // The esbuild guard bundles it; it runs in the API's subnets, five minutes at most.
+    expect(BUNDLED_ENTRIES['provider-reconcile']?.path).toBe(
+      'apps/api/src/provider-reconcile-lambda.ts',
+    );
+    expect(Number(fn('provider-reconcile')[1].Properties.Timeout)).toBe(300);
+    expect(fn('provider-reconcile')[1].Properties.ReservedConcurrentExecutions).toBeUndefined();
+    const vpc = fn('provider-reconcile')[1].Properties.VpcConfig as { SubnetIds: unknown[] };
+    for (const subnet of vpc.SubnetIds) expect(json(subnet)).toMatch(/applicationSubnet/);
   });
 
   it('REQ-SEC-011 Q-289 AC9 the api role manages schedules only in the poll group and passes only the scheduler role', () => {

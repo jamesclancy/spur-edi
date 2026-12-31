@@ -38,6 +38,15 @@ Each deploy job runs in this order. `tools/repo-checks` fails CI if the order ch
 7. `cdk deploy --all` from the same assembly. This is the step that puts the new workers, api and
    inbound code live (Q-781).
 
+After step 7, if the auth stack changed, CloudFormation has written its provider list back onto
+the console app client, dropping each tenant's SSO provider. `spur-<env>-provider-reconcile` puts
+them back on its own: the rule `spur-<env>-auth-stack-updated` starts it on the auth stack's
+`UPDATE_COMPLETE` or `UPDATE_ROLLBACK_COMPLETE`, and the 15-minute schedule covers a lost event
+(WP-810b, SPEC-Q-1083). To confirm it ran, look in `/aws/lambda/spur-<env>-provider-reconcile`
+for an `identity_provider.reconcile` line with `failed` 0 after the deploy; the alarm
+`spur-<env>-identity-provider-reconcile` fires if it failed (runbook
+[identity-provider-reconcile.md](identity-provider-reconcile.md)).
+
 Each environment has its own concurrency group, and a running deploy is never cancelled by a
 newer one; the newer run waits.
 

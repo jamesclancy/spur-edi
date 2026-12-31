@@ -183,3 +183,82 @@ describe('CognitoIdentityProviderAdmin (WP-809)', () => {
     );
   });
 });
+
+describe('the WP-810b reconcile through the Cognito adapter', () => {
+  const ROWS = [
+    { name: 'spur-a', enabled: true },
+    { name: 'spur-b', enabled: false },
+    { name: 'spur-c', enabled: true },
+  ];
+  /** What `reconcileTenantProviders` does with the rows: `setEnabled` per row, in name order. */
+  const reconcile = async (admin: CognitoIdentityProviderAdmin) => {
+    for (const row of ROWS) await admin.setEnabled(row.name, row.enabled);
+  };
+  const saml = { metadataUrl: 'https://idp.example/m' };
+
+  async function deployed() {
+    const fake = fakeCognito();
+    const { admin } = harnessOf(fake);
+    // A platform provider the auth stack's template names.
+    fake.providers.set('Google', {
+      ProviderType: 'Google',
+      ProviderDetails: {},
+      AttributeMapping: {},
+    });
+    for (const { name, enabled } of ROWS) {
+      await admin.upsert({ name, type: 'saml', details: saml });
+      await admin.setEnabled(name, enabled);
+    }
+    // An auth-stack deploy: CloudFormation writes the template's list onto the client.
+    fake.client.SupportedIdentityProviders = ['COGNITO', 'Google'];
+    fake.calls.length = 0;
+    return { fake, admin };
+  }
+
+  it('WP-810b AC1 REQ-SEC-016 a reset list gets the enabled providers back, keeps the platform ones, and every other field is sent unchanged', async () => {
+    const { fake, admin } = await deployed();
+    const before = { ...fake.client };
+    await reconcile(admin);
+    expect(fake.client.SupportedIdentityProviders).toEqual([
+      'COGNITO',
+      'Google',
+      'spur-a',
+      'spur-c',
+    ]);
+    const updates = fake.calls.filter((c) => c.name === 'UpdateUserPoolClient');
+    expect(updates).toHaveLength(2);
+    const { ClientSecret: _secret, SupportedIdentityProviders: _list, ...fields } = before;
+    for (const { input } of updates) {
+      expect(input).toEqual({
+        ...fields,
+        UserPoolId: 'pool',
+        ClientId: 'console',
+        SupportedIdentityProviders: expect.any(Array),
+      });
+    }
+    expect(fake.calls.map((c) => c.name)).not.toContain('CreateIdentityProvider');
+    expect(fake.calls.map((c) => c.name)).not.toContain('DeleteIdentityProvider');
+  });
+
+  it('WP-810b AC2 a second reconcile with nothing changed makes no UpdateUserPoolClient call', async () => {
+    const { fake, admin } = await deployed();
+    await reconcile(admin);
+    const once = [...(fake.client.SupportedIdentityProviders as string[])];
+    fake.calls.length = 0;
+    await reconcile(admin);
+    expect(fake.calls.filter((c) => c.name === 'UpdateUserPoolClient')).toEqual([]);
+    expect(fake.client.SupportedIdentityProviders).toEqual(once);
+  });
+
+  it('WP-810b AC4 SPEC-Q-1084 a disabled provider left on the client is taken off', async () => {
+    const { fake, admin } = await deployed();
+    fake.client.SupportedIdentityProviders = ['COGNITO', 'Google', 'spur-b'];
+    await reconcile(admin);
+    expect(fake.client.SupportedIdentityProviders).toEqual([
+      'COGNITO',
+      'Google',
+      'spur-a',
+      'spur-c',
+    ]);
+  });
+});

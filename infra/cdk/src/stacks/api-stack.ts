@@ -1,4 +1,4 @@
-import { Aws, CfnOutput, Fn } from 'aws-cdk-lib';
+import { Aws, CfnOutput, Duration, Fn } from 'aws-cdk-lib';
 import { AccessLogFormat } from 'aws-cdk-lib/aws-apigateway';
 import {
   HttpApi,
@@ -8,14 +8,17 @@ import {
   PayloadFormatVersion,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
-import { Effect, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Match, Rule } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
+import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { IKey } from 'aws-cdk-lib/aws-kms';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import type { EnvironmentName } from '../config/index.ts';
-import { SpurFunction } from '../constructs/spur-function.ts';
+import { SpurFunction, type SpurFunctionProps } from '../constructs/spur-function.ts';
 import {
   DATABASE_CA_FILE,
   DATABASE_CA_PATH,
@@ -93,6 +96,14 @@ export const API_FUNCTION_ENTRIES = {
     compiles: true,
     files: [DATABASE_CA_FILE],
   },
+  // WP-810b (Q-1067c): re-applies tenant identity providers to the console client after an
+  // auth-stack deploy; the API's code and database CA bundle, no mapping compile.
+  providerReconcile: {
+    path: 'apps/api/src/provider-reconcile-lambda.ts',
+    scriptSandbox: true,
+    compiles: false,
+    files: [DATABASE_CA_FILE],
+  },
 } as const satisfies Record<string, FunctionEntry>;
 
 /** The api entry of an environment: the runner's manifest is copied in outside prod only (Q-867). */
@@ -114,6 +125,34 @@ export const IDENTITY_PROVIDER_ACTIONS = [
   'DescribeUserPoolClient',
   'UpdateUserPoolClient',
 ] as const;
+
+/**
+ * The Cognito actions of the `provider-reconcile` role (WP-810b, REQ-SEC-011): what the adapter's
+ * `setEnabled` calls, and nothing that creates, changes or deletes a provider.
+ */
+export const PROVIDER_RECONCILE_ACTIONS = [
+  'DescribeIdentityProvider',
+  'DescribeUserPoolClient',
+  'UpdateUserPoolClient',
+] as const;
+
+/** SPEC-Q-1085: the auth-stack statuses after which CloudFormation has rewritten the client. */
+export const PROVIDER_RECONCILE_STATUSES = ['UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE'] as const;
+
+/**
+ * The backstop schedule's input; `apps/api/src/provider-reconcile-lambda.ts` accepts the same
+ * literal (`RECONCILE_SCHEDULE_EVENT`).
+ */
+export const PROVIDER_RECONCILE_SCHEDULE_INPUT = {
+  source: 'spur.identity-provider-reconcile',
+  'detail-type': 'Scheduled Reconcile',
+} as const;
+
+/**
+ * The reconcile's size: a few describe and update calls per tenant provider. Five minutes, so a
+ * run waiting on the provider-list lock behind an admin's change still finishes (WP-810b).
+ */
+export const PROVIDER_RECONCILE_SIZE = { memoryMiB: 512, timeoutSeconds: 300 } as const;
 
 /**
  * One line of JSON per request (REQ-CON-008): no body, no header and nothing an authorizer or
@@ -158,6 +197,8 @@ export class ApiStack extends SpurStack {
   readonly inboundHttp: SpurFunction;
   /** WP-720 (Q-750): the config bundle import, invoked asynchronously by `api` only. */
   readonly importFn: SpurFunction;
+  /** WP-810b (Q-1067c): tenant identity providers back on the console client after a deploy. */
+  readonly providerReconcile: SpurFunction;
   /**
    * The value CloudFront sends as `x-spur-origin-secret` (Q-694): both functions refuse requests
    * without it, so the WAF in front cannot be bypassed through the execute-api endpoint.
@@ -262,11 +303,120 @@ export class ApiStack extends SpurStack {
       },
     });
 
+    this.providerReconcile = this.createProviderReconcile(props, vpc, database);
+
     this.grantApi(props);
     this.grantInbound(props);
     this.grantImport(props);
 
     this.httpApi = this.createHttpApi(this.apiTarget());
+  }
+
+  /**
+   * WP-810b (Q-1067c, REQ-SEC-016): CloudFormation writes the auth stack's provider list onto the
+   * console client on every update of it, dropping each tenant provider. This function puts them
+   * back from the database: on the auth stack's status change (SPEC-Q-1085) and every 15 minutes
+   * as a backstop (SPEC-Q-1083). The provider-list advisory lock, not reserved concurrency, keeps
+   * runs one at a time. The rule lives here, as this stack already depends on the auth stack.
+   */
+  private createProviderReconcile(
+    props: ApiStackProps,
+    vpc: NonNullable<SpurFunctionProps['vpc']>,
+    database: {
+      SPUR_DATABASE_SECRET_ARN: string;
+      SPUR_DATABASE_HOST: string;
+      SPUR_DATABASE_CA_FILE: string;
+    },
+  ): SpurFunction {
+    const { config, auth, data, workers } = props;
+    const env = config.envName;
+    const fn = new SpurFunction(this, 'ProviderReconcile', {
+      config,
+      name: 'provider-reconcile',
+      description: 'Re-applies tenant identity providers to the console client (WP-810b)',
+      entry: API_FUNCTION_ENTRIES.providerReconcile,
+      code: props.functionCode,
+      size: PROVIDER_RECONCILE_SIZE,
+      vpc,
+      environment: {
+        SPUR_RUNTIME: 'aws',
+        SPUR_AWS_REGION: config.region,
+        SPUR_COGNITO_USER_POOL_ID: auth.userPool.userPoolId,
+        SPUR_COGNITO_CONSOLE_CLIENT_ID: auth.clientId,
+        SPUR_AUTH_STACK_NAME: auth.stackName,
+        ...database,
+      },
+    });
+    // REQ-SEC-011: `setEnabled`'s three calls on this pool only, and the application secret.
+    fn.role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: PROVIDER_RECONCILE_ACTIONS.map((a) => `cognito-idp:${a}`),
+        resources: [auth.userPool.userPoolArn],
+      }),
+    );
+    fn.role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [data.appSecret.secretArn],
+      }),
+    );
+    workers.grantKey(fn.role, { decrypt: ['secretsmanager'] });
+
+    // SPEC-Q-1085: the auth stack only, by its ARN, never every stack of the account.
+    new Rule(this, 'AuthStackUpdated', {
+      ruleName: `spur-${env}-auth-stack-updated`,
+      description: 'Auth stack updated or rolled back: re-apply tenant identity providers',
+      eventPattern: {
+        source: ['aws.cloudformation'],
+        detailType: ['CloudFormation Stack Status Change'],
+        detail: {
+          'stack-id': Match.prefix(
+            `arn:${Aws.PARTITION}:cloudformation:${this.region}:${this.account}:stack/${auth.stackName}/`,
+          ),
+          'status-details': { status: [...PROVIDER_RECONCILE_STATUSES] },
+        },
+      },
+      targets: [
+        new LambdaFunction(fn.function, { retryAttempts: 4, maxEventAge: Duration.hours(1) }),
+      ],
+    });
+
+    // SPEC-Q-1083: the backstop, as housekeeping's schedules (EventBridge Scheduler, `default`).
+    const scheduleName = `spur-${env}-identity-provider-reconcile`;
+    const schedulerRole = new Role(this, 'ProviderReconcileSchedulerRole', {
+      roleName: `spur-${env}-provider-reconcile-scheduler`,
+      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': this.account },
+          ArnLike: {
+            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:schedule/default/${scheduleName}`,
+          },
+        },
+      }),
+    });
+    schedulerRole.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [fn.function.functionArn],
+      }),
+    );
+    new CfnSchedule(this, 'ProviderReconcileEvery15m', {
+      name: scheduleName,
+      description: 'Backstop: re-apply tenant identity providers (WP-810b, SPEC-Q-1083)',
+      scheduleExpression: 'rate(15 minutes)',
+      scheduleExpressionTimezone: 'UTC',
+      flexibleTimeWindow: { mode: 'OFF' },
+      target: {
+        arn: fn.function.functionArn,
+        roleArn: schedulerRole.roleArn,
+        input: JSON.stringify(PROVIDER_RECONCILE_SCHEDULE_INPUT),
+        retryPolicy: { maximumRetryAttempts: 2, maximumEventAgeInSeconds: 900 },
+      },
+    });
+    return fn;
   }
 
   /** NFR-11: with provisioned concurrency, API Gateway calls an alias that keeps it warm. */

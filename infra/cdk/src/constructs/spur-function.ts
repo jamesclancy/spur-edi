@@ -81,6 +81,22 @@ export interface McpFunctionEnvironment {
   readonly SPUR_MCP_OIDC_SCOPES: string;
 }
 
+/**
+ * The `provider-reconcile` function's environment (WP-810b): the API's database access, the pool
+ * and its console client, and the auth stack's name, whose status changes it accepts. No queue,
+ * table or bucket.
+ */
+export interface ProviderReconcileFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_AWS_REGION: string;
+  readonly SPUR_COGNITO_USER_POOL_ID: string;
+  readonly SPUR_COGNITO_CONSOLE_CLIENT_ID: string;
+  readonly SPUR_AUTH_STACK_NAME: string;
+  readonly SPUR_DATABASE_SECRET_ARN: string;
+  readonly SPUR_DATABASE_HOST: string;
+  readonly SPUR_DATABASE_CA_FILE: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -97,7 +113,7 @@ export interface SpurFunctionProps {
   readonly size: FunctionSize;
   /**
    * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
-   * the `migrate`, `analytics`, `pre-token-generation` or `mcp` environment.
+   * the `migrate`, `analytics`, `pre-token-generation`, `mcp` or `provider-reconcile` environment.
    */
   readonly environment: (
     | SpurFunctionEnvironment
@@ -105,6 +121,7 @@ export interface SpurFunctionProps {
     | AnalyticsFunctionEnvironment
     | PreTokenFunctionEnvironment
     | McpFunctionEnvironment
+    | ProviderReconcileFunctionEnvironment
   ) & {
     readonly [name: string]: string;
   };
