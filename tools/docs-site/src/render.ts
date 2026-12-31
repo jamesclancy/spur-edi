@@ -11,13 +11,15 @@ export interface Heading {
 /**
  * A link found in a page. `page` links point at another guide page (`path` relative to the guide
  * root, with an optional anchor); `anchor` links point into the same page; `external` links are
- * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text.
+ * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text;
+ * `planned` links point at a page marked planned (WP-901b) and render as text until it is written.
  */
 export type LinkRef =
   | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
   | { kind: 'anchor'; line: number; target: string; anchor: string }
   | { kind: 'external'; line: number; target: string }
   | { kind: 'dropped'; line: number; target: string }
+  | { kind: 'planned'; line: number; target: string; path: string }
   | { kind: 'invalid'; line: number; target: string; reason: string };
 
 export interface RenderedPage {
@@ -105,7 +107,12 @@ function decodeHref(href: string): string {
 }
 
 /** Classifies one link target and, for a page link, works out the href to render. */
-function classify(source: string, target: string, line: number): { ref: LinkRef; href?: string } {
+function classify(
+  source: string,
+  target: string,
+  line: number,
+  planned: ReadonlySet<string>,
+): { ref: LinkRef; href?: string } {
   const trimmed = target.trim();
   if (trimmed.startsWith('#')) {
     const anchor = decodeHref(trimmed.slice(1));
@@ -141,6 +148,7 @@ function classify(source: string, target: string, line: number): { ref: LinkRef;
   if (path === undefined) {
     return { ref: { kind: 'invalid', line, target, reason: 'leaves the guide' } };
   }
+  if (planned.has(path)) return { ref: { kind: 'planned', line, target, path } };
   const href = `${rawPath.replace(/\.md$/, '.html')}${hashAt === -1 ? '' : trimmed.slice(hashAt)}`;
   const ref: LinkRef =
     anchor === undefined
@@ -213,8 +221,15 @@ class GuideRenderer extends Renderer {
   }
 }
 
-/** Renders one guide page and collects its headings and links. */
-export function renderPage(source: string, markdown: string): RenderedPage {
+/**
+ * Renders one guide page and collects its headings and links. Links to a page in `planned` render
+ * as their text.
+ */
+export function renderPage(
+  source: string,
+  markdown: string,
+  planned: ReadonlySet<string> = new Set(),
+): RenderedPage {
   const tokens = new Lexer({ gfm: true }).lex(markdown);
   const slugger = new Slugger();
   const slugs = new WeakMap<Token, string>();
@@ -255,7 +270,7 @@ export function renderPage(source: string, markdown: string): RenderedPage {
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line);
+        const { ref, href } = classify(source, link.href, line, planned);
         links.push(ref);
         hrefs.set(token, href);
       }

@@ -140,7 +140,7 @@ with credentials of the tenant.
 
 ### Local twin
 
-There is no local twin yet (Q-339). The local worker does not register `ses-in`, so nothing polls
+There is no local twin yet. The local worker does not register `ses-in`, so nothing polls
 a `ses-in` channel locally, and the API's connection test refuses the `folder` setting with
 `CONFIG_INVALID` ("The ses-in folder is only for local runs"). To try mail inbound offline, use the GreenMail twins of
 [`imap`](#imap) and [`pop3`](#pop3): they split messages into attachments the same way.

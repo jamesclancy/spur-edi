@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # Synchronous validate and translate API
 
-This page is planned. WP-913 writes it.
+This page is not written yet.

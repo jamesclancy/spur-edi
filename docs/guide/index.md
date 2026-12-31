@@ -1,10 +1,7 @@
 # Spur user guide
 
 This guide is for the people who set up and run Spur: integration developers, onboarding
-specialists, tenant admins and self-hosters. It is written in Markdown in `docs/guide/` and built
-into a static site with `pnpm docs:build`. The operator runbooks stay in `docs/runbooks/`.
-
-Many pages are still planned; each one names the work package that writes it.
+specialists, tenant admins and self-hosters.
 
 ## Sections
 

@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # Starter kit
 
-This page is planned. WP-909 writes it.
+This page is not written yet.
