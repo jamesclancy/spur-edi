@@ -1,0 +1,249 @@
+import { readFile } from 'node:fs/promises';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { axeBlocking } from '../helpers.ts';
+import { passPresignedRequests, signIn } from './stack-helpers.ts';
+
+// WP-836 journeys of the visual mapper on the local stack (AC4), against the real API, worker and
+// console: (1) build the section 10 example on the canvas from a blank mapping with the keyboard
+// only, see its test cases pass and publish it (AC1); (2) edit one mapping line of the WP-207
+// section 10 sample (the seeded demo mapping DEMO-ORDERS-JSON) on the canvas and see its test case
+// pass, with axe on the Visual tab in both themes (AC2); (3) a viewer opens the canvas read-only.
+// Tagged e2e-stack. Controls are reached with focus(), as a Tab would, and used with keys only.
+
+const RUN = Date.now().toString(36).toUpperCase();
+const DEMO_MAPPING = '01940000-0000-7000-8000-000000001431';
+const CASES = new URL(
+  '../../../../packages/test-fixtures/mappings/samples/edifact-orders-to-json/cases/',
+  import.meta.url,
+);
+
+test.describe.configure({ mode: 'serial' });
+
+/** Focuses `target` and presses `key` (Enter by default): a keyboard press of a control. */
+async function press(target: Locator, key = 'Enter'): Promise<void> {
+  await target.focus();
+  await target.press(key);
+}
+
+/** Types into a text field from the keyboard. */
+async function type(page: Page, field: Locator, text: string): Promise<void> {
+  await field.focus();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type(text);
+}
+
+/** Picks an option of a closed native select with the arrow keys, by its label. */
+async function choose(page: Page, select: Locator, label: string): Promise<void> {
+  await select.focus();
+  const { index, current, value } = await select.evaluate((el, want) => {
+    const s = el as HTMLSelectElement;
+    const i = Array.from(s.options).findIndex((o) => o.label === want);
+    return { index: i, current: s.selectedIndex, value: s.options[i]?.value ?? '' };
+  }, label);
+  expect(index, `option ${label}`).toBeGreaterThanOrEqual(0);
+  const key = index > current ? 'ArrowDown' : 'ArrowUp';
+  for (let i = 0; i < Math.abs(index - current); i += 1) await page.keyboard.press(key);
+  await expect(select).toHaveValue(value);
+}
+
+/** Presses ArrowDown on the canvas until the focused node has `name`. */
+async function arrowTo(page: Page, name: string, max = 80): Promise<void> {
+  for (let i = 0; i < max; i += 1) {
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    if (focused === name) return;
+    await page.keyboard.press('ArrowDown');
+  }
+  throw new Error(`no node named ${name} in step order`);
+}
+
+/** Adds one of the WP-207 sample's cases to the open mapping through the test case dialog. */
+async function addCase(page: Page, id: string, withExpected: boolean): Promise<void> {
+  await press(page.getByRole('button', { name: 'Add test case' }));
+  const dialog = page.getByRole('dialog', { name: 'Add test case' });
+  await type(page, dialog.getByLabel('Name'), `${id} ${RUN}`);
+  // A file input opens the system picker, which Playwright stands in for.
+  await dialog.getByLabel('Input file').setInputFiles({
+    name: 'input.edi',
+    mimeType: 'application/octet-stream',
+    buffer: await readFile(new URL(`${id}/input.edi`, CASES)),
+  });
+  if (withExpected) {
+    await dialog.getByLabel('Expected output file').setInputFiles({
+      name: 'expected.json',
+      mimeType: 'application/json',
+      buffer: await readFile(new URL(`${id}/expected.json`, CASES)),
+    });
+  }
+  await type(
+    page,
+    dialog.getByLabel('Context fixture (JSON)'),
+    (await readFile(new URL(`${id}/ctx.json`, CASES), 'utf8')).trim(),
+  );
+  await press(dialog.getByRole('button', { name: 'Save test case' }));
+  await expect(dialog).toBeHidden();
+}
+
+async function openVisualTab(page: Page): Promise<void> {
+  await press(page.getByRole('tab', { name: 'Visual' }));
+  await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: 60_000 });
+}
+
+test('WP-836 AC1 AC4 @e2e-stack journey: build the section 10 example by keyboard and publish it', async ({
+  page,
+}) => {
+  test.setTimeout(10 * 60_000);
+  await passPresignedRequests(page);
+  await signIn(page, '/t/acme/config/mappings');
+  await press(page.getByRole('button', { name: 'New mapping' }));
+  const create = page.getByRole('dialog', { name: 'New mapping' });
+  await type(page, create.getByLabel('Code'), `VISUAL-${RUN}`);
+  await type(page, create.getByLabel('Name'), `Visual section 10 ${RUN}`);
+  await type(page, create.getByLabel('From message type'), 'ORDERS_D96A');
+  await type(page, create.getByLabel('To message type'), 'acme_order_v1');
+  await press(create.getByRole('button', { name: 'Create draft' }));
+  await page.waitForURL(/\/config\/mappings\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/draft v1/)).toBeVisible();
+
+  await addCase(page, 'po-7001', true);
+  await addCase(page, 'po-8100-three-lines', true);
+  await addCase(page, 'no-qty', false);
+
+  await openVisualTab(page);
+  const status = page.getByRole('region', { name: 'Mapping canvas' }).getByRole('status');
+  const stepForm = page.getByRole('form', { name: 'Add a step' });
+  const lineForm = page.getByRole('form', { name: 'Add a mapping line' });
+  const loopForm = page.getByRole('form', { name: 'Add a loop' });
+
+  // ctx.setBusinessRef(BGM 1004) and the order date formatted into a variable.
+  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Set the business reference');
+  await choose(page, stepForm.getByLabel('Business reference'), 'Input: BGM · 1004');
+  await press(stepForm.getByRole('button', { name: 'Add step' }));
+  await expect(status).toHaveText('Added a step: Set the business reference.');
+  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Format a date');
+  await type(page, stepForm.getByLabel('Variable name'), 'orderDate');
+  await choose(page, stepForm.getByLabel('Date', { exact: true }), 'Input: DTM · C507.2380');
+  await choose(page, stepForm.getByLabel('From format'), 'CCYYMMDD');
+  await choose(page, stepForm.getByLabel('To format'), 'ISO');
+  await press(stepForm.getByRole('button', { name: 'Add step' }));
+  await expect(status).toHaveText('Added a step: Format a date.');
+
+  // The header: an input field, the variable and a context value.
+  for (const [input, output] of [
+    ['BGM · 1004', 'header · orderNumber'],
+    ['orderDate', 'header · orderDate'],
+    ['Sending partner code', 'header · buyer.id'],
+  ] as const) {
+    await choose(page, lineForm.getByLabel('Input field'), input);
+    await choose(page, lineForm.getByLabel('Output field'), output);
+    await press(lineForm.getByRole('button', { name: 'Add mapping line' }));
+    await expect(status).toHaveText(`Added a mapping line from ${input} to ${output}.`);
+  }
+
+  // For each SG25: fail without an ordered quantity, then one line per item.
+  await type(page, loopForm.getByLabel('Loop item name'), 'sg');
+  await choose(page, loopForm.getByLabel('For each'), 'SG25');
+  await press(loopForm.getByRole('button', { name: 'Add loop' }));
+  await expect(status).toHaveText('Added a loop over SG25.');
+  const loop = await stepForm.getByLabel('Where').evaluate((el) =>
+    Array.from((el as HTMLSelectElement).options)
+      .map((o) => o.label)
+      .find((l) => l.endsWith(': for each SG25')),
+  );
+  expect(loop).toBeDefined();
+  await choose(page, stepForm.getByLabel('Step', { exact: true }), 'Fail when');
+  await choose(page, stepForm.getByLabel('Where'), loop as string);
+  await choose(page, stepForm.getByLabel('Value', { exact: true }), 'Input: SG25/QTY · C186.6060');
+  await choose(page, stepForm.getByLabel('Test'), 'is missing');
+  await type(page, stepForm.getByLabel('Tenant code'), 'NO_ORDER_QTY');
+  await type(page, stepForm.getByLabel('Message'), 'a line has no ordered quantity');
+  await press(stepForm.getByRole('button', { name: 'Add step' }));
+  await expect(status).toHaveText('Added a step: Fail when.');
+  for (const [input, output, filter] of [
+    ['SG25/LIN · 1082', 'lines/line · lineNumber', ''],
+    ['SG25/LIN · C212.7140', 'lines/line · item', ''],
+    ['SG25/QTY · C186.6060', 'lines/line · quantity', 'C186.6063=21'],
+  ] as const) {
+    await choose(page, lineForm.getByLabel('Input field'), input);
+    await choose(page, lineForm.getByLabel('Output field'), output);
+    await choose(page, lineForm.getByLabel('Where'), loop as string);
+    await type(page, lineForm.getByLabel('Only where (optional)'), filter);
+    await press(lineForm.getByRole('button', { name: 'Add mapping line' }));
+    await expect(status).toHaveText(`Added a mapping line from ${input} to ${output}.`);
+  }
+
+  // The canvas shows the result in step order, reachable by keyboard.
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await arrowTo(page, 'Step 7, output field: lines/line · quantity, in for each SG25');
+
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: 3 passed, 0 failed\./)).toBeVisible({ timeout: 60_000 });
+  await press(page.getByRole('button', { name: 'Publish', exact: true }));
+  const publish = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
+  await expect(publish.getByText(/^All 3 test cases pass\.$/)).toBeVisible();
+  await type(page, publish.getByLabel('Release notes'), `Built on the canvas ${RUN}`);
+  await press(publish.getByRole('button', { name: /^Publish version/ }));
+  await expect(page.getByText('Published version 1.')).toBeVisible();
+});
+
+test('WP-836 AC2 AC4 @e2e-stack journey: edit one line of the WP-207 sample on the canvas; its tests pass', async ({
+  page,
+}) => {
+  test.setTimeout(6 * 60_000);
+  await passPresignedRequests(page);
+  await signIn(page, `/t/acme/config/mappings/${DEMO_MAPPING}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await addCase(page, 'po-7001', true);
+  await openVisualTab(page);
+
+  // header.orderNumber reads BGM 1004 straight from the input instead of through `po`.
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await arrowTo(page, 'Step 2, read: BGM · 1004');
+  await page.keyboard.press('Space');
+  await arrowTo(page, 'Step 4, output field: header · orderNumber');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('m');
+  await expect(
+    page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
+  ).toBeVisible();
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(theme === 'dark');
+    await axeBlocking(page, `mapping studio, Visual tab (${theme})`);
+  }
+
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+  await press(page.getByRole('tab', { name: 'Code' }));
+  await expect(
+    page.locator('.view-line').filter({ hasText: "orderNumber: inn.value('BGM', '1004')," }),
+  ).toHaveCount(1);
+});
+
+test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-only', async ({
+  page,
+}) => {
+  await signIn(page, `/t/acme/config/mappings/${DEMO_MAPPING}`, 'viewer@spur.local');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await openVisualTab(page);
+  const canvas = page.getByRole('region', { name: 'Mapping canvas' });
+  await expect(canvas.getByRole('list', { name: 'Step order' })).toBeVisible();
+  for (const form of ['Add a mapping line', 'Add a loop', 'Add a step']) {
+    await expect(page.getByRole('form', { name: form })).toHaveCount(0);
+  }
+  await expect(canvas.getByRole('button', { name: /^(Move|Remove) step/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  // The keyboard moves around the canvas, and changes nothing.
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await arrowTo(page, 'Step 2, read: BGM · 1004');
+  await page.keyboard.press('Space');
+  await expect(canvas.getByRole('status')).toHaveText('The canvas is read-only.');
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+});

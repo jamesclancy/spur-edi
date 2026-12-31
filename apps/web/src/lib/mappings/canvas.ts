@@ -6,6 +6,8 @@
 // node knows its line, for "Edit in code". Order-bound calls (counters, state, setBusinessRef,
 // emit) are marked. Edits go through the graph library's operations, never through text.
 // Pure data; components/mappings/mapping-canvas.tsx only renders it.
+
+import type { StructureNode } from '@spur/grammar';
 import {
   addWrite,
   canMoveStep,
@@ -27,8 +29,8 @@ import {
   WRITE_METHODS,
 } from '@spur/mapping-graph';
 import { z } from 'zod';
-import type { StudioGrammars } from './docs';
-import { allHandles, type HandleData } from './handles';
+import type { SideGrammar, StudioGrammars } from './docs';
+import { allHandles, type HandleData, plainSteps } from './handles';
 
 export type CanvasKind =
   | 'read'
@@ -463,11 +465,68 @@ export function writeField(
   from: FieldAddress,
   to: FieldAddress,
   write?: StepPath,
+  repeat?: string,
 ): EditResult {
   const value = readField(graph, scope, from);
   if (isEditFailure(value)) return value;
-  const edit = { scope, to: { path: to.path, field: to.field }, value };
+  const edit = {
+    scope,
+    to: { path: to.path, field: to.field },
+    value,
+    ...(repeat === undefined ? {} : { repeat }),
+  };
   return addWrite(graph, write === undefined ? edit : { ...edit, write });
+}
+
+/**
+ * The repeating output group a new write in a loop adds once per item (WP-836, Q-1111): the first
+ * group above the record on `path` that may occur more than once, `lines` for `lines/line` in the
+ * section 10 JSON grammar. Undefined when only the record itself repeats, or without a grammar.
+ */
+export function repeatingGroup(g: SideGrammar | undefined, path: string): string | undefined {
+  const steps = plainSteps(path);
+  let level: readonly StructureNode[] = g?.resolved.grammar.structure ?? [];
+  for (let i = 0; i < steps.length - 1; i++) {
+    const node = level.find((n) => (n.group ?? n.record) === steps[i]);
+    if (!node) return undefined;
+    if ((node.max ?? 1) > 1) return steps.slice(0, i + 1).join('/');
+    level = node.children ?? [];
+  }
+  return undefined;
+}
+
+/** A qualifier filter as the keyboard form takes it: `C186.6063=21`. */
+const FILTER = z.string().regex(/^[A-Za-z0-9_.]+=[A-Za-z0-9_.-]+$/);
+
+/**
+ * `path` with a qualifier filter on its last step, `SG25/QTY[C186.6063=21]`, so the form can
+ * read the one QTY of a line that has several (WP-836 AC1). A filter the path syntax would not
+ * read as one is refused.
+ */
+export function withFilter(path: string, filter: string): string | EditResult {
+  if (!FILTER.safeParse(filter).success) {
+    return fail(`"${filter}" is not a filter such as C186.6063=21`);
+  }
+  return `${path}[${filter}]`;
+}
+
+/** The input nodes a loop can go over: every group and record of the input grammar. */
+export function loopOptions(
+  canvas: Canvas,
+  grammars: StudioGrammars = {},
+): Array<{ key: string; label: string }> {
+  const out = new Map<string, { key: string; label: string }>();
+  for (const n of canvas.nodes) {
+    if (n.kind === 'read' && n.address)
+      out.set(n.address.path, { key: n.address.path, label: n.address.path });
+  }
+  const g = grammars.from;
+  if (g) {
+    for (const h of allHandles(g, 'from')) {
+      if (h.kind !== 'field') out.set(h.path, { key: h.path, label: h.path });
+    }
+  }
+  return [...out.values()];
 }
 
 /**
