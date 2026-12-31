@@ -6,5 +6,5 @@ import { createDirectoryHandler } from './handler';
 const handle = createDirectoryHandler();
 
 self.onmessage = (event: MessageEvent<unknown>) => {
-  self.postMessage(handle(event.data));
+  void handle(event.data).then((response) => self.postMessage(response));
 };

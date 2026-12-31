@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { decodeCp437 } from '@spur/edifact-directory';
 import { zipSync } from 'fflate';
 
+/** The shared parser's two fixture folders: `TR..` names (d96a) and `ED..` names (d01b). */
 export type Release = 'D96A' | 'D01B';
 
 const FIXTURES = resolve(process.cwd(), '../../packages/edifact-directory/test/fixtures');
@@ -43,7 +44,7 @@ export function fixtureMembers(
 
 export const zip = (entries: Record<string, Uint8Array>): Uint8Array => zipSync(entries);
 
-/** Each member in a zip of its own, named by the archive UNECE ships it in. */
+/** Members grouped into one zip per archive, as `archiveOf` names them. */
 export function nested(
   members: Record<string, Uint8Array>,
   archiveOf: (member: string) => string,
@@ -56,12 +57,39 @@ export function nested(
   return Object.fromEntries([...archives].map(([name, content]) => [name, zip(content)]));
 }
 
-/** The archive a member ships in: `EDSD.01B` in `EDSD.ZIP`, messages in `EDMD.ZIP`/`TRMD.ZIP`. */
+/**
+ * An archive name for a member, from its own name and no release table: message files go in
+ * `MESSAGES.ZIP`, every other member in a zip named by its first word (`EDSD.ZIP`, `UNCL.ZIP`).
+ */
 export function archiveOf(member: string): string {
-  if (member.startsWith('D422')) return 'PART4_D.ZIP';
-  const message = /^[A-Z]{6}_D\.(\w+)$/.exec(member);
-  if (message) return message[1] === '96A' ? 'TRMD.ZIP' : 'EDMD.ZIP';
-  return `${member.split(/[.-]/)[0]}.ZIP`;
+  if (/^[A-Z]{6}_/.test(member)) return 'MESSAGES.ZIP';
+  return `${member.split(/[._-]/)[0]}.ZIP`;
+}
+
+/** Members of the `ED..` fixture split by suffix: its own files and the other-release ones. */
+export function split(
+  members: Record<string, Uint8Array>,
+  suffix: string,
+): { own: Record<string, Uint8Array>; other: Record<string, Uint8Array> } {
+  const pick = (own: boolean) =>
+    Object.fromEntries(Object.entries(members).filter(([n]) => n.endsWith(suffix) === own));
+  return { own: pick(true), other: pick(false) };
+}
+
+/**
+ * An invented release that no table knows, D.99Z, in the `ED..` naming style: the `TR..` fixture
+ * texts under `.99Z` names, with each message file's release changed to match (invented text).
+ */
+export function release99Z(): Record<string, Uint8Array> {
+  const members = fixtureMembers('D96A', (_, text) =>
+    text.replace('Release      : 96A', 'Release      : 99Z'),
+  );
+  return Object.fromEntries(
+    Object.entries(members).map(([name, bytes]) => [
+      name.replace(/^TR/, 'ED').replace(/\.96A$/, '.99Z'),
+      bytes,
+    ]),
+  );
 }
 
 export const file = (name: string, bytes: Uint8Array) => ({ name, bytes });

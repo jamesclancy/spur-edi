@@ -1,11 +1,16 @@
 // The console's side of the directory worker (WP-917). The worker, with fflate and the shared
 // parser in its chunk, starts on the first read. File bytes are transferred to it, not copied,
 // and never sent anywhere else. Replies carry the request id.
+import type { DiscoveryChoices } from '@spur/edifact-directory';
 import type { DirectoryRequest, DirectoryResponse } from './handler';
 import type { BuiltMessage, DirectoryRead } from './read';
 
 export interface DirectoryReader {
-  read(files: readonly File[]): Promise<DirectoryRead>;
+  /**
+   * Reads every picked file together: after a "needs files" result, pass the first pick and the
+   * added files; after a "choose" result, pass the same files and the user's choice.
+   */
+  read(files: readonly File[], choices?: DiscoveryChoices): Promise<DirectoryRead>;
   /** One message's grammar and code lists, from the last directory read. */
   build(messageType: string): Promise<BuiltMessage>;
   dispose(): void;
@@ -59,7 +64,7 @@ export function createDirectoryReader(): DirectoryReader {
   };
 
   return {
-    async read(files) {
+    async read(files, choices) {
       const picked = await Promise.all(
         files.map(async (file) => ({
           name: file.name,
@@ -67,7 +72,7 @@ export function createDirectoryReader(): DirectoryReader {
         })),
       );
       const response = await send(
-        (id) => ({ id, op: 'read', files: picked }),
+        (id) => ({ id, op: 'read', files: picked, ...(choices === undefined ? {} : { choices }) }),
         picked.map((file) => file.bytes.buffer),
       );
       return response.op === 'read' ? response.read : refused(errorOf(response));

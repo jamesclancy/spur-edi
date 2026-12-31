@@ -1,7 +1,7 @@
 // Limits for reading a UN/EDIFACT directory download in the browser (WP-917, REQ-CON-003). Every
 // limit is checked against the sizes an archive declares before anything is decompressed, and the
 // inflater then stops as soon as an entry would pass its declared size, so a lying header cannot
-// make the work exceed a limit either. A whole D.01B download unpacks to tens of megabytes.
+// make the work exceed a limit either. A whole published directory download unpacks to tens of megabytes.
 import { SpurError } from '@spur/domain';
 
 /** Total bytes the read may decompress, nested archives and their members together. */
@@ -42,15 +42,29 @@ export type RefusalReason =
   | 'entries'
   | 'depth'
   | 'ratio'
-  | 'unsafe-name'
-  | 'duplicate-name'
   | 'not-a-zip'
   | 'corrupt'
   | 'unsupported'
   | 'exe-without-zip'
-  | 'unknown-release'
-  | 'missing-members'
+  /** Discovery's refusals that no choice settles (WP-920). */
+  | 'duplicate-name'
+  | 'release-mismatch'
+  | 'choice-not-found'
+  | 'all-skipped'
   | 'parse-failed';
+
+/** Reasons the reader itself throws through `refuse`, as opposed to discovery's details. */
+const READER_REASONS: ReadonlySet<string> = new Set<RefusalReason>([
+  'total-bytes',
+  'entry-bytes',
+  'entries',
+  'depth',
+  'ratio',
+  'not-a-zip',
+  'corrupt',
+  'unsupported',
+  'exe-without-zip',
+]);
 
 const LIMIT_REASONS: ReadonlySet<RefusalReason> = new Set([
   'total-bytes',
@@ -71,7 +85,9 @@ export function refuse(reason: RefusalReason, message: string, file?: string): n
 export function refusalReason(error: unknown): RefusalReason | undefined {
   if (!(error instanceof SpurError)) return undefined;
   const reason = error.details?.reason;
-  return typeof reason === 'string' ? (reason as RefusalReason) : undefined;
+  return typeof reason === 'string' && READER_REASONS.has(reason)
+    ? (reason as RefusalReason)
+    : undefined;
 }
 
 /** Running totals over one read, so nested archives share the same budget. */

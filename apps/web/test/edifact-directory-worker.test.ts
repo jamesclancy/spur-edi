@@ -10,24 +10,25 @@ import {
   type DirectoryResponse,
 } from '../src/lib/grammars/edifact/handler';
 import { readDirectory } from '../src/lib/grammars/edifact/read';
-import { archiveOf, file, fixtureMembers, nested, zip } from './edifact-zip-helpers';
+import { archiveOf, file, fixtureMembers, nested, release99Z, zip } from './edifact-zip-helpers';
 
 const d96a = () => zip(nested(fixtureMembers('D96A'), archiveOf));
+const d99z = () => zip(nested(release99Z(), archiveOf));
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('WP-917 AC4 nothing goes over the network', () => {
-  it('WP-917 AC4 REQ-WEB-011 a read and a build call neither fetch nor XMLHttpRequest', () => {
+  it('WP-917 AC4 REQ-WEB-011 a read and a build call neither fetch nor XMLHttpRequest', async () => {
     const fetchSpy = vi.fn();
     const xhrSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     vi.stubGlobal('XMLHttpRequest', xhrSpy);
     const handle = createDirectoryHandler();
-    const read = handle({ id: 1, op: 'read', files: [file('d96a.zip', d96a())] });
+    const read = await handle({ id: 1, op: 'read', files: [file('d96a.zip', d96a())] });
     expect(read).toMatchObject({ id: 1, op: 'read', read: { kind: 'ok' } });
-    const built = handle({ id: 2, op: 'build', messageType: 'ZZMINI_D96A' });
+    const built = await handle({ id: 2, op: 'build', messageType: 'ZZMINI_D96A' });
     expect(built).toMatchObject({ id: 2, op: 'build', built: { messageType: 'ZZMINI_D96A' } });
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(xhrSpy).not.toHaveBeenCalled();
@@ -35,30 +36,46 @@ describe('WP-917 AC4 nothing goes over the network', () => {
 });
 
 describe('WP-917 the worker request handler', () => {
-  it('WP-917 invalid requests, a build before any read, and an unknown message are errors', () => {
+  it('WP-917 invalid requests, a build before any read, and an unknown message are errors', async () => {
     const handle = createDirectoryHandler();
-    expect(handle({ op: 'read' })).toMatchObject({ id: -1, op: 'error' });
-    expect(handle({ id: 1, op: 'build', messageType: 'ZZMINI_D96A' })).toEqual({
+    expect(await handle({ op: 'read' })).toMatchObject({ id: -1, op: 'error' });
+    expect(await handle({ id: 1, op: 'build', messageType: 'ZZMINI_D96A' })).toEqual({
       id: 1,
       op: 'error',
       message: 'no directory has been read yet',
     });
-    handle({ id: 2, op: 'read', files: [file('d96a.zip', d96a())] });
-    expect(handle({ id: 3, op: 'build', messageType: 'NOPE_D96A' })).toMatchObject({ op: 'error' });
-    expect(handle({ id: 4, op: 'clear' })).toEqual({ id: 4, op: 'clear' });
-    expect(handle({ id: 5, op: 'build', messageType: 'ZZMINI_D96A' })).toMatchObject({
+    await handle({ id: 2, op: 'read', files: [file('d96a.zip', d96a())] });
+    expect(await handle({ id: 3, op: 'build', messageType: 'NOPE_D96A' })).toMatchObject({
+      op: 'error',
+    });
+    expect(await handle({ id: 4, op: 'clear' })).toEqual({ id: 4, op: 'clear' });
+    expect(await handle({ id: 5, op: 'build', messageType: 'ZZMINI_D96A' })).toMatchObject({
       op: 'error',
     });
   });
 
-  it('WP-917 a refused read drops the earlier directory', () => {
+  it('WP-917 a refused read drops the earlier directory', async () => {
     const handle = createDirectoryHandler();
-    handle({ id: 1, op: 'read', files: [file('d96a.zip', d96a())] });
-    const refused = handle({ id: 2, op: 'read', files: [file('x.zip', new Uint8Array(10))] });
+    await handle({ id: 1, op: 'read', files: [file('d96a.zip', d96a())] });
+    const refused = await handle({ id: 2, op: 'read', files: [file('x.zip', new Uint8Array(10))] });
     expect(refused).toMatchObject({ read: { kind: 'refused', reason: 'not-a-zip' } });
-    expect(handle({ id: 3, op: 'build', messageType: 'ZZMINI_D96A' })).toMatchObject({
+    expect(await handle({ id: 3, op: 'build', messageType: 'ZZMINI_D96A' })).toMatchObject({
       op: 'error',
     });
+  });
+
+  it("WP-917 AC1b the read request passes the caller's choice to discovery", async () => {
+    const handle = createDirectoryHandler();
+    const files = [file('a.zip', d96a()), file('b.zip', d99z())];
+    expect(await handle({ id: 1, op: 'read', files })).toMatchObject({
+      read: { kind: 'choose', choice: 'release' },
+    });
+    expect(await handle({ id: 2, op: 'read', files, choices: { release: 'D99Z' } })).toMatchObject({
+      read: { kind: 'ok', release: 'D99Z' },
+    });
+    expect(
+      await handle({ id: 3, op: 'read', files, choices: { members: { nope: 'x' } } }),
+    ).toMatchObject({ id: -1, op: 'error' });
   });
 });
 
@@ -80,7 +97,10 @@ class FakeWorker {
     this.transfers.push(transfer);
     queueMicrotask(() => {
       if (FakeWorker.fail) this.onerror?.();
-      else this.onmessage?.({ data: this.handle(data) } as MessageEvent<DirectoryResponse>);
+      else
+        void this.handle(data).then((response) =>
+          this.onmessage?.({ data: response } as MessageEvent<DirectoryResponse>),
+        );
     });
   }
 
@@ -106,6 +126,12 @@ describe('WP-917 AC4 parsing runs in the worker', () => {
     expect(FakeWorker.made).toHaveLength(1);
     expect(String(FakeWorker.made[0]?.url)).toContain('directory.worker');
     expect(FakeWorker.made[0]?.transfers[0]).toHaveLength(1);
+    // A second pick reads again over every file, with the caller's choice.
+    const again = await reader.read([picked('a.zip', d96a()), picked('b.zip', d99z())], {
+      release: 'D96A',
+    });
+    expect(again).toMatchObject({ kind: 'ok', release: 'D96A' });
+    expect(FakeWorker.made).toHaveLength(1);
     const built = await reader.build('ZZMINI_D96A');
     expect(built.messageType).toBe('ZZMINI_D96A');
     await expect(reader.build('NOPE_D96A')).rejects.toThrow(/NOPE_D96A/);
@@ -161,11 +187,11 @@ const download = process.env.SPUR_EDIFACT_DOWNLOAD;
 describe('WP-917 AC6 a real download, only when one is named locally', () => {
   it.skipIf(download === undefined || download === '')(
     'WP-917 AC6 Q-1095 the local download lists its message types',
-    () => {
+    async () => {
       const files = (download as string)
         .split(',')
         .map((path) => file(basename(path), new Uint8Array(readFileSync(path))));
-      const { read } = readDirectory(files);
+      const { read } = await readDirectory(files);
       expect(read.kind).toBe('ok');
       if (read.kind === 'ok') expect(read.messages.length).toBeGreaterThan(0);
     },
