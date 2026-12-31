@@ -1975,6 +1975,9 @@ importers:
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@spur/worker':
+        specifier: workspace:*
+        version: link:../../apps/worker
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

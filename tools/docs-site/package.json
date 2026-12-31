@@ -26,6 +26,7 @@
     "@spur/mapping-sdk": "workspace:*",
     "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",

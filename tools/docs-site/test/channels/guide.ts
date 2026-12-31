@@ -188,3 +188,30 @@ export function exampleProblems(page: GuidePage): string[] {
   }
   return problems;
 }
+
+// --- Local twins -----------------------------------------------------------------------------
+
+/** A section claims a local twin when it mentions one and does not say there is none. */
+export const claimsLocalTwin = (text: string): boolean =>
+  /local twin/i.test(text) && !/no local twin/i.test(text);
+
+/**
+ * Problems with the local twin claims of type sections: a section may claim a twin only for a type
+ * the local worker registers, and a section for any other type must say it has no local twin.
+ */
+export function twinClaimProblems(
+  sections: readonly { type: string; text: string }[],
+  registered: readonly string[],
+): string[] {
+  const problems: string[] = [];
+  for (const { type, text } of sections) {
+    const claims = claimsLocalTwin(text);
+    if (claims && !registered.includes(type)) {
+      problems.push(`${type}: claims a local twin, but the local worker does not register it`);
+    }
+    if (!registered.includes(type) && !/no local twin/i.test(text)) {
+      problems.push(`${type}: the local worker does not register it; say it has no local twin`);
+    }
+  }
+  return problems;
+}

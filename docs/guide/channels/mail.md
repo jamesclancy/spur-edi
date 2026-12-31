@@ -131,8 +131,7 @@ other mail types. Settings: [inbound](../reference/channels/ses-in.md#ses-in-in)
 [`allowedSenders`](../reference/channels/ses-in.md#ses-in-in-allowedSenders) lists the sender
 addresses, or whole domains written as `@partner.example`, whose mail is read; mail from anyone
 else is skipped and remembered. The post-action is `delete` or `leave`. The messages come from
-[`inboxPrefix`](../reference/channels/ses-in.md#ses-in-in-inboxPrefix) in the inbox bucket, or,
-for local development, from `folder`.
+[`inboxPrefix`](../reference/channels/ses-in.md#ses-in-in-inboxPrefix) in the inbox bucket.
 
 ### Secrets
 
@@ -141,16 +140,10 @@ with credentials of the tenant.
 
 ### Local twin
 
-The local twin is a folder of raw messages: set `folder` to an absolute path and drop raw messages
-(`.eml` files) into it.
-
-```json ses-in in
-{
-  "folder": "/home/dev/spur-mail/ses-in",
-  "allowedSenders": ["@partner.example", "orders@other.example"],
-  "postAction": "delete"
-}
-```
+There is no local twin yet (Q-339). The local worker does not register `ses-in`, so nothing polls
+a `ses-in` channel locally, and the API's connection test refuses the `folder` setting with
+`CONFIG_INVALID` ("The ses-in folder is only for local runs"). To try mail inbound offline, use the GreenMail twins of
+[`imap`](#imap) and [`pop3`](#pop3): they split messages into attachments the same way.
 
 ### Under runtime aws
 

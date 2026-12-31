@@ -276,8 +276,10 @@ Family endpoint, which has Elastic IPs of its own.
 
 ## Runtimes and local twins {#runtimes}
 
-Every channel type has a local twin, so a whole flow runs offline under runtime `local`: the
-Compose stack in `docker/compose.yaml` starts an S3-compatible server, an SFTP server, an FTP
-server, Mailpit and GreenMail, and the partner simulator (`pnpm sim`) plays the trading
-partners. The twins listen on `localhost` only and use the committed `dev-only` credentials. Each
-type section names its twin and what changes under runtime `aws`.
+Every channel type except `sftp-server` and `ses-in` has a local twin, so a whole flow runs
+offline under runtime `local`: the local worker registers those types, the Compose stack in
+`docker/compose.yaml` starts an S3-compatible server, an SFTP server, an FTP server, Mailpit and
+GreenMail, and the partner simulator (`pnpm sim`) plays the trading partners. The twins listen on `localhost` only and use the committed `dev-only` credentials. Each
+type section names its twin and what changes under runtime `aws`. The local worker does not
+register [`sftp-server`](sftp.md#sftp-server) or [`ses-in`](mail.md#ses-in); their sections say
+what to use instead.

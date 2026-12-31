@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FILENAME_PLACEHOLDERS, renderFilename } from '@spur/channels';
 import { isSpurError } from '@spur/domain';
 import { createFormRegistry } from '@spur/form-schemas/registry';
+import { buildLocalChannelRegistry } from '@spur/worker/local';
 import { afterAll, describe, expect, it } from 'vitest';
 import { channelAnchor } from '../src/reference/generate.ts';
 import { resolveRelative } from '../src/render.ts';
@@ -24,6 +25,7 @@ import {
   sectionText,
   settingsExamples,
   tableRows,
+  twinClaimProblems,
 } from './channels/guide.ts';
 
 const guideDir = fileURLToPath(new URL('../../../docs/guide', import.meta.url));
@@ -152,6 +154,45 @@ describe('WP-905 every channel type has a guide section', () => {
         registry.parseSettings(example.type, example.direction, JSON.parse(example.body));
       expect(parse, `${example.page} ${example.type} ${example.direction}`).not.toThrow();
     }
+  });
+});
+
+describe('WP-905 local twins match the local worker', () => {
+  /** The types the local worker registers under runtime `local`; its adapters never run here. */
+  const unused = (): never => {
+    throw new Error('The local twin test never connects');
+  };
+  const localTypes = buildLocalChannelRegistry('local', unused)
+    .types()
+    .map((t) => t.type);
+  const sections = SECTION_11_TYPES.map((type) => ({ type, text: typeSection(type)?.text ?? '' }));
+
+  it('WP-905 AC5 a section claims a local twin only for a type the local worker registers', () => {
+    expect(localTypes).toContain('sftp');
+    expect(localTypes).not.toContain('ses-in');
+    expect(twinClaimProblems(sections, localTypes)).toEqual([]);
+  });
+
+  it('WP-905 AC5 the runtimes section names every type without a local twin', () => {
+    const runtimes = sectionText(index.text, 'runtimes') ?? '';
+    expect(runtimes).not.toMatch(/^Every channel type has a local twin/m);
+    for (const type of SECTION_11_TYPES.filter((t) => !localTypes.includes(t))) {
+      expect(runtimes, type).toContain(`\`${type}\``);
+    }
+  });
+
+  it('WP-905 AC5 the twin check refuses a claimed twin for an unregistered type', () => {
+    const claimed = [{ type: 'ses-in', text: '### Local twin\n\nThe local twin is a folder.' }];
+    expect(twinClaimProblems(claimed, ['imap'])).toEqual([
+      'ses-in: claims a local twin, but the local worker does not register it',
+      'ses-in: the local worker does not register it; say it has no local twin',
+    ]);
+    expect(
+      twinClaimProblems([{ type: 'ses-in', text: 'There is no local twin yet.' }], []),
+    ).toEqual([]);
+    expect(
+      twinClaimProblems([{ type: 'imap', text: 'The local twin is GreenMail.' }], ['imap']),
+    ).toEqual([]);
   });
 });
 
