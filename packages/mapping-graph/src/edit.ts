@@ -627,7 +627,8 @@ export type WriteState =
 /**
  * Whether the output field `to` is already set by the write a drop in `scope` would join (the
  * step `write` when given, as `addWrite` chooses it), and its current value. A field no step of
- * the scope sets, or that the write sets only inside an expression (SPEC-Q-1196), is not mapped.
+ * the scope sets, or that the write sets only inside an expression, is not mapped (Q-1196,
+ * decided 2026-12-31: the new line overrides it at run time).
  */
 export function writeState(
   graph: MappingGraph,

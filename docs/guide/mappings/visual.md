@@ -93,10 +93,12 @@ current value: that call no longer runs." Combining keeps the current value, so 
 Either way, every other step keeps its text and its place.
 
 Some drops are refused before the dialog opens, with the reason in the status line. That happens
-when the field's own value holds other fields (a composite or repeats), when the step passes its
-fields as an expression, when the new value uses a name that is not visible there, or when the
-mapping writes more than one output document. Change those steps in the Code tab. Users with the
-Viewer role cannot drop fields, so they never see the dialog.
+when the field's own value holds other fields (a composite or repeats), when a step inside a loop
+passes its fields as an expression, when the new value uses a name that is not visible there, or
+when the mapping writes more than one output document. Change those steps in the Code tab. Outside
+a loop, a step that passes its fields as an expression is left as it is, and a separate line right
+after it writes the field. Users with the Viewer role cannot drop fields, so they never see the
+dialog.
 
 ## Reordering steps
 

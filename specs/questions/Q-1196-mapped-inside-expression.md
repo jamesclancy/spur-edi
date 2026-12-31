@@ -3,7 +3,7 @@
 - Raised by: Builder (WP-922), 2026-12-31
 - Spec: REQ-WEB-024; WP-922 deliverable 1 (`writeState` "says whether the target field is mapped in
   that write and returns its current value"); Q-1011 review round 2 (the separate `set`); Q-1171
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -28,10 +28,17 @@ refused. Should WP-922's dialog also appear for these drops?
 ## Conservative reading taken
 
 Option 1: the dialog shows only what the canvas knows, combine always has a real current value,
-and no existing behaviour changes. Marked `SPEC-Q-1196` in `packages/mapping-graph/src/edit.ts`
+and no existing behaviour changes. Marked `SPEC-Q-1196` (now `Q-1196`, decided) in `packages/mapping-graph/src/edit.ts`
 (`writeState`). The canvas does not draw an output field node for a field held in an expression,
 so only the "Add a mapping line" form and the M command can reach this case.
 
 ## Decision needed
 
 Before the P9 visual mapper is released to users.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31: option 1, "Accept: not mapped". A field the write sets
+only inside an expression does not count as mapped, so no dialog opens; the new line overrides it
+at run time (Q-1011's separate `set` in `map`'s body, a refusal in a loop). A later package could
+detect nested writes.

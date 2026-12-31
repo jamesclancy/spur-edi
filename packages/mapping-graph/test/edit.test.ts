@@ -1256,7 +1256,7 @@ describe('WP-922 a drop on a mapped field: writeState, replace and combine', () 
     ]) {
       expect(isEditFailure(writeState(g, edit) as EditResult), JSON.stringify(edit)).toBe(true);
     }
-    // SPEC-Q-1196 a field passed inside an expression has no value the canvas can show.
+    // Q-1196 (decided): a field passed inside an expression is not mapped.
     const expr = graphOf(
       mapping(
         "    const b = { id: 'A' };\n    const out = ctx.newDoc();\n    out.set('header', { buyer: b });\n    return out;",
