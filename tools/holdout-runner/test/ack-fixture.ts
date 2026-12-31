@@ -18,6 +18,7 @@ import {
   routeOutbound,
 } from '@spur/db/schema';
 import { demoRouteInput } from '@spur/worker/local';
+import { parse } from 'yaml';
 import { createScenarioTenant } from '../src/local/target.ts';
 
 // A tenant of its own with a passthrough route (WP-314g AC3 and AC6, WP-314o AC1): RETAILCO's
@@ -25,9 +26,13 @@ import { createScenarioTenant } from '../src/local/target.ts';
 // which acknowledges our files, gets the passed-through ORDERS on leg 1. Its channels are
 // `localdir`: `ack-in`, `ack-out` and `ack-contrl`.
 
-const CONTRL_22 = JSON.parse(
+// The invented CONTRL test grammar (Q-1095).
+const CONTRL_22 = parse(
   readFileSync(
-    new URL('../../../packages/grammar-packs/edifact/CONTRL/CONTRL_22.json', import.meta.url),
+    new URL(
+      '../../../packages/grammar-packs/test-grammars/edifact/CONTRL_22.yaml',
+      import.meta.url,
+    ),
     'utf8',
   ),
 ) as Record<string, unknown>;

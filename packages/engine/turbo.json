@@ -6,7 +6,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/grammar-packs/samples/**",
-        "$TURBO_ROOT$/packages/grammar-packs/edifact/CONTRL/**"
+        "$TURBO_ROOT$/packages/grammar-packs/test-grammars/**"
       ]
     }
   }

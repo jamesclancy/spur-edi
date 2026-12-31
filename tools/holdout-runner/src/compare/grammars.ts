@@ -77,11 +77,12 @@ export function generatedPackRoots(env: NodeJS.ProcessEnv = process.env): string
 // SPEC-Q-415 point 5: the shared packs are the @spur/grammar-packs files.
 /**
  * The shared packs as a grammar source, read on first lookup of a message type: a generated
- * UN/EDIFACT directory pack (found in `roots`, Q-1095) and CONTRL, then the sample grammars (the
- * order apps/cli uses, SPEC-Q-242). A directory message type with no generated pack is missing.
+ * UN/EDIFACT directory pack (found in `roots`, Q-1095) and the invented CONTRL test grammar, then
+ * the sample grammars (the order apps/cli uses, SPEC-Q-242). A directory message type with no
+ * generated pack is missing.
  */
 export function packSource(roots: readonly string[] = generatedPackRoots()): GrammarSource {
-  const contrl = packDir('edifact/CONTRL/manifest.json');
+  const contrl = packDir('test-grammars/edifact/CONTRL_22.yaml');
   const cache = new Map<string, GrammarDocument[]>();
   let samples: { dir: string; list: SampleEntry[] } | undefined;
   const load = (editype: Editype, messageType: string): GrammarDocument[] => {
@@ -95,10 +96,13 @@ export function packSource(roots: readonly string[] = generatedPackRoots()): Gra
         release === undefined
           ? undefined
           : roots.map((r) => join(r, release)).find((d) => existsSync(join(d, 'manifest.json')));
-      for (const dir of generated === undefined ? [contrl] : [generated, contrl]) {
-        const file = join(dir, `${messageType}.json`);
+      if (generated !== undefined) {
+        const file = join(generated, `${messageType}.json`);
         if (existsSync(file)) docs.push(parseGrammar(readFileSync(file, 'utf8'), 'json'));
       }
+      // Q-1095: CONTRL is the invented test grammar, the same structure in Spur's own wording.
+      const invented = join(contrl, `${messageType}.yaml`);
+      if (existsSync(invented)) docs.push(parseGrammar(readFileSync(invented, 'utf8'), 'yaml'));
     }
     if (docs.length === 0) {
       if (samples === undefined) {
