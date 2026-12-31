@@ -13,6 +13,7 @@ import { compileTenantConfig } from '@spur/config-compiler';
 import {
   createDbClient,
   type DbClient,
+  DEMO_CODES,
   DEMO_IDS,
   generateApiKeyFor,
   hashApiKey,
@@ -1091,7 +1092,7 @@ describe('WP-837 set E on the local stack', () => {
               do: 'sync',
               endpoint: 'translate',
               file: 'inbound/orders.edi',
-              route: 'DEMO-ORDERS-JSON',
+              route: DEMO_CODES.route,
               as: 'operator',
               expect: { outputs: [{ file: 'expected/order.json', compare: 'semantic' }] },
             },
