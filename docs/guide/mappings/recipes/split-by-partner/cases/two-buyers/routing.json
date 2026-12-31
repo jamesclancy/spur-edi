@@ -1,0 +1,6 @@
+{
+  "documents": [
+    { "toPartner": "CORNER", "businessRef": "PO-8001" },
+    { "toPartner": "HILLTOP", "businessRef": "PO-8002" }
+  ]
+}

@@ -1,0 +1,21 @@
+[
+  {
+    "header": {
+      "orderNumber": "PO-8001",
+      "orderDate": "2026-12-21",
+      "buyer": { "name": "Corner Shop" }
+    },
+    "lines": [{ "lineNumber": 1, "item": "WIDGET-9", "quantity": 4 }]
+  },
+  {
+    "header": {
+      "orderNumber": "PO-8002",
+      "orderDate": "2026-12-21",
+      "buyer": { "name": "Hilltop Stores" }
+    },
+    "lines": [
+      { "lineNumber": 1, "item": "GADGET-3", "quantity": 2 },
+      { "lineNumber": 2, "item": "WIDGET-9", "quantity": 1 }
+    ]
+  }
+]

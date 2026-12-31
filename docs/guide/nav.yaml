@@ -20,6 +20,16 @@ sections:
     pages:
       - mappings/index.md
       - mappings/visual.md
+      - mappings/recipes/header-and-lines/index.md
+      - mappings/recipes/required-and-defaults/index.md
+      - mappings/recipes/dates-and-decimals/index.md
+      - mappings/recipes/code-lists/index.md
+      - mappings/recipes/counters/index.md
+      - mappings/recipes/state-store/index.md
+      - mappings/recipes/split-by-partner/index.md
+      - mappings/recipes/skip-and-fail/index.md
+      - mappings/recipes/chaining/index.md
+      - mappings/recipes/lib-and-hooks/index.md
   - title: Grammars
     pages:
       - grammars/index.md
