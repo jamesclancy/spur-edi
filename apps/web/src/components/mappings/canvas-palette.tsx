@@ -526,6 +526,7 @@ export function useFunctionPalette({
             <div
               key={edge.id}
               data-palette-target={key}
+              data-label={`${from.label} → ${to.label}`}
               data-drop={state}
               aria-hidden="true"
               title={refusals.get(key) ?? undefined}

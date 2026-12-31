@@ -14,6 +14,10 @@ import { passPresignedRequests, signIn } from './stack-helpers.ts';
 // WP-922 AC8: drop a field on a mapped field (a connection from its read handle) and replace it,
 // then combine another; do the same with the form by keyboard only; cancel and see no change; save
 // and see the tests run, with axe on the dialog in both themes; the viewer gets no dialog.
+// WP-923 AC7: drag "Format a date" onto the edge into the order date's fmt.date, set the format,
+// save and see the test cases run; drag "Look up a code" onto an output field and pick a code list;
+// insert a counter with place mode by keyboard only; axe with the palette, place mode and the form
+// open in both themes; the viewer sees no palette.
 // Tagged e2e-stack. Controls are reached with focus(), as a Tab would, and used with keys only.
 
 const RUN = Date.now().toString(36).toUpperCase();
@@ -412,6 +416,93 @@ test('WP-922 AC8 @e2e-stack journey: replace and combine a mapped field by drop 
   ).toHaveCount(1);
 });
 
+test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag and by place mode', async ({
+  page,
+}) => {
+  test.setTimeout(6 * 60_000);
+  await passPresignedRequests(page);
+  await signIn(page, `/t/acme/config/mappings/${DEMO_MAPPING}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await addCase(page, 'po-7001', true);
+  await openVisualTab(page);
+  const canvas = page.getByRole('region', { name: 'Mapping canvas' });
+  const palette = canvas.getByRole('complementary', { name: 'Functions' });
+  const status = page.locator('section[aria-label="Mapping canvas"] [role="status"]');
+  await expect(palette.getByRole('button', { name: /^Insert… / })).toHaveCount(8);
+  await axeBothThemes(page, 'mapping studio, the function palette');
+  const node = (name: string) => canvas.locator(`.react-flow__node[aria-label="${name}"]`);
+  /** Picks up a palette function with the mouse and moves it until `to` shows, then over it. */
+  const dragFunction = async (label: string, to: () => Locator) => {
+    const from = palette.getByRole('button', { name: `Drag ${label}` });
+    const a = await from.boundingBox();
+    if (!a) throw new Error(`no ${label} in the palette`);
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2 + 20, { steps: 4 });
+    await expect(status).toHaveText(new RegExp(`^Picked up ${label}\\.`));
+    const b = await to().boundingBox();
+    if (!b) throw new Error('no drop target');
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+
+  // Format a date onto the edge from the order date read into fmt.date (step 4). CCYYMMDD to
+  // CCYYMMDD keeps the date as it is, so the sample's test case still passes.
+  await dragFunction('Format a date', () =>
+    canvas.locator('[data-palette-target][data-label="DTM[C507.2005=137] · C507.2380 → fmt.date"]'),
+  );
+  const date = page.getByRole('dialog', { name: 'Insert Format a date' });
+  await expect(date).toBeVisible();
+  await expect(date).toContainText("inn.value('DTM[C507.2005=137]', 'C507.2380')");
+  await choose(page, date.getByLabel('From format'), 'CCYYMMDD');
+  await choose(page, date.getByLabel('To format'), 'CCYYMMDD');
+  await expect(date.getByTestId('palette-line')).toContainText(
+    "ctx.fmt.date(ctx.fmt.date(inn.value('DTM[C507.2005=137]', 'C507.2380'), 'CCYYMMDD', 'CCYYMMDD'), 'CCYYMMDD', 'ISO')",
+  );
+  await axeBothThemes(page, 'mapping studio, the palette form open');
+  await press(date.getByRole('button', { name: 'Insert' }));
+  await expect(status).toHaveText('Inserted Format a date into step 4: header · orderDate.');
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: \d+ passed, \d+ failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // Look up a code onto an output field: the whole value is its key; pick a code list.
+  await dragFunction('Look up a code', () => node('Step 4, output field: header · orderNumber'));
+  const lookup = page.getByRole('dialog', { name: 'Insert Look up a code' });
+  await choose(
+    page,
+    lookup.getByLabel('Code list'),
+    'UN/EDIFACT D.96A 1001 (demo subset) (edifact_1001)',
+  );
+  await expect(lookup.getByTestId('palette-line')).toContainText(
+    "orderNumber: ctx.codes.lookup('edifact_1001', ",
+  );
+  await press(lookup.getByRole('button', { name: 'Insert' }));
+  await expect(status).toHaveText('Inserted Look up a code into step 4: header · orderNumber.');
+
+  // A counter with place mode, by keyboard only: Insert…, Enter on an output field, the form,
+  // then WP-922's dialog, since the field is mapped.
+  await press(palette.getByRole('button', { name: 'Insert… Next counter number' }));
+  await expect(status).toHaveText(/^Place mode for Next counter number: /);
+  await axeBothThemes(page, 'mapping studio, place mode');
+  await arrowTo(page, 'Step 9, output field: lines/line · lineNumber, in for each SG25');
+  await page.keyboard.press('Enter');
+  const counter = page.getByRole('dialog', { name: 'Insert Next counter number' });
+  await type(page, counter.getByLabel('Counter key'), `journey-${RUN}`);
+  await expect(counter).toContainText('Order-bound (counter journey-');
+  await press(counter.getByRole('button', { name: 'Insert' }));
+  const ask = page.getByRole('dialog', { name: 'lines/line · lineNumber is already mapped' });
+  await press(ask.getByRole('button', { name: 'Replace' }));
+  await expect(status).toHaveText(
+    'Replaced lines/line · lineNumber in step 9 with Next counter number.',
+  );
+  await press(page.getByRole('tab', { name: 'Code' }));
+  await expect(
+    page.locator('.view-line').filter({ hasText: "lineNumber: ctx.counters.next('journey-" }),
+  ).toHaveCount(1);
+});
+
 test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-only', async ({
   page,
 }) => {
@@ -428,6 +519,8 @@ test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-
   await expect(canvas.getByRole('button', { name: /^Move to: step/ })).toHaveCount(0);
   await expect(canvas.locator('[data-grip]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  // WP-923 AC7: no function palette.
+  await expect(canvas.getByRole('complementary', { name: 'Functions' })).toHaveCount(0);
   // The keyboard moves around the canvas, and changes nothing.
   await page.locator('.react-flow__node[tabindex="0"]').focus();
   await arrowTo(page, 'Step 2, read: BGM · 1004');

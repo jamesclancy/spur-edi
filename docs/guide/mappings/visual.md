@@ -100,6 +100,52 @@ a loop, a step that passes its fields as an expression is left as it is, and a s
 after it writes the field. Users with the Viewer role cannot drop fields, so they never see the
 dialog.
 
+## Function palette
+
+Beside the canvas, the **Functions** palette lists every function the canvas can add, in three
+groups. Drop one on a mapping line and it wraps the value that line writes: the old value becomes
+the function's input, inside the same step.
+
+| Function | What it prints | Where it can be dropped |
+| --- | --- | --- |
+| Format a date | `ctx.fmt.date(value, 'CCYYMMDD', 'ISO')`, with the two formats you pick | An edge or an output field |
+| Round a decimal | `ctx.fmt.decimal(value, 2)`, with the places you type | An edge or an output field |
+| Pad text | `ctx.fmt.pad(value, 10, '0')`, with the length, pad character and side you choose | An edge or an output field |
+| Look up a code | `ctx.codes.lookup('units', value)`, with the code list and column you pick | An edge or an output field |
+| Look up a code in reverse | `ctx.codes.reverse('units', value)` | An edge or an output field |
+| Look up a code that must exist | `ctx.codes.require('units', value)`; the run fails when the code is not in the list | An edge or an output field |
+| Next counter number | `ctx.counters.next('orders')`, with the key, padding and reset you choose | An output field only |
+| Read saved state | `ctx.state.get('orders', value)`, with the namespace you type | An edge or an output field |
+
+**Dropping on an edge** wraps exactly the input that edge stands for. For example, drop **Format a
+date** on the edge from `DTM[C507.2005=137] · C507.2380` into `fmt.date`, and only that read goes
+inside the new call. Edges into a variable work the same way, and wrap the variable's value. While
+you drag a function, each edge that can take it shows a round drop zone at its middle.
+
+**Dropping on an output field** wraps the field's whole value. **Next counter number** takes no
+input, so it becomes the field's value instead. A field a step already sets asks first, as
+described in "Dropping on a mapped field" above. On an edge it is refused, and the status line says
+why.
+
+While you drag, the targets that can take the function are highlighted and the rest are dimmed.
+Point at a dimmed target and it says why it can't take the function, for example "ctx.fmt.date
+takes text, and that value is a number." A value that may be missing gets `?? ''` where the
+function needs text, such as the key of a code lookup. A decimal read becomes text for **Round a
+decimal**.
+
+After a drop, a small form opens. It has the function's settings, the input it will wrap and the
+line it will print. Nothing changes until you press **Insert**; **Cancel** or Escape leaves the
+draft as it was. **Next counter number** and **Read saved state** are order-bound, so the form
+also says which step they run in, for example "Order-bound (counter orders): it runs in step 4, in
+step order." The function always runs in the step it was dropped on, and every other step keeps
+its text and its place.
+
+**Without dragging.** Each function has an **Insert…** button. It starts place mode, and the status
+line says so. Then click or tap an output field on the canvas, or move to one with the arrow keys
+and press Enter. The form then asks which input to wrap: the whole value, or one of its inputs.
+Escape leaves place mode. The palette's buttons are in the tab order, so the whole palette works
+from the keyboard. Users with the Viewer role don't see the palette.
+
 ## Reordering steps
 
 Order is behaviour, so the canvas moves a step only to places where the mapping still does the
