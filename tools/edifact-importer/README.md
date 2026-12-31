@@ -2,8 +2,9 @@
 
 Reads the UNECE UN/EDIFACT directory files and generates one grammar per message plus the code
 lists (WP-111, REQ-GRM-011). The importer keeps the CLI, the downloads, the checksums, the ZIP
-reading and the file writing; the release configurations, the parsing and the generation live in
-`packages/edifact-directory`, which has no I/O and runs in a browser too (WP-915).
+reading and the file writing; discovery, the known-release metadata, the parsing and the
+generation live in `packages/edifact-directory`, which has no I/O and runs in a browser too
+(WP-915, WP-920).
 
 **Spur does not ship any generated directory pack** (Q-1095). The UNECE directory licence does not
 allow modifying the directory and distributing it, and a generated pack copies its names,
@@ -12,61 +13,92 @@ machine that uses it. Neither the UNECE files nor the generated pack are ever co
 download cache `tools/edifact-importer/.cache/` and every `packages/grammar-packs/edifact/<release>/`
 folder (such as `D96A/`) are git-ignored.
 
-## Generating the D96A pack
+## How the import finds the directory
 
-Download the D.96A release in a browser from the UNECE D.96A directory page, put the files in one
-folder and import from there:
+The import does not need to know the release in advance. Discovery in
+`packages/edifact-directory` (`discoverDirectory`, WP-920) reads every member of the download and
+decides which one fills which role from its name:
+
+| Role | Member names |
+| --- | --- |
+| segment, composite, element directory | `TRSD`, `TRCD`, `TRED` (older releases) or `EDSD`, `EDCD`, `EDED` (newer), each `.<release>` |
+| message directory (optional) | `TRMD.<release>` or `EDMD.<release>` |
+| message files | `<TYPE>_<version>.<release>`, e.g. `ORDERS_D.96A` |
+| code lists | `UNCL.<release>` or `UNCL-<n>.<release>` |
+| syntax rules (UNH, UNT, UNS) | `D422_<version>.<release>`, usually in `PART4_D.ZIP` or `PART4.ZIP` |
+| service code list | `UNSL.<release>`, usually in `UNSL.ZIP` |
+
+The release comes from the message files' names (`_D.01B` is release `D01B`). The directories and
+code lists must carry the same suffix, and each message file's own `Version` and `Release` must
+match it. Archives inside the download are unpacked, nested ones too, up to
+`MAX_ARCHIVE_DEPTH` levels. The interactive directory (`IDSD`, `IDCD`, `IDED`, `IDMD` members, and
+everything inside an `ID..` archive) is never read; `PKUNZIP.EXE` is never run.
+
+Nothing is guessed. The import stops with a typed error when:
+
+- a role has no candidate (`NOT_FOUND`): the message names the role, the names it accepts and the
+  archive that usually holds it;
+- a role has two candidates, or the directories carry another release's suffix (`CONFLICT`): the
+  message lists the candidates and where each came from;
+- the message files belong to two releases (for example a whole D.96A download next to a D.01B
+  one): add `--release <id>` to choose one;
+- a message file says another version or release than its name;
+- every message uses a segment that no file defines, which points at a missing segment directory.
+
+A message that uses a segment no file defines is left out and listed in the manifest's `skipped`;
+the rest of the directory is imported.
+
+## Generating a pack
+
+Download the release in a browser from its UNECE directory page and import the folder, or the
+release zip itself:
 
 ```sh
-pnpm --filter @spur/edifact-importer run import -- --release D96A --source ~/Downloads/d96a
+pnpm --filter @spur/edifact-importer run import -- --source ~/Downloads/d96a
+pnpm --filter @spur/edifact-importer run import -- --source ~/Downloads/d96a.zip
+pnpm --filter @spur/edifact-importer run import -- --help
 ```
 
-This writes the pack to `packages/grammar-packs/edifact/D96A/`, with its `manifest.json`. Add
-`--out <folder>` to write it somewhere else. `run` is needed because `import` is also a built-in
-pnpm command (Q-211). The folder holds the files as UNECE publishes them; the import reads
-`TRMD.ZIP` (messages), `TRSD.ZIP` (segments), `TRCD.ZIP` (composites), `TRED.ZIP` (data
-elements), `UNCL.ZIP` and `UNSL.ZIP` (code lists) and `PART4_D.ZIP` (syntax rules, for UNH, UNT and
-UNS). `AUDIT-D.96A`, `CONTENTD.96A`, `D100_D.96A`, `PART2_D.ZIP`, `PART3_D.ZIP` and `README.TXT`
-are checked when present and otherwise not needed.
+This writes the pack to `packages/grammar-packs/edifact/<release>/` (for example `D96A/`), with its
+`manifest.json`. Add `--out <folder>` to write it somewhere else, and `--release <id>` when the
+files hold more than one release. `run` is needed because `import` is also a built-in pnpm command
+(Q-211). The manifest lists every top-level source file with its SHA-256, and marks as `required`
+the ones that supplied a role.
 
-Or let the fetch script download the release into the cache, check it and import it into the
-same default folder (unece.org often refuses automated clients with HTTP 403; then use the
-browser download above):
+### Syntax rules and service code list
+
+The service segments UNH, UNT and UNS and the service codes come only from the files you supply.
+A release that ships its own (D.96A: `PART4_D.ZIP` with `D422_D.96A`, `UNSL.ZIP` with `UNSL.96A`)
+uses them. A release that does not uses exactly one candidate from another release, and the
+manifest's `source.serviceSegments` names each member and the archive it came from. Two
+candidates from other releases are refused as ambiguous.
+
+D.01B (Q-969, Q-1117) ships its syntax rules only as PDF and has no service code list: put the
+D.96A `PART4_D.ZIP` and `UNSL.ZIP` (the same syntax version 3 service segments as the D96A pack)
+in the folder next to the D.01B files, or next to the D.01B zip, then import as above. Two D.01B
+messages use the syntax version 4 group segments UGH and UGT, which no file of the download
+defines in text; the import leaves them out and lists them in `skipped`. The D.01B segment
+directory adds a repeat count after each status (carried into a field's `repeat` when above 1) and
+may close an entry with a `Note:` block (carried into `notes`).
+
+### Checksums
+
+Checksums are optional. `packages/edifact-directory/src/releases.ts` keeps the published
+checksums of the releases Spur knows (D96A, D01B) as metadata; nothing in it selects a file. A
+release that no table knows (for example a newer directory) imports the same way, with a label
+and page generated from its id.
+
+- `import` checks the source files against the pack's `manifest.json` when the output folder
+  already holds a pack, and refuses a difference unless you add `--accept-sources` (the manifest
+  then records the new checksums). On a first import it compares the files with the published
+  checksums and reports a difference or an unknown release, without stopping.
+- `fetch-import` downloads a known release into the cache and refuses a file that differs from
+  the pack's manifest or the published checksums (unece.org often refuses automated clients with
+  HTTP 403; then use the browser download above). It needs `--release`, to know what to download:
 
 ```sh
 pnpm --filter @spur/edifact-importer fetch-import -- --release D96A
 ```
-
-Both commands check every source file's SHA-256: against the pack's `manifest.json` when the
-output folder already holds a pack, otherwise against the checksums of the published release
-recorded in `packages/edifact-directory/src/releases.ts`. For a download whose checksums legitimately differ, add
-`--accept-sources`; the manifest then records the new checksums.
-
-## Generating the D01B pack
-
-D.01B (Q-969) is generated from your own browser download of the UNECE D.01B directory page,
-plus two files of the D.96A download: D.01B ships its syntax rules (D422) only as PDF and has no
-service code list, so UNH, UNT and UNS and the service codes come from the D.96A `PART4_D.ZIP`
-and `UNSL.ZIP` (the same syntax version 3 service segments as the D96A pack). Put those two files
-in the folder with the D.01B files, then:
-
-```sh
-pnpm --filter @spur/edifact-importer run import -- --release D01B --source ~/Downloads/d01b
-```
-
-This writes `packages/grammar-packs/edifact/D01B/` with its own `manifest.json`. The import reads
-`EDMD.ZIP` (messages), `EDSD.ZIP` (segments), `EDCD.ZIP` (composites), `EDED.ZIP` (data
-elements) and `UNCL.ZIP` (code lists) as the D.01B download names them (checked against a real
-download, Q-1117); `AUDIT01B.TXT`, `CONTENT.TXT`, `D100.TXT`, `LICENAGR.TXT` and `PART2.ZIP` to
-`PART4.ZIP` are checked when present. The interactive directory (`IDMD.ZIP`, `IDSD.ZIP`,
-`IDCD.ZIP`) and `PKUNZIP.EXE` are never read; do not run the `.EXE`. Compared with D.96A, the
-D.01B segment directory adds a repeat count after each status (carried into a field's `repeat`
-when above 1) and may close an entry with a `Note:` block (carried into `notes`).
-
-Two D.01B messages use the syntax version 4 group segments UGH and UGT, which no file of the
-download defines in text; the import leaves them out and lists them in the manifest's `skipped`.
-Every source file is checked against the checksums of the published files recorded in
-`packages/edifact-directory/src/releases.ts` (`--accept-sources` for a download that differs).
 
 ## Where Spur looks for a generated pack
 

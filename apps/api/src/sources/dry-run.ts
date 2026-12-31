@@ -3,7 +3,8 @@ import type { ChannelRegistry } from '@spur/channels';
 import { ERROR_CATALOGUE, isErrorCode, isSpurError } from '@spur/domain';
 import { type DryRunResult, dryRunRoute } from '@spur/engine';
 import type { DryRunResultShape, RoutesSource } from '@spur/graphql';
-import type { BlobStore, Clock, ConfigSnapshots, ScriptRuntime, SecretStore } from '@spur/ports';
+import type { BlobStore, Clock, ConfigSnapshots, ScriptRuntime } from '@spur/ports';
+import { placeholderSecrets } from '../placeholder-secrets.ts';
 import { readBlob, tenantOf } from './config-shared.ts';
 import { SAMPLE_MAX_BYTES } from './grammars.ts';
 
@@ -12,8 +13,6 @@ export interface DryRunDeps {
   snapshots: Pick<ConfigSnapshots, 'current'>;
   /** Read only: the staged sample. */
   blobs: Pick<BlobStore, 'get'>;
-  /** Read only: envelope passwords. */
-  secrets: SecretStore;
   /** The mapping sandbox; it keeps no state between runs (Q-291). */
   runtime: ScriptRuntime;
   channelRegistry: ChannelRegistry;
@@ -53,7 +52,8 @@ export function routeDryRun(deps: DryRunDeps, tenantId: string | null): RoutesSo
           snapshots: deps.snapshots,
           scratch: {
             clock,
-            secrets: deps.secrets,
+            // REQ-CH-004 (WP-838b, P8-F01): the preview goes to the caller, so no stored secret.
+            secrets: placeholderSecrets,
             scripts: deps.runtime,
             blobs: new MemoryBlobStore({ clock }),
             tracking: createMemoryTrackingStore({ clock }),

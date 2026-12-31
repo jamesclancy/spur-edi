@@ -5,7 +5,6 @@ import {
   encodeCp437,
   FIXTURE_ARCHIVES,
   type FixtureRelease,
-  fixtureConfig,
   fixtureSourceBytes,
   fixtureText,
 } from './helpers.ts';
@@ -30,9 +29,8 @@ const membersOf = (release: FixtureRelease): Map<string, Uint8Array> =>
 describe('WP-915 the importer wraps the shared directory parser', () => {
   for (const release of ['D01B', 'D96A'] as const) {
     it(`WP-915 AC3 REQ-GRM-011 ${release} members give the same grammars as the CLI path`, () => {
-      const config = fixtureConfig(release);
-      const cli = buildPack(sourcesOf(release), config);
-      const shared = generateDirectory(membersOf(release), config);
+      const cli = buildPack(sourcesOf(release));
+      const shared = generateDirectory(membersOf(release));
       expect([...shared.files]).toEqual([...cli].filter(([path]) => path !== MANIFEST));
       const manifest = manifestSchema.parse(JSON.parse(cli.get(MANIFEST) as string));
       expect(manifest.messages).toEqual(shared.messages);

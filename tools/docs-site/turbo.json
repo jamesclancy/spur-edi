@@ -11,6 +11,9 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/guide/**",
         "$TURBO_ROOT$/docs/landing/**",
+        "$TURBO_ROOT$/apps/cli/src/config/command.ts",
+        "$TURBO_ROOT$/apps/web/src/lib/config/new-from-model.ts",
+        "$TURBO_ROOT$/apps/web/src/lib/go-live.ts",
         "$TURBO_ROOT$/pnpm-lock.yaml",
         "$TURBO_ROOT$/pnpm-workspace.yaml"
       ]

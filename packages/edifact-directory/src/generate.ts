@@ -15,9 +15,9 @@ import {
   parseElementDirectory,
   parseSegmentDirectory,
 } from './directory.ts';
-import type { DirectoryTexts } from './members.ts';
+import type { DirectoryTexts } from './discover.ts';
 import { type MessageDef, parseMessageFile, type TableNode } from './message.ts';
-import type { ReleaseConfig } from './releases.ts';
+import type { ReleaseId } from './releases.ts';
 import { fieldShape, parseRepresentation } from './repr.ts';
 import { parseServiceSegments, type ServiceSegments } from './service.ts';
 import { sentenceCase } from './text.ts';
@@ -88,9 +88,9 @@ function uniqueIds<T extends { id: string }>(items: readonly T[]): { item: T; id
 class GrammarBuilder {
   private readonly dir: Directory;
   private readonly describer: Describer;
-  private readonly config: ReleaseConfig;
+  private readonly config: ReleaseId;
 
-  constructor(dir: Directory, describer: Describer, config: ReleaseConfig) {
+  constructor(dir: Directory, describer: Describer, config: ReleaseId) {
     this.dir = dir;
     this.describer = describer;
     this.config = config;
@@ -175,13 +175,9 @@ class GrammarBuilder {
   }
 
   record(tag: string): JsonObject {
-    const segment = this.dir.segments.get(tag) ?? this.dir.service.segments.get(tag);
-    if (segment === undefined) {
-      throw new SpurError(
-        'PARSE_SYNTAX',
-        `segment ${tag} is in a message but in neither TRSD nor the syntax rules`,
-      );
-    }
+    // generatePack leaves out every message that uses a segment no input defines.
+    const segment = (this.dir.segments.get(tag) ??
+      this.dir.service.segments.get(tag)) as SegmentDef;
     const record: JsonObject = { title: sentenceCase(segment.name) };
     put(record, 'description', this.describer.describe('segment', tag, segment.description));
     put(record, 'notes', segment.note);
@@ -276,7 +272,7 @@ export interface GeneratedPack {
   /** Path inside the pack folder to file content, in a stable order. */
   files: Map<string, string>;
   messages: string[];
-  /** Messages left out because they use one of the release's `undefinedSegments`. */
+  /** Messages left out because they use a segment that no input defines. */
   skipped: SkippedMessage[];
   codeLists: string[];
   cut: CutEntry[];
@@ -314,15 +310,16 @@ function formatJson(value: unknown, indent: string, column: number, comma: boole
  */
 export const toJson = (value: unknown): string => `${formatJson(value, '', 0, false)}\n`;
 
-/** The release's allowed undefined segments that a message uses, in table order. */
-function undefinedSegmentsOf(message: MessageDef, dir: Directory, config: ReleaseConfig): string[] {
-  const allowed = config.undefinedSegments ?? [];
+/**
+ * The segments a message uses that neither the segment directory nor the syntax rules define,
+ * in table order (D.01B: the syntax version 4 group segments UGH and UGT, Q-1117).
+ */
+function missingSegmentsOf(message: MessageDef, dir: Directory): string[] {
   const found: string[] = [];
   const walk = (nodes: readonly TableNode[]): void => {
     for (const node of nodes) {
       if (node.kind === 'group') walk(node.children);
       else if (
-        allowed.includes(node.tag) &&
         !dir.segments.has(node.tag) &&
         !dir.service.segments.has(node.tag) &&
         !found.includes(node.tag)
@@ -334,9 +331,14 @@ function undefinedSegmentsOf(message: MessageDef, dir: Directory, config: Releas
   return found;
 }
 
+/**
+ * Generates a grammar per message and a file per code list. A message using a segment that no
+ * input defines is left out and listed in `skipped`; if that leaves no message at all, it
+ * refuses, since that points at a missing segment directory or a parse fault (WP-920).
+ */
 export function generatePack(
   dir: Directory,
-  config: ReleaseConfig,
+  config: ReleaseId,
   describer = new Describer(),
 ): GeneratedPack {
   const builder = new GrammarBuilder(dir, describer, config);
@@ -344,7 +346,7 @@ export function generatePack(
   const messages: string[] = [];
   const skipped: SkippedMessage[] = [];
   for (const message of dir.messages) {
-    const missing = undefinedSegmentsOf(message, dir, config);
+    const missing = missingSegmentsOf(message, dir);
     if (missing.length > 0) {
       skipped.push({ message: `${message.type}_${config.id}`, segments: missing });
       continue;
@@ -353,6 +355,16 @@ export function generatePack(
     const type = grammar.messageType as string;
     messages.push(type);
     files.set(`${type}.json`, toJson(grammar));
+  }
+  // SPEC-Q-1148: every message skipped points at a missing segment directory.
+  if (messages.length === 0 && skipped.length > 0) {
+    throw new SpurError(
+      'NOT_FOUND',
+      `every message of the ${config.version}.${config.release} directory uses a segment no input ` +
+        `defines (${skipped.map((s) => `${s.message}: ${s.segments.join(', ')}`).join('; ')}); ` +
+        'is the segment directory missing or unreadable?',
+      { details: { role: 'segments', reason: 'all-skipped', release: config.id, skipped } },
+    );
   }
   const codeLists = [...dir.codeLists.keys()].sort();
   for (const id of codeLists) {

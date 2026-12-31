@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { regenerateAndCompare, releaseConfig, verifyPack } from '@spur/edifact-importer';
+import { regenerateAndCompare, verifyPack } from '@spur/edifact-importer';
 import { describe, expect, it } from 'vitest';
 import { generatedPacks, hasSources, sourceDir } from '../local-pack.ts';
 
@@ -34,7 +34,7 @@ describe('D96A pack contract (WP-111, Q-031, Q-1095)', () => {
     for (const pack of packs) {
       expect(verifyPack(pack), pack).toEqual([]);
       if (!hasSources(SOURCES)) continue;
-      expect(regenerateAndCompare(pack, SOURCES, releaseConfig('D96A')), pack).toEqual({
+      expect(regenerateAndCompare(pack, SOURCES), pack).toEqual({
         status: 'compared',
         differences: [],
       });

@@ -1,4 +1,4 @@
-import { regenerateAndCompare, releaseConfig, verifyPack } from '@spur/edifact-importer';
+import { regenerateAndCompare, verifyPack } from '@spur/edifact-importer';
 import { describe, expect, it } from 'vitest';
 import { generatedPacks, hasSources, sourceDir } from '../local-pack.ts';
 
@@ -17,7 +17,7 @@ describe('D01B pack contract (WP-826, Q-1095)', () => {
     for (const pack of packs) {
       expect(verifyPack(pack), pack).toEqual([]);
       if (!hasSources(SOURCES, 'D01B')) continue;
-      expect(regenerateAndCompare(pack, SOURCES, releaseConfig('D01B')), pack).toEqual({
+      expect(regenerateAndCompare(pack, SOURCES), pack).toEqual({
         status: 'compared',
         differences: [],
       });

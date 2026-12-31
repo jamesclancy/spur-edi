@@ -33,6 +33,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 | Let AI assistants work with Spur on a tenant's behalf (P8 backlog, entry 8) | An MCP server over the GraphQL API, local and hosted (REQ-MCP-001 to REQ-MCP-010) | P8 |
 | Learn Spur without reading the build spec (P9 backlog, entry 1) | A user guide with a reference generated from the settings schemas and error catalogue, contextual help links from the console, and a starter kit config bundle (REQ-WEB-009) | P9 |
 | Import a UN/EDIFACT directory the user downloaded, in the console (moved from the P7 backlog by the spec owner, 2026-12-31) | "New grammar" reads the UNECE zip in the browser, never uploads it, and saves a grammar draft and its code lists in that tenant only (REQ-WEB-011, REQ-GRM-021, Q-1095) | P9 |
+| Map by dragging more than fields (spec owner, 2026-12-31) | Drag and drop in the visual mapper: reorder steps, a function palette, replace or combine on a mapped field, and movable nodes, each with a keyboard and single-pointer alternative (REQ-WEB-022 to REQ-WEB-025) | P9 |
 | Show people evaluating Spur what it is for and how to start (spec owner, 2026-12-31) | A public landing page served by the console beside `/docs`: use cases, who can use it, a feature tour with scripted screenshots, how it works, and get-started links into the guide (REQ-WEB-018 to REQ-WEB-021) | P10 |
 
 ## Further goals
@@ -49,7 +50,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 
 - Writing an AS2 server; AS2 uses AWS Transfer Family.
 - Operating a VAN.
-- A visual drag-and-drop mapper; v1 is script-first. v1.2 (P8) adds a visual view over the mapping script, which stays the only stored form (REQ-WEB-015).
+- A visual drag-and-drop mapper; v1 is script-first. v1.2 (P8) adds a visual view over the mapping script, which stays the only stored form (REQ-WEB-015), and P9 adds drag and drop to it: reordering steps, a function palette, replace or combine on a mapped field, and movable nodes whose positions are a comment in the script (REQ-WEB-022 to REQ-WEB-025). The graph is still never stored.
 - Bundling licensed X12 implementation guides.
 - Real-time push to the browser; the UI polls.
 - Multi-region active-active deployment.

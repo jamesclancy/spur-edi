@@ -1,50 +1,45 @@
-// Release configurations: which files a UNECE directory release ships, where they come from, and
-// how the directory members inside them are named. Later releases such as D.01B name the batch
-// directory files ED.. instead of TR.. (`layout`). Data only, no I/O (WP-915).
+// Known UN/EDIFACT directory releases: optional metadata only (WP-920). Discovery
+// (discover.ts) decides which members fill which role and works out the release from the
+// files themselves; nothing here selects a file. What is left per known release is its label,
+// UNECE page, download URLs, the published checksums (Q-1095) and the pack fingerprint, plus
+// the manifest sentence for its own service segments and a hint for missing service files.
+// A release no table knows gets a generated label and page. Data only, no I/O (WP-915).
 import { SpurError } from '@spur/domain';
 
-/**
- * Names of the directory files inside a release's archives, without the `.<release>` suffix,
- * and how the manifest describes the service segments' source.
- */
-export interface DirectoryLayout {
-  /** Segment directory, e.g. `TRSD` (D.96A) or `EDSD` (D.01B). */
-  segments: string;
-  composites: string;
-  elements: string;
-  /** Code lists: `<codes>.<release>` or `<codes>-<n>.<release>`. */
-  codes: string;
-  /** Service code list, full member name, e.g. `UNSL.96A`. */
-  serviceCodes: string;
-  /** Syntax rules holding UNH, UNT and UNS (ISO 9735 annex B), full member name. */
-  syntaxRules: string;
-  /** Manifest text naming where UNH, UNT and UNS come from. */
-  serviceSegments: string;
-}
-
-export interface ReleaseConfig {
-  /** Release id used in paths and message types, e.g. `D96A`. */
+/** A directory release: id as in paths and message types (`D96A`), version and release. */
+export interface ReleaseId {
   id: string;
-  label: string;
   /** Directory version and release, as in UNH S009 (`D`, `96A`). */
   version: string;
   release: string;
+}
+
+export interface ExpectedSource {
+  name: string;
+  sha256: string;
+  required: boolean;
+}
+
+export interface ReleaseDownload {
+  url: string;
+  name: string;
+  /**
+   * Limits what the archive may supply (D01B takes only PART4_D.ZIP and UNSL.ZIP from d96a.zip,
+   * whose own UNCL.ZIP must not replace the D.01B one).
+   */
+  members?: string[];
+}
+
+/** What Spur knows about a published release; every field is optional advice. */
+export interface KnownRelease {
+  label: string;
   /** UNECE page for the release. */
   page: string;
+  /** Archives `fetch-import` downloads. */
+  downloads: ReleaseDownload[];
   /**
-   * Archives the fetch script downloads; each unpacks to the source files. `members` limits
-   * what an archive may supply (D01B takes only PART4_D.ZIP and UNSL.ZIP from d96a.zip, whose
-   * own UNCL.ZIP must not replace the D.01B one).
-   */
-  downloads: { url: string; name: string; members?: string[] }[];
-  /** Top-level source files the import reads. */
-  required: string[];
-  /** Other files UNECE ships with the release; checked when present, never needed. */
-  optional: string[];
-  layout: DirectoryLayout;
-  /**
-   * SHA-256 of each source file of the published release (Q-1095). A first import checks a
-   * download against these; the generated pack's own manifest takes over once it exists.
+   * SHA-256 of each source file of the published release (Q-1095). `fetch-import` refuses a
+   * download that differs; `import` and the browser only report it (compareChecksums).
    */
   sources?: ExpectedSource[];
   /**
@@ -53,55 +48,28 @@ export interface ReleaseConfig {
    */
   manifestSha256?: string;
   /**
-   * Segments that neither the segment directory nor the syntax rules define and that the
-   * release's messages may use (D.01B: the syntax version 4 group segments UGH and UGT). A
-   * message using one is left out of the pack and listed in the manifest's `skipped`.
+   * Manifest sentence for the service segments when the syntax rules and the service code list
+   * are the release's own (Q-1144); otherwise the sentence is generated from what was found.
    */
-  undefinedSegments?: string[];
-  /**
-   * Directory members taken from another release's download (D.01B: the syntax rules and the
-   * service code list of D.96A, Q-1117).
-   */
-  borrowed?: { release: string; members: string[] };
+  serviceSegments?: string;
+  /** Advice added to the refusal when the syntax rules or service code list are missing. */
+  serviceHint?: string;
 }
 
-export const RELEASES: Record<string, ReleaseConfig> = {
+/** A release with its metadata: the known entry, or one generated from the id. */
+export interface ReleaseMetadata extends ReleaseId, KnownRelease {
+  known: boolean;
+}
+
+export const RELEASES: Readonly<Record<string, KnownRelease>> = {
   D96A: {
-    id: 'D96A',
     label: 'UN/EDIFACT D.96A directory',
-    version: 'D',
-    release: '96A',
     // SPEC-Q-211: the page and archive URLs are UNECE's published layout, not yet confirmed by
     // a successful automated download (unece.org challenges automated clients).
     page: 'https://service.unece.org/trade/untdid/d96a/',
     downloads: [{ url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip', name: 'd96a.zip' }],
-    required: [
-      'PART4_D.ZIP',
-      'TRCD.ZIP',
-      'TRED.ZIP',
-      'TRMD.ZIP',
-      'TRSD.ZIP',
-      'UNCL.ZIP',
-      'UNSL.ZIP',
-    ],
-    optional: [
-      'AUDIT-D.96A',
-      'CONTENTD.96A',
-      'D100_D.96A',
-      'PART2_D.ZIP',
-      'PART3_D.ZIP',
-      'README.TXT',
-    ],
-    layout: {
-      segments: 'TRSD',
-      composites: 'TRCD',
-      elements: 'TRED',
-      codes: 'UNCL',
-      serviceCodes: 'UNSL.96A',
-      syntaxRules: 'D422_D.96A',
-      serviceSegments:
-        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
-    },
+    serviceSegments:
+      'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
     // Taken from the manifest of the pack that was committed until Q-1095 (WP-111, PR #80).
     sources: [
       {
@@ -177,13 +145,11 @@ export const RELEASES: Record<string, ReleaseConfig> = {
   // EDMD, EDSD, EDCD and EDED, with UNCL for the code lists. D.01B ships its syntax rules (D422)
   // only as PDF and has no service code list, so UNH, UNT and UNS and the service codes come
   // from the D.96A download's PART4_D.ZIP and UNSL.ZIP (the same syntax version 3 service
-  // segments as the D96A pack): put those two files next to the D.01B files. The interactive
-  // directory (IDMD, IDSD, IDCD) is not read.
+  // segments as the D96A pack): the operator puts those two files next to the D.01B files, and
+  // discovery takes them like any other member (WP-920). The hint is advice only. The
+  // interactive directory (IDMD, IDSD, IDCD) is not read.
   D01B: {
-    id: 'D01B',
     label: 'UN/EDIFACT D.01B directory',
-    version: 'D',
-    release: '01B',
     page: 'https://service.unece.org/trade/untdid/d01b/',
     // SPEC-Q-211: the archive URLs follow UNECE's published layout; fetch-import takes
     // PART4_D.ZIP and UNSL.ZIP from the D.96A archive.
@@ -195,36 +161,7 @@ export const RELEASES: Record<string, ReleaseConfig> = {
         members: ['PART4_D.ZIP', 'UNSL.ZIP'],
       },
     ],
-    required: [
-      'EDCD.ZIP',
-      'EDED.ZIP',
-      'EDMD.ZIP',
-      'EDSD.ZIP',
-      'PART4_D.ZIP',
-      'UNCL.ZIP',
-      'UNSL.ZIP',
-    ],
-    optional: [
-      'AUDIT01B.TXT',
-      'CONTENT.TXT',
-      'D100.TXT',
-      'LICENAGR.TXT',
-      'PART2.ZIP',
-      'PART3.ZIP',
-      'PART4.ZIP',
-    ],
-    layout: {
-      segments: 'EDSD',
-      composites: 'EDCD',
-      elements: 'EDED',
-      codes: 'UNCL',
-      serviceCodes: 'UNSL.96A',
-      syntaxRules: 'D422_D.96A',
-      serviceSegments:
-        'UNH, UNT and UNS from the D.96A PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3',
-    },
-    undefinedSegments: ['UGH', 'UGT'],
-    borrowed: { release: 'D96A', members: ['D422_D.96A', 'UNSL.96A'] },
+    serviceHint: "D.01B: add D.96A's PART4_D.ZIP and UNSL.ZIP",
     // Checksums of the published D.01B files (Q-1117) and of the D.96A PART4_D.ZIP and UNSL.ZIP.
     sources: [
       {
@@ -301,19 +238,66 @@ export const RELEASES: Record<string, ReleaseConfig> = {
   },
 };
 
-export function releaseConfig(id: string): ReleaseConfig {
-  const config = RELEASES[id.toUpperCase()];
-  if (config === undefined) {
+const RELEASE_ID = /^([A-Z])\.?(\d{2}[A-Z])$/;
+
+/** Reads a release id such as `D96A`, `d.01b` or `D.99Z`. */
+export function parseReleaseId(text: string): ReleaseId {
+  const match = RELEASE_ID.exec(text.trim().toUpperCase());
+  if (match === null) {
     throw new SpurError(
       'CONFIG_INVALID',
-      `unknown release "${id}"; known: ${Object.keys(RELEASES).join(', ')}`,
+      `"${text}" is not a UN/EDIFACT directory release such as D96A or D.01B`,
+      { details: { release: text } },
     );
   }
-  return config;
+  const [, version, release] = match as unknown as [string, string, string];
+  return { id: `${version}${release}`, version, release };
 }
 
-export interface ExpectedSource {
+/**
+ * The release's metadata. A known release keeps its table entry; any other gets a label and
+ * page generated from the id (`UN/EDIFACT D.99Z directory`) and no downloads or checksums.
+ */
+export function releaseMetadata(release: string | ReleaseId): ReleaseMetadata {
+  const id = typeof release === 'string' ? parseReleaseId(release) : release;
+  const known = RELEASES[id.id];
+  if (known !== undefined) return { ...id, ...known, known: true };
+  return {
+    ...id,
+    label: `UN/EDIFACT ${id.version}.${id.release} directory`,
+    page: `https://service.unece.org/trade/untdid/${id.id.toLowerCase()}/`,
+    downloads: [],
+    known: false,
+  };
+}
+
+export type ChecksumStatus = 'matches' | 'differs' | 'unknown';
+
+export interface ChecksumResult {
   name: string;
   sha256: string;
-  required: boolean;
+  status: ChecksumStatus;
+  /** The published checksum, when the file is known. */
+  expected?: string;
+}
+
+/**
+ * Compares the caller's `{ name, sha256 }` pairs (names without regard to case) with the
+ * published checksums: matches, differs, or unknown when the file or the release has none. The
+ * caller hashes; this package computes no hash (the browser uses Web Crypto, WP-917).
+ */
+export function compareChecksums(
+  files: readonly { name: string; sha256: string }[],
+  known: readonly ExpectedSource[] | undefined,
+): ChecksumResult[] {
+  return files.map((file) => {
+    const want = known?.find((k) => k.name.toUpperCase() === file.name.toUpperCase());
+    if (want === undefined) return { name: file.name, sha256: file.sha256, status: 'unknown' };
+    return {
+      name: file.name,
+      sha256: file.sha256,
+      status: want.sha256 === file.sha256.toLowerCase() ? 'matches' : 'differs',
+      expected: want.sha256,
+    };
+  });
 }
