@@ -60,6 +60,44 @@ In the cookbook, [dates, times and decimals](recipes/dates-and-decimals/index.md
 loop and a typed binding. On the canvas those steps are code nodes, and its other steps are
 editable.
 
+## Dropping on a mapped field
+
+Dropping an input field on an output field adds a mapping line. Connecting a read node's handle to
+an output field does the same, and so do `M` and the **Add a mapping line** form. When no step sets
+that field yet, the line is added at once. When a step already sets it, the canvas stops and asks
+before it changes anything. For example, if step 4 of a mapping writes `orderNumber: po` and you
+drop `BGM · 1004` on `header · orderNumber`, the status line says "header · orderNumber is already
+mapped in step 4: choose replace or combine" and a dialog opens.
+The dialog shows the current value (`po`), the new value (`inn.value('BGM', '1004')`) and, for each
+choice, the line it will write:
+
+| Choice | What it does | The line it writes |
+| --- | --- | --- |
+| Replace the current value | The new value replaces the old one | ``orderNumber: inn.value('BGM', '1004'),`` |
+| Combine: use the first that is present | Keeps the current value, and uses the new one only when the current one is missing | ``orderNumber: po ?? inn.value('BGM', '1004'),`` |
+| Combine: join as text | Writes both as one text, with the separator you type between them (one space unless you change it; it may be empty) | ``orderNumber: `${po ?? ''} ${inn.value('BGM', '1004') ?? ''}`,`` |
+
+"Use the first that is present" suits a fallback, such as a buyer's code when the delivery party's
+code is missing. "Join as text" suits values that belong together, such as two lines of a name.
+A missing value counts as empty text when joined, so it never prints as `undefined`. The separator
+is always text: whatever you type, even a backtick or `${`, is written as part of the text.
+
+The choices are radio buttons, each described by the line it writes. The confirm button says
+**Replace** or **Combine** to match the choice. Press it, or Enter, to apply the choice. **Cancel**
+or Escape leaves the draft exactly as it was, and the status line says "Not changed." Focus goes
+back to the output field you dropped on, or to the form. The status line then says what changed.
+
+If the current value holds an order-bound call, such as a counter or a state read, the replace
+choice warns that the call would be removed, for example "Replacing removes counter orders from the
+current value: that call no longer runs." Combining keeps the current value, so it keeps the call.
+Either way, every other step keeps its text and its place.
+
+Some drops are refused before the dialog opens, with the reason in the status line. That happens
+when the field's own value holds other fields (a composite or repeats), when the step passes its
+fields as an expression, when the new value uses a name that is not visible there, or when the
+mapping writes more than one output document. Change those steps in the Code tab. Users with the
+Viewer role cannot drop fields, so they never see the dialog.
+
 ## Reordering steps
 
 Order is behaviour, so the canvas moves a step only to places where the mapping still does the
