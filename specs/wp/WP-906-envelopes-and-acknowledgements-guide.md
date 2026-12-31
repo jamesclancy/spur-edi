@@ -12,7 +12,7 @@ produced by the real codecs in a test.
 ## Inputs
 Sections 8 and 12; the generated envelope reference (WP-903); the invented X12 sample
 (`ZZ_DEMO_ORDER`, Q-007) and the envelope codecs in `packages/edi-core`; partner acknowledgement
-settings (WP-317); envelope override hooks (WP-714); Q-1125 (reading taken).
+settings (WP-317); envelope override hooks (WP-714); Q-1125 (decision).
 
 ## Deliverables
 1. `docs/guide/envelopes.md`: envelope profiles per editype with envelopes (X12, EDIFACT, TRADACOMS,
@@ -49,8 +49,7 @@ Vitest in `tools/docs-site` that renders the examples with `packages/edi-core` w
 check.
 
 ## Out of scope
-New envelope or acknowledgement behaviour; settings tables (WP-903); EDIFACT pack generation guides
-(Q-1124).
+New envelope or acknowledgement behaviour; settings tables (WP-903); getting grammars (WP-919).
 
 ## Frozen contracts
 None.

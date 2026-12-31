@@ -1,6 +1,6 @@
 # WP-904: Concepts, a first route in 15 minutes, and an up-to-date README
 Phase: P9 · Packages: docs/guide (concepts.md, getting-started.md), README.md, apps/web/e2e/journeys (one stack journey that follows the tutorial) · Depends on: WP-901, WP-903, WP-310, WP-509, WP-511, WP-515, WP-823, WP-827, WP-828, WP-843
-Requirements: P9 backlog entry 1 ("concepts, a first route in 15 minutes"; README out of date); section 2; section 3 glossary; REQ-PRT-010; REQ-WEB-004; Q-1092; Q-1124
+Requirements: P9 backlog entry 1 ("concepts, a first route in 15 minutes"; README out of date); section 2; section 3 glossary; REQ-PRT-010; REQ-WEB-004; Q-1092; Q-1124 (decision)
 
 ## Goal
 A new integration developer reads one concepts page, then follows a tutorial on the local stack that
@@ -20,9 +20,10 @@ the finished P8 config screens (WP-823, WP-827, WP-828).
    channels, routes with inbound and outbound legs and passthrough, grammars (where they come from:
    samples, customer-supplied X12 definitions, EDIFACT packs generated locally from the operator's
    own UNECE download; Q-1095, ADR-012), mappings and test cases, translation rules and how one is
-   chosen (REQ-PRT-010), artifacts, runs and traces, acknowledgements. P8 features (access management,
-   webhooks, synchronous API, MCP server, visual view) get one or two sentences each, the role that
-   uses them and the screen (Q-1124 reading taken). Links to the glossary terms the console uses.
+   chosen (REQ-PRT-010), artifacts, runs and traces, acknowledgements. The P8 features (access
+   management, webhooks, synchronous API, MCP server, visual view) each get a short paragraph, the role
+   that uses them and the screen, and a link to their guide (WP-912 to WP-914, WP-907; getting grammars:
+   WP-919). Links to the glossary terms the console uses.
 2. `docs/guide/getting-started.md`: prerequisites, start the stack, sign in, create a partner, two
    `localdir` channels, the sample CSV and JSON grammars, a small mapping with one test case, a route
    and a translation rule; drop the sample file; follow it through Inbound, Documents, Outbound and
@@ -52,8 +53,8 @@ the finished P8 config screens (WP-823, WP-827, WP-828).
 One Playwright stack journey; a unit test that the page's step tables parse; the docs build link check.
 
 ## Out of scope
-Channel guides (WP-905); envelopes and acknowledgements (WP-906); the cookbook (WP-907); step-by-step
-guides for the P8 features listed in Q-1124; console help links (WP-910).
+Channel guides (WP-905); envelopes and acknowledgements (WP-906); the cookbook (WP-907); the P8
+feature and grammar guides (WP-912 to WP-914, WP-919); console help links (WP-910).
 
 ## Frozen contracts
 None.

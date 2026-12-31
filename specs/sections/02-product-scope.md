@@ -32,6 +32,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 | Map without writing code (P8 backlog, entry 7; v1.2) | A visual view of the mapping studio over the same script (REQ-WEB-015) | P8 |
 | Let AI assistants work with Spur on a tenant's behalf (P8 backlog, entry 8) | An MCP server over the GraphQL API, local and hosted (REQ-MCP-001 to REQ-MCP-010) | P8 |
 | Learn Spur without reading the build spec (P9 backlog, entry 1) | A user guide with a reference generated from the settings schemas and error catalogue, contextual help links from the console, and a starter kit config bundle (REQ-WEB-009) | P9 |
+| Import a UN/EDIFACT directory the user downloaded, in the console (moved from the P7 backlog by the spec owner, 2026-12-31) | "New grammar" reads the UNECE zip in the browser, never uploads it, and saves a grammar draft and its code lists in that tenant only (REQ-WEB-011, REQ-GRM-021, Q-1095) | P9 |
 
 ## Further goals
 

@@ -48,7 +48,7 @@ Vitest in `tools/docs-site`; docs link check.
 
 ## Out of scope
 Changes to bundles, the CLI or the onboarding screens; the starter kit (WP-909); access management
-guides (Q-1124).
+(WP-912).
 
 ## Frozen contracts
 None.

@@ -1,6 +1,6 @@
 # WP-901: User guide skeleton and docs site build
 Phase: P9 · Packages: tools/docs-site (new), docs/guide (skeleton and navigation), root package.json (scripts), pnpm-workspace.yaml (catalog entry) · Depends on: WP-001
-Requirements: P9 backlog entry 1; section 17 PR gates 5 and 6 (license allowlist, osv-scanner); REQ-SEC-010; REQ-WEB-007; Q-1123
+Requirements: P9 backlog entry 1; section 17 PR gates 5 and 6 (license allowlist, osv-scanner); REQ-SEC-010; REQ-WEB-007; Q-1123 (decision)
 
 ## Goal
 The user guide has a home: Markdown pages under `docs/guide/`, readable in the repository, and a build
@@ -9,7 +9,7 @@ fails on a broken internal link or anchor, so later work packages cannot ship a 
 dependency passes the license and osv gates.
 
 ## Inputs
-Q-1123 (reading taken: option (a)); section 17 license allowlist; `tools/repo-checks` license and osv
+Q-1123 (decision: option (a)); section 17 license allowlist; `tools/repo-checks` license and osv
 gates; the existing `docs/` tree (operator runbooks, which stay where they are).
 
 ## Deliverables
@@ -28,8 +28,9 @@ gates; the existing `docs/` tree (operator runbooks, which stay where they are).
    External links are listed, not fetched.
 6. A page and anchor index (`dist/index.json`) that WP-910 uses to test console help links.
 7. `docs/guide/index.md` and `nav.yaml` with the section headings the later P9 packages fill: concepts,
-   getting started, channels, envelopes and acknowledgements, mappings, promotion and onboarding,
-   starter kit, reference. Placeholder pages say only that the page is planned and name its work
+   getting started, channels, envelopes and acknowledgements, mappings, grammars, promotion and
+   onboarding, starter kit, administration (access, sign-in), integration (webhooks, synchronous API,
+   MCP server), reference. Placeholder pages say only that the page is planned and name its work
    package.
 8. Root script `pnpm docs:build`.
 

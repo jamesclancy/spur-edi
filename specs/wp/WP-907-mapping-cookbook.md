@@ -49,7 +49,7 @@ fixtures (WP-527); hooks and `@lib` modules (WP-318, WP-319); the visual view (W
 Vitest in `tools/docs-site` driving the WP-205 test bench library; docs link check.
 
 ## Out of scope
-Changes to the SDK, the runtime or the studio; grammar authoring guides (Q-1124).
+Changes to the SDK, the runtime or the studio; getting grammars (WP-919).
 
 ## Frozen contracts
 `packages/mapping-sdk/index.d.ts` is read only. If a recipe needs an SDK change, raise a CR and drop

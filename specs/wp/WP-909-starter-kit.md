@@ -12,7 +12,7 @@ the expected outputs. The guide page explains what is inside and the order thing
 The bundle archive format and writer (`packages/domain/src/config/bundle-archive.ts`); bundle import
 checks (WP-522, WP-538, WP-719); the local runner (WP-310); the invented sample grammars
 (`packages/grammar-packs/samples`: CSV, JSON, XML, fixed and the invented X12 `ZZ_DEMO_ORDER`); the
-development seed's codes (`DEMO_CODES`), which the kit must not collide with; Q-1125 (reading taken).
+development seed's codes (`DEMO_CODES`), which the kit must not collide with; Q-1125 (decision).
 
 ## Deliverables
 1. `packages/starter-kit`: a private MIT workspace package. Kit sources as one readable file per entity
