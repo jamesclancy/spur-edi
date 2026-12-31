@@ -224,6 +224,11 @@ async function addLineNumber(user: ReturnType<typeof userEvent.setup>) {
   await user.selectOptions(within(form).getByLabelText('Output field'), 'lines/line · lineNumber');
   await user.selectOptions(within(form).getByLabelText('Where'), 'Step 5: for each SG25');
   await user.click(within(form).getByRole('button', { name: 'Add mapping line' }));
+  // WP-922: the loop's write already sets lineNumber, so the form asks first; Replace it.
+  const ask = await screen.findByRole('dialog', {
+    name: 'lines/line · lineNumber is already mapped',
+  });
+  await user.click(within(ask).getByRole('button', { name: 'Replace' }));
 }
 const ADDED = "lineNumber: sg.one('LIN')?.get('1082'),";
 
