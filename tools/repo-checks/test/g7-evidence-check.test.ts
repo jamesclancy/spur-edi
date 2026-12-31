@@ -19,6 +19,18 @@ const files: Record<string, string> = {
   'a.test.ts': "it('REQ-SEC-015 holds', () => {});\nit.skip('REQ-SEC-014 parked', () => {});\n",
   'b.test.ts': "it.only('focused', () => {});\nit('REQ-MCP-004 checked', () => {});\n",
   'c.test.ts': "it.todo(\n  'REQ-SEC-017 later',\n);\n",
+  'd.test.ts': [
+    "// it('REQ-SEC-016 only in a comment', () => {});",
+    "/* test('REQ-SEC-018 in a block comment', () => {}); */",
+    "it('REQ-SEC-019 a longer title', () => {});",
+    "describe('REQ-MCP-002 refused tokens', () => {",
+    "  const cases = [['the wrong issuer', 'issuer']];",
+    "  for (const [name] of cases) it('refuses each token', () => { void name; });",
+    '});',
+    "describe('later block', () => {",
+    "  it('mentions the wrong audience', () => {});",
+    '});',
+  ].join('\n'),
 };
 const lookup = (path: string) => files[path];
 
@@ -57,6 +69,32 @@ describe('g7-evidence-check: evidence items', () => {
       'doc: "REQ-SEC-014 parked" in a.test.ts is skipped',
       'doc: "REQ-SEC-017 later" in c.test.ts is skipped',
       'doc: b.test.ts holds .only(, skipping other tests',
+    ]);
+  });
+});
+
+describe('g7-evidence-check: test declarations', () => {
+  it('WP-838 deliverable 4 refuses a name found only in a comment or as a prefix of a longer title', () => {
+    const text = [
+      '`d.test.ts` › "REQ-SEC-016 only in a comment"',
+      '`d.test.ts` › "REQ-SEC-018 in a block comment"',
+      '`d.test.ts` › "REQ-SEC-019 a longer"',
+      '`d.test.ts` › "REQ-SEC-019 a longer title"',
+    ].join('\n');
+    expect(evidenceProblems('doc', text, lookup)).toEqual([
+      'doc: "REQ-SEC-016 only in a comment" is not in d.test.ts',
+      'doc: "REQ-SEC-018 in a block comment" is not in d.test.ts',
+      'doc: "REQ-SEC-019 a longer" is not in d.test.ts',
+    ]);
+  });
+
+  it('WP-838 deliverable 4 accepts a table case inside its describe block and refuses one outside it', () => {
+    const text = [
+      '`d.test.ts` › "REQ-MCP-002 refused tokens" › "the wrong issuer"',
+      '`d.test.ts` › "REQ-MCP-002 refused tokens" › "the wrong audience"',
+    ].join('\n');
+    expect(evidenceProblems('doc', text, lookup)).toEqual([
+      'doc: case "the wrong audience" is not in "REQ-MCP-002 refused tokens" of d.test.ts',
     ]);
   });
 });
@@ -109,7 +147,7 @@ describe('g7-evidence-check: security review', () => {
   it('WP-838 AC2 AC3 passes a review covering every subject, with high fixed and medium tracked', () => {
     const text = [
       subjects,
-      row('P8-F01', 'High', 'Fixed in this PR'),
+      row('P8-F01', 'High', 'Fixed by WP-838b: `a.test.ts` › "REQ-SEC-015 holds"'),
       row('P8-F02', 'Medium', 'Tracked: P8 backlog "A tracked item"'),
       row('P8-F03', 'Low', 'Accepted'),
     ].join('\n');
@@ -117,7 +155,7 @@ describe('g7-evidence-check: security review', () => {
     expect(findings(text).map((f) => f.severity)).toEqual(['high', 'medium', 'low']);
   });
 
-  it('WP-838 AC2 AC3 fails a missing subject, an open high or critical finding, an untracked medium one and an unknown severity', () => {
+  it('WP-838 AC2 AC3 fails a missing subject, an open high or critical finding, a fixed high citing no test, an untracked medium one and an unknown severity', () => {
     const text = [
       subjects.replace('### Hosted MCP', '### Something else'),
       row('P8-F01', 'Critical', 'Open'),
@@ -125,6 +163,7 @@ describe('g7-evidence-check: security review', () => {
       row('P8-F03', 'Medium', 'Accepted'),
       row('P8-F04', 'Medium', 'Tracked: P8 backlog "Not there"'),
       row('P8-F05', 'Severe', 'Open'),
+      row('P8-F06', 'High', 'Fixed in this PR'),
     ].join('\n');
     expect(reviewProblems(text, backlog, lookup)).toEqual([
       `${P8_REVIEW}: no "### Hosted MCP" section`,
@@ -133,6 +172,7 @@ describe('g7-evidence-check: security review', () => {
       `${P8_REVIEW}: P8-F03 is medium with no P8 backlog entry`,
       `${P8_REVIEW}: P8-F04 cites P8 backlog "Not there", not in ${P8_BACKLOG}`,
       `${P8_REVIEW}: P8-F05 has severity "severe"`,
+      `${P8_REVIEW}: P8-F06 is high and fixed with no test cited`,
     ]);
   });
 

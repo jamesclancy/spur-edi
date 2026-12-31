@@ -8,14 +8,17 @@ import { join } from 'node:path';
  * reads the G7 report template, the P8 security review and the G7 runbook and fails when:
  *
  * - a G7 item (1 to 7) has no evidence item and no runbook step;
- * - an evidence item `` `path` › "name" `` names a file that does not exist, a name the file does
- *   not hold, a test marked skip, todo or fails, or a file holding `.only(`, which would skip the
- *   rest of its suite;
+ * - an evidence item `` `path` › "name" `` names a file that does not exist, a name that is not
+ *   the title of a test or describe declaration in it (a name left in a comment, or a prefix of a
+ *   longer title, does not count), a test marked skip, todo or fails, or a file holding `.only(`,
+ *   which would skip the rest of its suite; `` `path` › "describe" › "case" `` also needs the case
+ *   as a string literal of that block's table;
  * - a runbook step the report cites does not exist, or a step lacks a command, owner, expected
  *   result or evidence field;
  * - the p95 step does not state its sample size, document, environment and computation (AC4);
  * - the review leaves out an entry point or trust boundary WP-838 names (AC2);
- * - a high or critical finding is not fixed, or a medium finding has no P8 backlog entry (AC3).
+ * - a high or critical finding is not fixed, or is fixed with no test cited, or a medium finding
+ *   has no P8 backlog entry (AC3).
  */
 
 export const G7_REPORT = 'specs/gates/G7-report.md';
@@ -47,9 +50,15 @@ export const P95_FIELDS = ['Sample size', 'Document', 'Environment', 'Computatio
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
-const EVIDENCE = /`([^`]+)` › "([^"]+)"/g;
+const EVIDENCE = /`([^`]+)` › "([^"]+)"(?: › "([^"]+)")?/g;
 const STEP_REF = /\bG7-(\d{2})\b/g;
 const SKIPPED = /\b(?:it|test|describe)\.(?:skip|todo|fails)\b/;
+/**
+ * A test or describe declaration and its title literal: `it(`, `test.each(table)(`,
+ * `describe.skip(` and the like, the title on the same line or the next.
+ */
+const DECLARATION =
+  /\b(it|test|describe)((?:\.\w+(?:\([^()]*\))?)*)\s*\(\s*(['"`])((?:\\.|(?!\3)[^\\])*)\3/g;
 const ONLY = /\b(?:it|test|describe)\.only\s*\(/;
 
 export type ReadRepoFile = (path: string) => string | undefined;
@@ -73,20 +82,61 @@ export function h3Sections(text: string): Map<string, string> {
   return sections;
 }
 
+export interface Declaration {
+  /** `it`, `test` or `describe`. */
+  kind: string;
+  /** The title as written, quotes removed. */
+  title: string;
+  /** Modifiers after the function name, such as `.skip` or `.each([...])`. */
+  modifiers: string;
+  /** Zero-based line of the declaration. */
+  line: number;
+}
+
+/** Every test and describe declaration in a test file, comments ignored. */
+export function declarations(content: string): Declaration[] {
+  const code = content.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+  const uncommented = code
+    .split('\n')
+    .map((line) => line.replace(/^\s*\/\/.*$/, ''))
+    .join('\n');
+  return [...uncommented.matchAll(DECLARATION)].map((m) => ({
+    kind: m[1] ?? '',
+    title: m[4] ?? '',
+    modifiers: m[2] ?? '',
+    line: uncommented.slice(0, m.index).split('\n').length - 1,
+  }));
+}
+
 /** Problems with every evidence item in text, each prefixed with where. */
 export function evidenceProblems(where: string, text: string, read: ReadRepoFile): string[] {
   const problems: string[] = [];
-  for (const [, path = '', name = ''] of text.matchAll(EVIDENCE)) {
+  for (const [, path = '', name = '', table] of text.matchAll(EVIDENCE)) {
     const content = read(path);
     if (content === undefined) {
       problems.push(`${where}: ${path} does not exist`);
       continue;
     }
     const lines = content.split('\n');
-    const at = lines.findIndex((line) => line.includes(name));
-    if (at < 0) problems.push(`${where}: "${name}" is not in ${path}`);
-    else if (SKIPPED.test(lines.slice(Math.max(0, at - 2), at + 1).join('\n')))
-      problems.push(`${where}: "${name}" in ${path} is skipped`);
+    const all = declarations(content);
+    const at = all.findIndex((d) => d.title === name);
+    const found = all[at];
+    if (found === undefined) problems.push(`${where}: "${name}" is not in ${path}`);
+    else {
+      if (
+        /\.(?:skip|todo|fails)\b/.test(found.modifiers) ||
+        SKIPPED.test(lines.slice(Math.max(0, found.line - 2), found.line + 1).join('\n'))
+      )
+        problems.push(`${where}: "${name}" in ${path} is skipped`);
+      if (table !== undefined) {
+        // The block runs to the next describe, or to the end of the file.
+        const end = all.slice(at + 1).find((d) => d.kind === 'describe' && d.line > found.line);
+        const block = lines.slice(found.line, end === undefined ? undefined : end.line).join('\n');
+        const literal = new RegExp(`(['"\`])${table.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`);
+        if (!literal.test(block))
+          problems.push(`${where}: case "${table}" is not in "${name}" of ${path}`);
+      }
+    }
     if (ONLY.test(content)) problems.push(`${where}: ${path} holds .only(, skipping other tests`);
   }
   return problems;
@@ -187,8 +237,12 @@ export function reviewProblems(text: string, backlog: string, read: ReadRepoFile
       problems.push(`${P8_REVIEW}: ${f.id} has severity "${f.severity}"`);
       continue;
     }
-    if ((f.severity === 'critical' || f.severity === 'high') && !/^Fixed\b/.test(f.status))
-      problems.push(`${P8_REVIEW}: ${f.id} is ${f.severity} and not fixed`);
+    if (f.severity === 'critical' || f.severity === 'high') {
+      if (!/^Fixed\b/.test(f.status))
+        problems.push(`${P8_REVIEW}: ${f.id} is ${f.severity} and not fixed`);
+      else if (f.status.match(EVIDENCE) === null)
+        problems.push(`${P8_REVIEW}: ${f.id} is ${f.severity} and fixed with no test cited`);
+    }
     if (f.severity === 'medium' && !/^Fixed\b/.test(f.status)) {
       const title = /P8 backlog "([^"]+)"/.exec(f.status)?.[1];
       if (title === undefined)
