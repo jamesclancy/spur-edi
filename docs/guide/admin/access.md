@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # Access management
 
-This page is planned. WP-912 writes it.
+This page is not written yet.

@@ -63,7 +63,7 @@ A [route](#glossary) is a flow from inbound channels to outbound channels, on **
   document, or documents to the same destination merged into one file per run or per time window.
 - **Mode** `TRANSLATE` parses each file and runs a mapping. Mode `PASSTHROUGH` parses each file
   but skips translation: its documents are enveloped and sent on as they are, and a file sent on
-  as one file keeps its name (Q-267).
+  as one file keeps its name.
 
 A route runs on the inbound channel's schedule, when a file arrives, or by hand with **Run route
 now** on **Runs**.
