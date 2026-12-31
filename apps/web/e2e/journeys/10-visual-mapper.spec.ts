@@ -337,9 +337,9 @@ test('WP-922 AC8 @e2e-stack journey: replace and combine a mapped field by drop 
   await addCase(page, 'po-7001', true);
   await openVisualTab(page);
   const canvas = page.getByRole('region', { name: 'Mapping canvas' });
-  // While the dialog is open the page behind it is hidden from assistive tech, so the status
-  // line is read by locator; the dialog says the same.
-  const status = canvas.locator('[role="status"]');
+  // While the dialog is open the page behind it is hidden from assistive tech (the canvas region
+  // too), so the status line is found by CSS; the dialog says the same.
+  const status = page.locator('section[aria-label="Mapping canvas"] [role="status"]');
   const bgm = handle(canvas, 'Step 2, read: BGM · 1004', 'source');
   const orderNumber = handle(canvas, 'Step 4, output field: header · orderNumber', 'target');
   const askFor = (field: string) =>
