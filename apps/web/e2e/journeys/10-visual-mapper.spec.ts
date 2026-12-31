@@ -434,12 +434,15 @@ test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag a
   /** Picks up a palette function with the mouse and moves it until `to` shows, then over it. */
   const dragFunction = async (label: string, to: () => Locator) => {
     const from = palette.getByRole('button', { name: `Drag ${label}` });
+    await from.scrollIntoViewIfNeeded();
     const a = await from.boundingBox();
     if (!a) throw new Error(`no ${label} in the palette`);
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
     await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2 + 20, { steps: 4 });
     await expect(status).toHaveText(new RegExp(`^Picked up ${label}\\.`));
+    // The canvas is below the palette: scroll the target into view while holding the function.
+    await to().scrollIntoViewIfNeeded();
     const b = await to().boundingBox();
     if (!b) throw new Error('no drop target');
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
