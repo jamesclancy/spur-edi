@@ -1,5 +1,5 @@
 # WP-919: Getting grammars: samples, X12 definitions, and a UN/EDIFACT walkthrough
-Phase: P9 · Packages: docs/guide/grammars (index.md, x12.md, edifact.md), tools/docs-site (an executable walkthrough test over invented fixtures) · Depends on: WP-901, WP-903, WP-904, WP-907, WP-111, WP-205, WP-510, WP-516, WP-523, WP-824, WP-825, WP-826, WP-915, WP-916, WP-917, WP-918
+Phase: P9 · Packages: docs/guide/grammars (index.md, x12.md, edifact.md), tools/docs-site (an executable walkthrough test over invented fixtures) · Depends on: WP-901, WP-903, WP-904, WP-907, WP-111, WP-205, WP-510, WP-516, WP-523, WP-824, WP-825, WP-826, WP-915, WP-916, WP-917, WP-918, WP-920
 Requirements: REQ-GRM-011, REQ-GRM-012, REQ-GRM-015 to REQ-GRM-017, REQ-GRM-020, REQ-GRM-021, REQ-CL-001, REQ-CL-002, REQ-WEB-011, REQ-PRT-010; ADR-012; Q-1095, Q-1103, Q-1117; Q-1124 and Q-1125 (decisions: add the topic and an EDIFACT walkthrough)
 
 ## Goal
@@ -13,6 +13,7 @@ same goes for X12, from the reader's own definitions (ADR-012).
 REQ-GRM-011, REQ-GRM-020 and REQ-GRM-021; the importer and its CLI (`fetch-import`, `import`; WP-826);
 `SPUR_EDIFACT_PACKS` and the pack lookup order (`packages/grammar-packs/src/directory-packs.ts`,
 `apps/cli/src/packs.ts`); the console EDIFACT import (WP-918) and code-list saving (WP-916);
+WP-920's discovery: roles, refusals, adding service files, the checksum report;
 `spur grammar import-x12` and the console X12 import (WP-824, WP-825); the grammar editor, overlays and
 publish (WP-510, WP-516); `spur mapping test` (WP-205); the invented importer fixtures (ZZTEST).
 
@@ -28,8 +29,11 @@ publish (WP-510, WP-516); `spur mapping test` (WP-205); the invented importer fi
    and its exit codes, the console import, and saving the template's code lists (WP-916). Examples use
    the invented `ZZ_DEMO_ORDER` only.
 3. `docs/guide/grammars/edifact.md`, the walkthrough the spec owner asked for:
-   1. **Get a directory pack.** Download the release from UNECE yourself; the page names which
-      archives each release needs, and for D.01B the D.96A service files it borrows (Q-1117).
+   1. **Get a directory pack.** Download the release from UNECE yourself. The page explains the
+      files Spur looks for (WP-920): the segment, composite, element and message directories, code
+      lists, syntax rules and service code list, in either naming style. It explains the refusals for
+      a missing or ambiguous file, and how to add the service files a release lacks, with D.01B and
+      D.96A's `PART4_D.ZIP` and `UNSL.ZIP` as the example (Q-1117).
       - CLI path: generate the pack with `fetch-import`, or with `import` from files already
         downloaded. Say where the output goes, how `SPUR_EDIFACT_PACKS` adds a folder, and the lookup
         order (the package's own folder first, then the variable's).
@@ -69,7 +73,7 @@ Vitest in `tools/docs-site` driving the importer, the mapping test bench and the
 invented fixtures; docs link check.
 
 ## Out of scope
-Changes to the importer, the dialog or grammar storage; releases beyond D96A and D01B.
+Changes to the importer, the dialog or grammar storage.
 
 ## Frozen contracts
 None.
