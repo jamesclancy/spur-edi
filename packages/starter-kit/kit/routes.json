@@ -67,6 +67,39 @@
   },
   {
     "active": true,
+    "code": "KIT-JSON-X12",
+    "inbound": [
+      {
+        "channel": "KIT-JSON-X12-IN",
+        "editype": "json",
+        "fixedFromPartner": "KIT-HOME",
+        "fixedToPartner": "KIT-SOUTH",
+        "messageType": "kit_order_v1",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "translate",
+    "name": "Kit: JSON orders to demo X12 for Kit South",
+    "outbound": [
+      {
+        "channel": "KIT-JSON-X12-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  },
+  {
+    "active": true,
     "code": "KIT-JSON-XML",
     "inbound": [
       {

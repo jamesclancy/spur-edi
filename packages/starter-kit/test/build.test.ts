@@ -51,12 +51,12 @@ describe('WP-909 AC4 the kit bundle build', () => {
       counts: {
         partners: 3,
         partnerGroups: 1,
-        envelopeProfiles: 2,
-        channels: 10,
-        routes: 5,
-        rules: 5,
+        envelopeProfiles: 1,
+        channels: 12,
+        routes: 6,
+        rules: 6,
         grammars: 5,
-        mappings: 5,
+        mappings: 6,
         codeLists: 1,
       },
     });
@@ -106,6 +106,17 @@ describe('WP-909 AC6 ADR-012 Q-1095 Q-1125 REQ-SEC-003 the kit holds no forbidde
       if (path.endsWith('.json')) expect(findSecretKeys(JSON.parse(text)), path).toEqual([]);
       expect(text, path).not.toMatch(/secretRef|arn:aws|password|changeme|\*{3}/i);
     }
+  });
+
+  it('WP-909 AC6 the kit has no partner-less envelope profile, so it never changes a tenant default', () => {
+    expect(content.envelopeProfiles.map((p) => [p.code, p.partner])).toEqual([
+      ['KIT-SOUTH/x12', 'KIT-SOUTH'],
+    ]);
+  });
+
+  it('WP-909 Q-1181 the X12 profile names GS01 for the invented set ZZ1', () => {
+    const south = content.envelopeProfiles[0] ?? { settings: {} };
+    expect((south.settings as { functionalIds?: unknown }).functionalIds).toEqual({ ZZ1: 'ZZ' });
   });
 
   it('WP-909 AC6 channels are localdir only, so none needs a secret to run', () => {

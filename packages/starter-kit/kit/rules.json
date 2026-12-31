@@ -44,6 +44,20 @@
   {
     "active": true,
     "alt": "",
+    "code": "json/kit_order_v1//*/*/KIT-SOUTH/*",
+    "fromEditype": "json",
+    "fromGroup": null,
+    "fromMessageType": "kit_order_v1",
+    "fromPartner": null,
+    "mapping": "KIT-JSON-TO-X12",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": "KIT-SOUTH"
+  },
+  {
+    "active": true,
+    "alt": "",
     "code": "x12/ZZ_DEMO_ORDER//*/KIT-BUYERS/*/*",
     "fromEditype": "x12",
     "fromGroup": "KIT-BUYERS",

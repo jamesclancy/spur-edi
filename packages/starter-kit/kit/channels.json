@@ -60,6 +60,35 @@
   {
     "active": true,
     "archive": false,
+    "code": "KIT-JSON-X12-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: JSON orders to demo X12 for Kit South, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/json-to-x12/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-JSON-X12-OUT",
+    "direction": "out",
+    "filenameTemplate": "{businessRef}.x12",
+    "name": "Kit: JSON orders to demo X12 for Kit South, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/json-to-x12/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
     "code": "KIT-JSON-XML-IN",
     "direction": "in",
     "filenameTemplate": null,

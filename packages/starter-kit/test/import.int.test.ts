@@ -21,6 +21,7 @@ import {
 import { tenant } from '@spur/db/schema';
 import { createChannelSettingsRegistry, readBundleArchive } from '@spur/domain';
 import type { LogSink } from '@spur/engine';
+import type { Clock } from '@spur/ports';
 import { demoRouteInput, startLocalWorker } from '@spur/worker/local';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 // The import the Config bundles screen and `spur config push` run (WP-522, WP-720).
@@ -125,11 +126,18 @@ function kitCodes(): Set<string> {
 const SAMPLES: [string, string][] = [
   ['csv-to-json', 'kit-orders.csv'],
   ['json-to-xml', 'kit-order.json'],
+  ['json-to-x12', 'kit-order-south.json'],
   ['fixed-to-csv', 'kit-order.txt'],
   ['xml-passthrough', 'kit-order.xml'],
   ['x12-to-json', 'kit-north.x12'],
   ['x12-to-json', 'kit-south.x12'],
 ];
+
+/** 2026-12-31T12:00:00Z when the worker starts, then moving with the wall clock. */
+function fixedStartClock(): Clock {
+  const offset = Date.parse('2026-12-31T12:00:00.000Z') - Date.now();
+  return { now: () => new Date(Date.now() + offset) };
+}
 
 const ROUTE_FOLDERS = [...new Set(SAMPLES.map(([folder]) => folder))];
 
@@ -173,8 +181,12 @@ describe('WP-909 the starter kit imported and run on the local stack', () => {
     if ('invalid' in again) throw new Error(again.invalid);
     expect(again.changes).toEqual([]);
 
-    // AC2 (REQ-PRT-010 too: KS-5002.json holds KIT-SOUTH's item mapped through KIT-ITEMS, so the
-    // partner rule beat the group rule that KN-5001.json from KIT-NORTH used).: the local worker, its snapshot compiled from the imported rows.
+    // AC2: the local worker, its snapshot compiled from the imported rows. REQ-PRT-010 too:
+    // KS-5002.json holds KIT-SOUTH's item mapped through KIT-ITEMS, so the partner rule beat the
+    // group rule that KN-5001.json from KIT-NORTH used, and KS-6001.x12 shows the receiver rule for
+    // KIT-SOUTH beating the catch-all JSON rule. The clock starts at a fixed instant and moves
+    // with the wall clock, so the X12 envelope's dates and times (minute precision) are fixed; the
+    // control numbers start at 1 in the fresh tracking store.
     const worker = await startLocalWorker(
       {
         SPUR_RUNTIME: 'memory',
@@ -186,7 +198,7 @@ describe('WP-909 the starter kit imported and run on the local stack', () => {
         SPUR_QUEUE_POLL_MS: '5',
         SPUR_QUEUE_VISIBILITY_SECONDS: '1',
       },
-      { log: silentLog, metrics: () => {} },
+      { log: silentLog, metrics: () => {}, clock: fixedStartClock() },
     );
     onTestFinished(() => worker.stop());
     expect(worker.sources.channels).toHaveLength(ROUTE_FOLDERS.length);

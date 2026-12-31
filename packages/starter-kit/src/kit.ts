@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUNDLE_FILES, type BundleContent, type BundleEntityType, SpurError } from '@spur/domain';
@@ -12,7 +12,6 @@ import { z } from 'zod';
 // readable inside JSON: kit/mappings.json names a `spur mapping test` folder per mapping (script,
 // `from` and `to`, test cases), and kit/grammars.json names the invented sample grammar of
 // @spur/grammar-packs each grammar is read from, under the kit's own message type.
-// SPEC-Q-1181
 
 /** The kit sources. */
 export const KIT_DIR = fileURLToPath(new URL('../kit/', import.meta.url));
@@ -70,7 +69,8 @@ export function kitMappings(): KitMapping[] {
     const dir = join(KIT_DIR, 'mappings', m.folder);
     const ref = mappingFolderSchema.parse(readJson(join(dir, 'mapping.json')));
     const casesDir = join(dir, 'cases');
-    const cases = readdirSync(casesDir)
+    // SPEC-Q-1182: a mapping to X12 has no test case, as the test bench cannot compare its output.
+    const cases = (existsSync(casesDir) ? readdirSync(casesDir) : [])
       .sort()
       .map((name): KitTestCase => {
         const files = readdirSync(join(casesDir, name));

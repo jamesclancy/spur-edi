@@ -1,14 +1,16 @@
 # Starter kit
 
 The starter kit is one config bundle with a small, working configuration: three invented partners,
-a partner group, `localdir` channels, five routes, the grammars and mappings they use (each mapping
-with a test case), translation rules and a code list. Import it into a new tenant, drop the sample
+a partner group, an X12 envelope profile, `localdir` channels, six routes, the grammars and
+mappings they use, translation rules and a code list. Import it into a new tenant, drop the sample
 files into the inbound folders, and read the results in the outbound folders. Then change it into
 your own configuration, or delete what you do not need.
 
 Everything in the kit is invented: the partners, their identifiers, the order numbers and items.
 It holds no EDIFACT grammar or code list and no ASC X12 transaction set. Every code the kit chooses
-starts with `KIT-`, so it does not collide with what the tenant already has.
+starts with `KIT-`, so it does not collide with what the tenant already has. Codes that Spur
+derives from other fields, such as `KIT-SOUTH/x12` for an envelope profile or `json/kit_order_v1/1`
+for a grammar, name kit partners or the kit's own message type, so they do not collide either.
 
 ## What is inside
 
@@ -16,15 +18,15 @@ Read the items in this order: each one uses the ones before it.
 
 | Item | In the kit | What it teaches |
 | --- | --- | --- |
-| Partners | `KIT-HOME` (you, marked as self), `KIT-NORTH` and `KIT-SOUTH` (buyers) | A partner is found by its identifier: each has an X12 `ZZ` identifier that the demo X12 files carry in ISA06 and ISA08. |
+| Partners | `KIT-HOME` (you, marked as self), `KIT-NORTH` and `KIT-SOUTH` (buyers) | A partner is found by its identifier: each has an X12 `ZZ` identifier that the demo X12 files carry in ISA06 and ISA08. If your tenant already has a self partner, `KIT-HOME` is a second one; delete it, or move its identifier to your own, once you have tried the kit. |
 | Partner group | `KIT-BUYERS`: `KIT-NORTH` and `KIT-SOUTH` | A rule can name a group instead of each partner. |
-| Envelope profiles | `*/x12` (the X12 default) and `KIT-SOUTH/x12` | Settings inherit: the partner profile sets only the receiver fields, the rest comes from the default. See [Envelopes](envelopes.md). |
-| Channels | Ten [local folders](channels/localdir.md), one inbound and one outbound folder per route | A route reads from one channel and writes to another. The outbound channels name files by order number, `{businessRef}.json`. |
+| Envelope profile | `KIT-SOUTH/x12` | The X12 envelope Spur writes for `KIT-SOUTH`: sender and receiver ids, separators, and `functionalIds`, which gives the invented set `ZZ1` its GS01 `ZZ`. It is a complete profile for one partner, so it never changes a default X12 profile your tenant has. Settings a partner profile leaves out are inherited from the default; see [Envelopes](envelopes.md). |
+| Channels | Twelve [local folders](channels/localdir.md), one inbound and one outbound folder per route | A route reads from one channel and writes to another. The outbound channels name files by order number, for example `{businessRef}.json`. |
 | Grammars | `csv`, `fixed`, `json` and `xml` grammars of the message type `kit_order_v1`, and the X12 `ZZ_DEMO_ORDER` | One message in four formats; the X12 grammar is the real envelope around an invented transaction set (see [X12 definitions](grammars/x12.md)). |
-| Mappings | `KIT-CSV-TO-JSON`, `KIT-JSON-TO-XML`, `KIT-FIXED-TO-CSV`, `KIT-X12-TO-JSON`, `KIT-X12-SOUTH-TO-JSON` | Reading and writing each format, one output document per order, dates, decimals and a code list lookup. Each has a test case you can run on the test bench. See [Mappings](mappings/index.md). |
+| Mappings | `KIT-CSV-TO-JSON`, `KIT-JSON-TO-XML`, `KIT-FIXED-TO-CSV`, `KIT-JSON-TO-X12`, `KIT-X12-TO-JSON`, `KIT-X12-SOUTH-TO-JSON` | Reading and writing each format, one output document per order, dates, decimals, a code list lookup and sending to another partner. Each mapping but `KIT-JSON-TO-X12` has a test case you can run on the test bench; the test bench compares a whole X12 interchange, while a mapping writes only the transaction set. See [Mappings](mappings/index.md). |
 | Code list | `KIT-ITEMS` | Turns `KIT-SOUTH`'s own item numbers into yours. See the [code lists recipe](mappings/recipes/code-lists/index.md). |
-| Translation rules | One per message type, and two for `ZZ_DEMO_ORDER` | Which mapping runs for which partner, below. |
-| Routes | Five, below | A route ties inbound folder, parsing, translation and outbound folder together. |
+| Translation rules | One per message type, a second one for `kit_order_v1` JSON sent to `KIT-SOUTH`, and two for `ZZ_DEMO_ORDER` | Which mapping runs for which partner, below. |
+| Routes | Six, below | A route ties inbound folder, parsing, translation and outbound folder together. |
 
 The routes:
 
@@ -32,8 +34,9 @@ The routes:
 | --- | --- | --- | --- |
 | `KIT-CSV-JSON` | `csv-to-json/in` | `kit-orders.csv`, two orders from `KIT-NORTH` | `KN-1001.json` and `KN-1002.json`: one JSON document per order |
 | `KIT-JSON-XML` | `json-to-xml/in` | `kit-order.json` | `KN-2001.xml` |
+| `KIT-JSON-X12` | `json-to-x12/in` | `kit-order-south.json`, an order from `KIT-HOME` for `KIT-SOUTH` | `KS-6001.x12`: the demo X12 transaction set in an interchange to `KIT-SOUTH` |
 | `KIT-FIXED-CSV` | `fixed-to-csv/in` | `kit-order.txt`, fixed-width, from `KIT-SOUTH` | `KS-3001.csv` |
-| `KIT-XML-PASS` | `xml-passthrough/in` | `kit-order.xml` | `kit-order.xml`: a passthrough route checks the file against its grammar and forwards it under its own name, with no mapping |
+| `KIT-XML-PASS` | `xml-passthrough/in` | `kit-order.xml` | `kit-order.xml`: a passthrough route checks the file against its grammar and forwards the document under the file's own name, with no mapping. Spur writes the document out again with the grammar, so the bytes can differ from the received file: here an XML declaration is added and the final line break dropped |
 | `KIT-X12-JSON` | `x12-to-json/in` | `kit-north.x12` and `kit-south.x12` | `KN-5001.json` and `KS-5002.json` |
 
 The CSV, JSON and fixed-width files carry no partner, so their routes name the partners on the
@@ -48,12 +51,18 @@ partner rule wins: `KS-5002.json` has `KIT-SOUTH`'s item `S-100` turned into `KI
 the code list, while `KN-5001.json` from `KIT-NORTH` uses the group rule. Two rules that would tie
 are refused when you save them or import them, with `AMBIGUOUS_TRANSLATION`.
 
-### No outbound X12 route
+The same goes for the receiver: a JSON order addressed to `KIT-SOUTH` matches both the catch-all
+rule for `kit_order_v1`, which picks `KIT-JSON-TO-XML`, and the rule for receiver `KIT-SOUTH`,
+which scores 4 and picks `KIT-JSON-TO-X12`.
 
-The kit has no route that writes X12. The functional group header GS01 comes from the transaction
-set, and Spur knows it only for the sets it names and for three-digit set ids a profile lists. The
-invented set's id, `ZZ1`, is neither. The two envelope profiles are there for the routes and
-acknowledgements you add to `KIT-SOUTH` once you import your own transaction sets.
+### Sending X12
+
+A mapping's output goes back to the partner that sent the input, unless the mapping names another
+one. `KIT-JSON-TO-X12` sends its output to the order's receiver, `KIT-SOUTH`. It writes the
+transaction set from ST to SE; Spur adds the ISA and GS segments from the `KIT-SOUTH/x12` envelope
+profile, numbers the interchange, group and transaction set, and counts the segments. The functional
+group code in GS01 normally follows from the transaction set; for an invented set like `ZZ1`, the
+profile's `functionalIds` names it.
 
 ## Build the bundle
 
