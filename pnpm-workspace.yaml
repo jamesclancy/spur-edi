@@ -100,6 +100,8 @@ catalog:
   iron-session: 9.1.1
   jose: 6.3.1
   mailparser: 3.15.7
+  # WP-901 (Q-1123): renders the user guide in tools/docs-site; MIT, no runtime dependencies.
+  marked: 18.4.4
   monaco-editor: 0.52.2
   monaco-yaml: 5.5.1
   # Q-746, WP-708: database channel drivers, packages/channels only.

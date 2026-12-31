@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@spur/domain": "workspace:*",
+    "@spur/edifact-directory": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

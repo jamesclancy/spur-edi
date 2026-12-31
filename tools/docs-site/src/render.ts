@@ -1,0 +1,253 @@
+import { Lexer, Parser, Renderer, type Token, type Tokens } from 'marked';
+import { Slugger } from './slug.ts';
+
+/** One heading of a page, with its anchor. */
+export interface Heading {
+  depth: number;
+  text: string;
+  slug: string;
+}
+
+/**
+ * A link found in a page. `page` links point at another guide page (`path` relative to the guide
+ * root, with an optional anchor); `anchor` links point into the same page; `external` links are
+ * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text.
+ */
+export type LinkRef =
+  | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
+  | { kind: 'anchor'; line: number; target: string; anchor: string }
+  | { kind: 'external'; line: number; target: string }
+  | { kind: 'dropped'; line: number; target: string }
+  | { kind: 'invalid'; line: number; target: string; reason: string };
+
+export interface RenderedPage {
+  /** Source path relative to the guide root, e.g. `channels/index.md`. */
+  source: string;
+  /** Output path relative to the site root, e.g. `channels/index.html`. */
+  output: string;
+  title: string;
+  headings: Heading[];
+  links: LinkRef[];
+  /** The page body as HTML, without the surrounding layout. */
+  body: string;
+  problems: string[];
+}
+
+const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
+
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** `a/b.md` becomes `a/b.html`. */
+export function outputPath(source: string): string {
+  return source.replace(/\.md$/, '.html');
+}
+
+/** Normalises `rel` against the directory of `from` (both relative to the guide root). */
+export function resolveRelative(from: string, rel: string): string | undefined {
+  const parts = from.split('/').slice(0, -1);
+  for (const part of rel.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      if (parts.length === 0) return undefined;
+      parts.pop();
+    } else {
+      parts.push(part);
+    }
+  }
+  return parts.join('/');
+}
+
+function plainText(tokens: Token[] | undefined): string {
+  if (tokens === undefined) return '';
+  return tokens
+    .map((token) => {
+      if ('tokens' in token && Array.isArray(token.tokens)) return plainText(token.tokens);
+      return 'text' in token && typeof token.text === 'string' ? token.text : '';
+    })
+    .join('');
+}
+
+function decodeHref(href: string): string {
+  try {
+    return decodeURI(href);
+  } catch {
+    return href;
+  }
+}
+
+/** Classifies one link target and, for a page link, works out the href to render. */
+function classify(source: string, target: string, line: number): { ref: LinkRef; href?: string } {
+  const trimmed = target.trim();
+  if (trimmed.startsWith('#')) {
+    const anchor = decodeHref(trimmed.slice(1));
+    return { ref: { kind: 'anchor', line, target, anchor }, href: trimmed };
+  }
+  // Control characters and whitespace inside a scheme are a known way to smuggle `javascript:`.
+  const compact = [...trimmed].filter((ch) => ch > ' ' && ch !== '\u007f').join('');
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact);
+  if (scheme !== null) {
+    const name = `${scheme[1]?.toLowerCase()}:`;
+    if (SAFE_SCHEMES.has(name)) return { ref: { kind: 'external', line, target }, href: trimmed };
+    return { ref: { kind: 'dropped', line, target } };
+  }
+  if (trimmed.startsWith('//')) return { ref: { kind: 'external', line, target }, href: trimmed };
+  if (trimmed.startsWith('/')) {
+    return {
+      ref: {
+        kind: 'invalid',
+        line,
+        target,
+        reason: 'absolute paths are not allowed; link relatively',
+      },
+    };
+  }
+  const hashAt = trimmed.indexOf('#');
+  const rawPath = hashAt === -1 ? trimmed : trimmed.slice(0, hashAt);
+  const anchor = hashAt === -1 ? undefined : decodeHref(trimmed.slice(hashAt + 1));
+  const relPath = decodeHref(rawPath.split('?')[0] ?? '');
+  if (!relPath.endsWith('.md')) {
+    return { ref: { kind: 'invalid', line, target, reason: 'not a guide page (.md)' } };
+  }
+  const path = resolveRelative(source, relPath);
+  if (path === undefined) {
+    return { ref: { kind: 'invalid', line, target, reason: 'leaves the guide' } };
+  }
+  const href = `${rawPath.replace(/\.md$/, '.html')}${hashAt === -1 ? '' : trimmed.slice(hashAt)}`;
+  const ref: LinkRef =
+    anchor === undefined
+      ? { kind: 'page', line, target, path }
+      : { kind: 'page', line, target, path, anchor };
+  return { ref, href };
+}
+
+function lineAt(text: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset && i < text.length; i += 1) if (text[i] === '\n') line += 1;
+  return line;
+}
+
+class GuideRenderer extends Renderer {
+  private readonly slugs: WeakMap<Token, string>;
+  private readonly hrefs: WeakMap<Token, string | undefined>;
+
+  constructor(slugs: WeakMap<Token, string>, hrefs: WeakMap<Token, string | undefined>) {
+    super();
+    this.slugs = slugs;
+    this.hrefs = hrefs;
+  }
+
+  override heading(token: Tokens.Heading): string {
+    const id = this.slugs.get(token) ?? '';
+    const inner = this.parser.parseInline(token.tokens);
+    return `<h${token.depth} id="${escapeHtml(id)}">${inner}</h${token.depth}>\n`;
+  }
+
+  override code(token: Tokens.Code): string {
+    const lang = /^[\w-]+/.exec(token.lang ?? '')?.[0];
+    const cls = lang === undefined ? '' : ` class="language-${escapeHtml(lang)}"`;
+    const text = token.text.replace(/\n$/, '');
+    return `<pre><code${cls}>${escapeHtml(text)}\n</code></pre>\n`;
+  }
+
+  override html(token: Tokens.HTML | Tokens.Tag): string {
+    const escaped = escapeHtml(token.text);
+    return 'block' in token && token.block ? `<p>${escaped.trimEnd()}</p>\n` : escaped;
+  }
+
+  override link(token: Tokens.Link): string {
+    const inner = this.parser.parseInline(token.tokens);
+    const href = this.hrefs.get(token);
+    if (href === undefined) return inner;
+    const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
+    return `<a href="${escapeHtml(href)}"${title}>${inner}</a>`;
+  }
+
+  /** Images render as links: the site copies no assets and makes no request beyond its pages. */
+  override image(token: Tokens.Image): string {
+    const label = escapeHtml(token.text || token.href);
+    const href = this.hrefs.get(token);
+    if (href === undefined) return label;
+    return `<a href="${escapeHtml(href)}">${label}</a>`;
+  }
+}
+
+/** Renders one guide page and collects its headings and links. */
+export function renderPage(source: string, markdown: string): RenderedPage {
+  const tokens = new Lexer({ gfm: true }).lex(markdown);
+  const slugger = new Slugger();
+  const slugs = new WeakMap<Token, string>();
+  const hrefs = new WeakMap<Token, string | undefined>();
+  const headings: Heading[] = [];
+  const links: LinkRef[] = [];
+  const problems: string[] = [];
+  let cursor = 0;
+
+  const locate = (raw: string): number => {
+    let at = markdown.indexOf(raw, cursor);
+    if (at === -1) at = markdown.indexOf(raw);
+    if (at === -1) return lineAt(markdown, cursor);
+    cursor = at + 1;
+    return lineAt(markdown, at);
+  };
+
+  const visit = (list: Token[]): void => {
+    for (const token of list) {
+      if (token.type === 'heading') {
+        const heading = token as Tokens.Heading;
+        const line = locate(heading.raw);
+        const text = plainText(heading.tokens).trim();
+        const slug = slugger.slug(text);
+        slugs.set(token, slug);
+        headings.push({ depth: heading.depth, text, slug });
+        if (heading.depth === 1 && headings.length > 1) {
+          problems.push(`${source}:${line}: a page has one h1, as its first heading`);
+        }
+      }
+      if (token.type === 'link' || token.type === 'image') {
+        const link = token as Tokens.Link | Tokens.Image;
+        const line = locate(link.raw);
+        const { ref, href } = classify(source, link.href, line);
+        links.push(ref);
+        hrefs.set(token, href);
+      }
+      visitChildren(token);
+    }
+  };
+
+  const visitChildren = (token: Token): void => {
+    if (token.type === 'table') {
+      const table = token as Tokens.Table;
+      for (const cell of table.header) visit(cell.tokens);
+      for (const row of table.rows) for (const cell of row) visit(cell.tokens);
+    } else if (token.type === 'list') {
+      visit((token as Tokens.List).items);
+    } else if ('tokens' in token && Array.isArray(token.tokens)) {
+      visit(token.tokens);
+    }
+  };
+
+  visit(tokens);
+
+  const first = headings[0];
+  if (first === undefined || first.depth !== 1) {
+    problems.push(`${source}:1: a page starts with one h1 heading`);
+  }
+  const renderer = new GuideRenderer(slugs, hrefs);
+  const body = new Parser({ gfm: true, renderer }).parse(tokens);
+  return {
+    source,
+    output: outputPath(source),
+    title: first?.depth === 1 ? first.text : source,
+    headings,
+    links,
+    body,
+    problems,
+  };
+}
