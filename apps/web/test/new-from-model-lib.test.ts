@@ -24,6 +24,7 @@ import {
   loadProgress,
   type Progress,
   progressKey,
+  progressProblem,
   runSteps,
   type Send,
   saveProgress,
@@ -252,6 +253,7 @@ const start = (): Progress => ({ version: 1, modelId: model.id, inputs: filled()
 async function run(progress: Progress, send: Send, saved: string[] = []) {
   const steps = planSteps(d, progress.inputs);
   return runSteps({
+    discovery: d,
     steps,
     progress,
     request: (step, created) => stepRequest(step, d, progress.inputs, created, schemas),
@@ -451,7 +453,12 @@ describe('WP-828 step runner', () => {
       'ENVELOPE_PROFILE',
       'PARTNER',
     ]);
-    const out = await archiveCreated({ progress: done, send: api.send, save: () => {} });
+    const out = await archiveCreated({
+      discovery: d,
+      progress: done,
+      send: api.send,
+      save: () => {},
+    });
     expect(out).toEqual({});
     expect(api.calls.filter((c) => c.op === 'ArchiveConfigItem')).toHaveLength(5);
   });
@@ -461,6 +468,7 @@ describe('WP-828 step runner', () => {
     const done = await run(start(), mockApi().send);
     const saved: Progress[] = [];
     const out = await archiveCreated({
+      discovery: d,
       progress: done,
       send: api.send,
       save: (p) => saved.push(p),
@@ -477,7 +485,12 @@ describe('WP-828 step runner', () => {
     const thrown = (async () => {
       throw new Error('offline');
     }) as unknown as Send;
-    const offline = await archiveCreated({ progress: done, send: thrown, save: () => {} });
+    const offline = await archiveCreated({
+      discovery: d,
+      progress: done,
+      send: thrown,
+      save: () => {},
+    });
     expect(offline.errors?.[0]?.message).toBe('offline');
   });
 });
@@ -574,5 +587,49 @@ describe('WP-828 hand-off and final check', () => {
       },
     ]);
     expect(ruleChecks(d, {})).toEqual([]);
+  });
+});
+
+describe('WP-828 tampered progress', () => {
+  const tampered = (created: Record<string, string>): Progress => ({ ...start(), created });
+
+  it('WP-828 AC4 a stored id of a model item is refused, as is an unknown step kind', () => {
+    expect(progressProblem(start(), d)).toBeUndefined();
+    expect(progressProblem(tampered({ partner: 'p-model' }), d)).toMatch(/model/);
+    expect(progressProblem(tampered({ partner: 'p-new', 'route:r-1': 'r-1' }), d)).toMatch(/model/);
+    expect(progressProblem(tampered({ partner: 'p-new', 'channel:c-in': 'c-out' }), d)).toMatch(
+      /model/,
+    );
+    expect(progressProblem(tampered({ partner: 'p-new', 'rule:f-x': 'f-group' }), d)).toMatch(
+      /model/,
+    );
+    expect(progressProblem(tampered({ partner: 'p-new', 'profile:e-1': 'e-old' }), d)).toMatch(
+      /model/,
+    );
+    expect(progressProblem(tampered({ partner: 'p-new', 'grammar:g': 'g-1' }), d)).toMatch(
+      /unknown/,
+    );
+    expect(progressProblem({ ...start(), modelId: 'p-other' }, d)).toMatch(/model/);
+  });
+
+  it('WP-828 AC4 the identifiers step never writes to the model partner from a tampered value', async () => {
+    const api = mockApi();
+    const out = await run(tampered({ partner: 'p-model' }), api.send);
+    expect(api.calls).toEqual([]);
+    expect(out.failed?.errors[0]?.code).toBe('PROGRESS_REFUSED');
+  });
+
+  it('WP-828 AC3 AC4 archive never archives a model item from a tampered value', async () => {
+    const api = mockApi();
+    const saved: Progress[] = [];
+    const out = await archiveCreated({
+      discovery: d,
+      progress: tampered({ partner: 'p-model', 'route:r-1': 'r-1' }),
+      send: api.send,
+      save: (p) => saved.push(p),
+    });
+    expect(api.calls).toEqual([]);
+    expect(out.errors?.[0]?.code).toBe('PROGRESS_REFUSED');
+    expect(saved).toEqual([]);
   });
 });

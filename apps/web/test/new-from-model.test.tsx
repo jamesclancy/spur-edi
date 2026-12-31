@@ -86,11 +86,11 @@ const DEVELOPER: Role = 'DEVELOPER';
 const data = () => api.world?.data[acme] ?? (undefined as never);
 
 /** The page as the server renders it for `role`, with the model chosen. */
-async function page(role: Role, model: string | null = GLOBEX) {
+async function page(role: Role, model: string | null = GLOBEX, scoped = false) {
   const discovery = model ? await loadDiscovery('acme', model) : null;
   const candidates = await loadModelCandidates('acme', undefined);
   return (
-    <TenantProviders tenant="acme" role={role}>
+    <TenantProviders tenant="acme" role={role} scoped={scoped}>
       <main>
         <NewPartnerFromModel
           userId={USER}
@@ -336,5 +336,70 @@ describe('WP-828 new partner from a model partner', () => {
     await waitFor(() =>
       expect(nav.replace).toHaveBeenCalledWith(`/t/acme/config/partners/new-from?model=${GLOBEX}`),
     );
+  });
+
+  it('WP-828 AC6 REQ-SEC-015 the flow and its entry are hidden for partner-scoped members', async () => {
+    const view = render(await page('ADMIN', GLOBEX, true));
+    expect(screen.queryByRole('button', { name: 'Create the partner and its items' })).toBeNull();
+    expect(screen.getByText(/without a partner scope/)).toBeTruthy();
+    view.unmount();
+    render(
+      <TenantProviders tenant="acme" role={DEVELOPER} scoped>
+        <PartnersScreen
+          partners={[]}
+          pageInfo={{ hasNextPage: false }}
+          groups={[]}
+          partnerSchema={forms.partner}
+          envelopeSchemas={forms.envelope}
+        />
+      </TenantProviders>,
+    );
+    expect(screen.queryByRole('link', { name: 'New partner from a model' })).toBeNull();
+  });
+
+  it('WP-828 AC4 stored progress naming the model partner is refused and can be discarded', async () => {
+    const user = userEvent.setup();
+    const route = FIXTURE_IDS.route[0] as string;
+    localStorage.setItem(
+      progressKey(USER, 'acme'),
+      JSON.stringify({
+        version: 1,
+        modelId: GLOBEX,
+        inputs: {
+          partner: { code: 'NEWCO', name: 'New Co', identifiers: [] },
+          profiles: {},
+          channels: {},
+          routes: {},
+        },
+        created: { partner: GLOBEX, [`route:${route}`]: route },
+      }),
+    );
+    render(await page('ADMIN'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/cannot be used/);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive what this flow created' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Discard the saved progress' }));
+    expect(localStorage.getItem(progressKey(USER, 'acme'))).toBeNull();
+    await screen.findByRole('heading', { name: 'Review the new partner' });
+    expect(api.ops.filter((o) => !/^Config|^Routing|^ResolveTranslation/.test(o.op))).toEqual([]);
+    expect(data().partners.find((p) => p.id === GLOBEX)?.code).toBe('GLOBEX');
+  });
+
+  it('WP-828 a double click on Retry starts one run', async () => {
+    const user = userEvent.setup();
+    api.fail = (op) => op === 'UpsertChannel';
+    render(await page('ADMIN'));
+    await review(user);
+    await user.click(start());
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    api.fail = undefined;
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+    await screen.findByRole('heading', { name: 'Which rule fires' });
+    expect(ops('UpsertChannel')).toHaveLength(3);
+    expect(data().channels.filter((c) => c.code.startsWith('NEWCO-'))).toHaveLength(2);
   });
 });

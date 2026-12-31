@@ -11,7 +11,15 @@ import {
 } from '@spur/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import {
   channelFields,
   type Discovery,
@@ -32,6 +40,7 @@ import {
   loadProgress,
   type Progress,
   progressKey,
+  progressProblem,
   runSteps,
   saveProgress,
 } from '../../lib/config/new-from-model-runner';
@@ -113,8 +122,9 @@ export function NewPartnerFromModel({
 }
 
 /**
- * A stored flow for another model, or for a model that is gone: resume it, or archive what it
- * made, before starting another (one flow per user and tenant).
+ * A stored flow for another model, or for a model that is gone: resume it, or discard the saved
+ * progress. It is not archived from here: without its model, the stored ids cannot be checked
+ * (see `progressProblem`), so archiving happens only after resuming.
  */
 function Unfinished({
   storageKey,
@@ -129,18 +139,6 @@ function Unfinished({
   onProgress: (p: Progress | undefined) => void;
 }) {
   const tenant = useTenant();
-  const { send } = useConfigClient();
-  const [errors, setErrors] = useState<FormUserError[]>();
-  const archive = async () => {
-    const out = await archiveCreated({
-      progress,
-      send,
-      save: (p) => localStorage.setItem(storageKey, JSON.stringify(p)),
-    });
-    if (out.errors) return setErrors(out.errors);
-    localStorage.removeItem(storageKey);
-    onProgress(undefined);
-  };
   return (
     <section aria-label="Unfinished flow" className="flex flex-col gap-2">
       <p>
@@ -153,13 +151,31 @@ function Unfinished({
           'Its model partner was not found, so it cannot be resumed.'
         )}
       </p>
-      <div>
-        <Button variant="danger" onClick={archive}>
-          Archive what this flow created
-        </Button>
-      </div>
-      {errors && <Errors errors={errors} prefix="Archiving stopped:" />}
+      <Discard storageKey={storageKey} onProgress={onProgress} />
     </section>
+  );
+}
+
+/** Forgets the saved progress; the items the flow made stay and can be archived on their screens. */
+function Discard({
+  storageKey,
+  onProgress,
+}: {
+  storageKey: string;
+  onProgress: (p: Progress | undefined) => void;
+}) {
+  return (
+    <div>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          localStorage.removeItem(storageKey);
+          onProgress(undefined);
+        }}
+      >
+        Discard the saved progress
+      </Button>
+    </div>
   );
 }
 
@@ -221,6 +237,8 @@ function Flow({
   const [editing, setEditing] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
   const [archived, setArchived] = useState<'done' | FormUserError[] | null>(null);
+  // Set before the first await, so a second click before the re-render starts nothing.
+  const busyRef = useRef(false);
   const save = useCallback(
     (p: Progress) => {
       saveProgress(localStorage, storageKey, p, d, schemas);
@@ -230,11 +248,15 @@ function Flow({
   );
 
   const run = async (from: Progress) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setRunning('starting');
     setEditing(false);
     setArchived(null);
     save(from);
     const steps = planSteps(d, from.inputs);
     await runSteps({
+      discovery: d,
       steps,
       progress: from,
       request: (step, created) => stepRequest(step, d, from.inputs, created, schemas),
@@ -242,20 +264,16 @@ function Flow({
       save,
       onStep: (s) => setRunning(s.key),
     });
+    busyRef.current = false;
     setRunning(null);
   };
 
   const archive = async () => {
-    if (!progress) return;
+    if (!progress || busyRef.current) return;
+    busyRef.current = true;
     setRunning('archive');
-    const out = await archiveCreated({
-      progress,
-      send,
-      save: (p) => {
-        localStorage.setItem(storageKey, JSON.stringify(p));
-        onProgress(p);
-      },
-    });
+    const out = await archiveCreated({ discovery: d, progress, send, save });
+    busyRef.current = false;
     setRunning(null);
     if (out.errors) {
       setArchived(out.errors);
@@ -268,6 +286,18 @@ function Flow({
 
   if (archived === 'done') {
     return <p role="status">Every item this flow created is archived.</p>;
+  }
+  const problem = progress && progressProblem(progress, d);
+  if (progress && problem) {
+    return (
+      <section aria-label="Saved progress refused" className="flex flex-col gap-2">
+        <p role="alert">
+          The saved progress cannot be used: {problem}. Nothing was sent, and nothing will be
+          changed or archived from it.
+        </p>
+        <Discard storageKey={storageKey} onProgress={onProgress} />
+      </section>
+    );
   }
   if (!progress || editing) {
     return (

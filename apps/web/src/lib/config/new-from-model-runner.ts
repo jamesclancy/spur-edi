@@ -167,6 +167,51 @@ export async function sendStep(request: StepRequest, send: Send): Promise<Outcom
   }
 }
 
+const STEP_KINDS: ReadonlySet<string> = new Set<StepKind>([
+  'partner',
+  'identifiers',
+  'profile',
+  'channel',
+  'route',
+  'rule',
+]);
+
+/** Every id the model's discovery names: none of them was made by this flow. */
+function modelIds(d: Discovery): Set<string> {
+  return new Set([
+    d.model.id,
+    ...d.model.envelopeProfiles.map((p) => p.id),
+    ...d.routes.map((r) => r.id),
+    ...d.channels.map((c) => c.id),
+    ...d.rules.map((r) => r.id),
+    ...d.groupRules.map((r) => r.id),
+  ]);
+}
+
+/**
+ * Why stored progress cannot be used, or undefined when it can. Local storage can be edited or
+ * left over, so the flow never writes to or archives an item the model already had: a `created`
+ * id that the model's discovery names, an unknown step kind or another model's progress is
+ * refused, on load and before every write and every archive.
+ */
+export function progressProblem(progress: Progress, d: Discovery): string | undefined {
+  if (progress.modelId !== d.model.id) return 'it belongs to another model partner';
+  const own = modelIds(d);
+  for (const [key, id] of Object.entries(progress.created)) {
+    if (!STEP_KINDS.has(key.split(':')[0] ?? '')) return `it has an unknown step ${key}`;
+    if (own.has(id)) return `it names an item the model partner already has (${key})`;
+  }
+  return undefined;
+}
+
+const refused = (reason: string): FormUserError[] => [
+  {
+    field: null,
+    code: 'PROGRESS_REFUSED',
+    message: `The saved progress cannot be used: ${reason}`,
+  },
+];
+
 const failure = (error: unknown): FormUserError[] => [
   {
     field: null,
@@ -181,6 +226,7 @@ const failure = (error: unknown): FormUserError[] => [
  * after every step.
  */
 export async function runSteps(opts: {
+  discovery: Discovery;
   steps: readonly Step[];
   progress: Progress;
   request: (step: Step, created: Created) => StepRequest;
@@ -191,6 +237,10 @@ export async function runSteps(opts: {
   let progress: Progress = { ...opts.progress, failed: undefined };
   for (const step of opts.steps) {
     if (progress.created[step.key] !== undefined) continue;
+    const problem = progressProblem(progress, opts.discovery);
+    if (problem !== undefined) {
+      return { ...progress, failed: { step: step.key, errors: refused(problem) } };
+    }
     opts.onStep?.(step);
     let result: Outcome;
     try {
@@ -236,12 +286,16 @@ export function archiveTargets(created: Created): { key: string; kind: ConfigKin
  * `undefined` means every item is archived and the caller clears the progress.
  */
 export async function archiveCreated(opts: {
+  discovery: Discovery;
   progress: Progress;
   send: Send;
   save: (progress: Progress) => void;
 }): Promise<{ progress?: Progress; errors?: FormUserError[] }> {
   let created = { ...opts.progress.created };
   for (const target of archiveTargets(created)) {
+    const problem = progressProblem({ ...opts.progress, created }, opts.discovery);
+    if (problem !== undefined)
+      return { progress: { ...opts.progress, created }, errors: refused(problem) };
     let errors: FormUserError[];
     try {
       const result = await opts.send(ArchiveConfigItemMutation, {
