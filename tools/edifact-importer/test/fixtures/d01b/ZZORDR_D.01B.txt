@@ -1,0 +1,102 @@
+                              UN/EDIFACT
+
+                       UNITED NATIONS STANDARD MESSAGE
+
+                        Invented widget order message
+
+----------------------------------------------------------------------
+Fixture text written for the importer tests; not a UNECE message.
+----------------------------------------------------------------------
+
+                                            Message Type : ZZORDR
+                                            Version      : D
+                                            Release      : 01B
+                                            Contr. Agency: UN
+                                            Revision     : 1
+
+                               CONTENTS
+
+                        Invented widget order message
+
+0.   INTRODUCTION
+
+1.   SCOPE
+
+     1.1   Functional definition
+
+0.     INTRODUCTION
+
+       This fixture stands in for an order message in the D.01B
+       file layout.
+
+1.     SCOPE
+
+1.1    Functional Definition
+
+       Lets a widget shop ask a workshop for widgets, line by
+       line.
+
+1.2    Field of Application
+
+       Tests only.
+
+4.     MESSAGE DEFINITION
+
+4.1    Segment clarification
+
+4.1.1  Header section
+
+0010   UNH, Message start
+       Opens the order.
+
+0020   ZHD, Order heading
+       Says which order this is and what kind.
+
+0040   Segment group 1:  ZPT-ZRF
+       Who takes part in the order.
+
+0050   ZPT, Order party
+       One taking part, by role.
+
+4.1.2  Detail section
+
+0070   Segment group 2:  ZLN-ZQT-ZPR
+       One line per widget kind ordered.
+
+4.1.3  Summary section
+
+0110   UNS, Section split
+       Splits the lines from the totals.
+
+4.2    Segment index (alphabetical sequence by tag)
+
+       ZLN   Order line
+
+4.3    Message structure
+
+4.3.1  Segment table
+
+Pos    Tag Name                                      S   R
+
+           HEADER SECTION
+
+0010   UNH Message start                             M   1
+0020   ZHD Order heading                             M   1
+0030   ZDT Order date                                C   5
+
+0040       ───── Segment group 1  ────────────────── C   9───────────┐
+0050   ZPT Order party                               M   1           │
+0060   ZRF Linked reference                          C   3───────────┘
+
+           DETAIL SECTION
+
+0070 +     ───── Segment group 2  ────────────────── M   999─────────┐
+0080   ZLN Order line                                M   1           │
+0090   ZQT Widget count                              C   5           │
+0100   ZPR Asking price                              C   1───────────┘
+
+           SUMMARY SECTION
+
+0110   UNS Section split                             M   1
+0120   ZCT Check figure                              C   1
+0130   UNT Message end                               M   1

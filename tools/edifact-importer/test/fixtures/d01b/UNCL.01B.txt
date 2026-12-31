@@ -1,0 +1,57 @@
+PART 5    UNITED NATIONS DIRECTORIES (invented fixture, D.01B layout)
+
+1.   Code lists
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+  9101  Order kind, coded
+
+  Desc: Code saying whether an order is new or changes an earlier one.
+
+  Repr: an..3
+
+      NEW New order
+             A first order for these widgets.
+      CHG Changed order
+             Replaces an order sent before.
+
+──────────────────────────────────────────────────────────────────────
+
+  9111  Date kind, coded
+
+  Desc: Code saying what a date is for.
+
+  Repr: an..3
+
+      ORD Order written
+      WSH Widgets wished for
+             The day the shop would like the widgets.
+
+──────────────────────────────────────────────────────────────────────
+
+  9121  Party role, coded
+
+  Desc: Code saying what part a party plays in the order.
+
+  Repr: an..3
+
+      SHP Widget shop
+      WRK Widget workshop
++     DLV Drop-off point
+
+──────────────────────────────────────────────────────────────────────
+
+  9151  Quantity kind, coded
+
+  Desc: Code saying what a quantity counts.
+
+  Repr: an..3
+
+      ASK Widgets asked for
+      FRE Widgets given free
+
+──────────────────────────────────────────────────────────────────────

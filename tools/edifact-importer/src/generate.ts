@@ -165,6 +165,7 @@ class GrammarBuilder {
           )
         : this.describer.describe('composite', ref.id, composite.description),
     );
+    put(field, 'notes', composite?.note);
     if (ref.status === 'M') field.req = true;
     field.composite = uniqueIds(components).map(({ item, id: subId }) =>
       this.simpleField(tag, subId, item, item.repr),
@@ -182,11 +183,15 @@ class GrammarBuilder {
     }
     const record: JsonObject = { title: sentenceCase(segment.name) };
     put(record, 'description', this.describer.describe('segment', tag, segment.description));
-    record.fields = uniqueIds(segment.elements).map(({ item, id }) =>
-      item.components !== undefined
-        ? this.compositeField(tag, id, item, item.components)
-        : this.simpleField(tag, id, item, item.repr as string),
-    );
+    put(record, 'notes', segment.note);
+    record.fields = uniqueIds(segment.elements).map(({ item, id }) => {
+      const field =
+        item.components !== undefined
+          ? this.compositeField(tag, id, item, item.components)
+          : this.simpleField(tag, id, item, item.repr as string);
+      put(field, 'repeat', item.repeat);
+      return field;
+    });
     return record;
   }
 
@@ -260,10 +265,18 @@ export function codeListFile(list: CodeListDef): CodeListFile {
   return { code: codeListId(list.id), name: list.name, columns: ['meaning'], entries };
 }
 
+export interface SkippedMessage {
+  message: string;
+  /** The segments it uses that no directory part defines. */
+  segments: string[];
+}
+
 export interface GeneratedPack {
   /** Path inside the pack folder to file content, in a stable order. */
   files: Map<string, string>;
   messages: string[];
+  /** Messages left out because they use one of the release's `undefinedSegments`. */
+  skipped: SkippedMessage[];
   codeLists: string[];
   cut: CutEntry[];
 }
@@ -300,6 +313,26 @@ function formatJson(value: unknown, indent: string, column: number, comma: boole
  */
 export const toJson = (value: unknown): string => `${formatJson(value, '', 0, false)}\n`;
 
+/** The release's allowed undefined segments that a message uses, in table order. */
+function undefinedSegmentsOf(message: MessageDef, dir: Directory, config: ReleaseConfig): string[] {
+  const allowed = config.undefinedSegments ?? [];
+  const found: string[] = [];
+  const walk = (nodes: readonly TableNode[]): void => {
+    for (const node of nodes) {
+      if (node.kind === 'group') walk(node.children);
+      else if (
+        allowed.includes(node.tag) &&
+        !dir.segments.has(node.tag) &&
+        !dir.service.segments.has(node.tag) &&
+        !found.includes(node.tag)
+      )
+        found.push(node.tag);
+    }
+  };
+  walk(message.structure);
+  return found;
+}
+
 export function generatePack(
   dir: Directory,
   config: ReleaseConfig,
@@ -308,7 +341,13 @@ export function generatePack(
   const builder = new GrammarBuilder(dir, describer, config);
   const files = new Map<string, string>();
   const messages: string[] = [];
+  const skipped: SkippedMessage[] = [];
   for (const message of dir.messages) {
+    const missing = undefinedSegmentsOf(message, dir, config);
+    if (missing.length > 0) {
+      skipped.push({ message: `${message.type}_${config.id}`, segments: missing });
+      continue;
+    }
     const grammar = builder.grammar(message);
     const type = grammar.messageType as string;
     messages.push(type);
@@ -321,5 +360,11 @@ export function generatePack(
       toJson(codeListFile(dir.codeLists.get(id) as CodeListDef)),
     );
   }
-  return { files, messages, codeLists: codeLists.map(codeListId), cut: describer.cut() };
+  return {
+    files,
+    messages,
+    skipped,
+    codeLists: codeLists.map(codeListId),
+    cut: describer.cut(),
+  };
 }

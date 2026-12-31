@@ -4,27 +4,35 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Grammar packs: one sample grammar per v1 editype (the EDIFACT one invented, modelled on ORDERS D.96A) with a manifest of sources and checksums, and invented test grammars such as CONTRL_22 (WP-308a). UN/EDIFACT directory packs are generated locally by tools/edifact-importer into the git-ignored edifact/<release> and never committed (Q-1095).",
+  "description": "Grammar packs: one sample grammar per v1 editype (the EDIFACT one invented, modelled on ORDERS D.96A) with a manifest of sources and checksums, and invented test grammars such as CONTRL_22 (WP-308a). UN/EDIFACT directory packs are generated locally by tools/edifact-importer into the git-ignored edifact/<release> and never committed (Q-1095); src/ finds those packs and reads them one message at a time (WP-826).",
   "files": [
+    "dist",
     "samples",
     "test-grammars",
     "edifact"
   ],
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./samples/*": "./samples/*",
     "./test-grammars/*": "./test-grammars/*",
     "./edifact/*": "./edifact/*"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts"
+  },
+  "dependencies": {
+    "@spur/grammar": "workspace:*"
   },
   "devDependencies": {
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
     "@spur/edifact-importer": "workspace:*",
-    "@spur/grammar": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
     "@spur/test-fixtures": "workspace:*",
     "@spur/tsconfig": "workspace:*",

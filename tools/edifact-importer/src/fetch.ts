@@ -92,9 +92,11 @@ async function download(
         { cause },
       );
     }
+    const allowed = download.members?.map((m) => m.toUpperCase());
     for (const entry of entries) {
-      const base = entry.name.split('/').pop() ?? entry.name;
-      const name = wanted.get(base.toUpperCase());
+      const base = (entry.name.split('/').pop() ?? entry.name).toUpperCase();
+      if (allowed !== undefined && !allowed.includes(base)) continue;
+      const name = wanted.get(base);
       if (name !== undefined) writeFileSync(join(cacheDir, name), entry.data);
     }
   }

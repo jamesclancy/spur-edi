@@ -1438,6 +1438,10 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/grammar-packs:
+    dependencies:
+      '@spur/grammar':
+        specifier: workspace:*
+        version: link:../grammar
     devDependencies:
       '@spur/domain':
         specifier: workspace:*
@@ -1448,9 +1452,6 @@ importers:
       '@spur/edifact-importer':
         specifier: workspace:*
         version: link:../../tools/edifact-importer
-      '@spur/grammar':
-        specifier: workspace:*
-        version: link:../grammar
       '@spur/mapping-sdk':
         specifier: workspace:*
         version: link:../mapping-sdk
@@ -1888,6 +1889,9 @@ importers:
       '@spur/grammar':
         specifier: workspace:*
         version: link:../../packages/grammar
+      '@spur/test-fixtures':
+        specifier: workspace:*
+        version: link:../../packages/test-fixtures
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

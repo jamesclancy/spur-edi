@@ -1,0 +1,171 @@
+                UN/EDIFACT (invented fixture, D.01B layout)
+
+2.   Data element specifications
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+   9101  Order kind, coded
+
+   Desc: Code saying whether an order is new or changes an earlier one.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9102  Order number
+
+   Desc: Number the widget shop gives its order.
+
+   Repr: an..35
+
+   Note: Invented fixture element. The shop picks the number.
+
+──────────────────────────────────────────────────────────────────────
+
+   9111  Date kind, coded
+
+   Desc: Code saying what a date is for.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9112  Date value
+
+   Desc: The date itself, written as the layout code says.
+
+   Repr: an..35
+
+──────────────────────────────────────────────────────────────────────
+
+   9113  Date layout, coded
+
+   Desc: Code saying how a date value is written.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9121  Party role, coded
+
+   Desc: Code saying what part a party plays in the order.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9122  Party number
+
+   Desc: Number that picks out one party.
+
+   Repr: an..35
+
+──────────────────────────────────────────────────────────────────────
+
+   9123  Numbering scheme, coded
+
+   Desc: Code naming who hands out a party number.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9131  Reference kind, coded
+
+   Desc: Code saying what a reference points to.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9132  Reference value
+
+   Desc: The reference itself.
+
+   Repr: an..70
+
+──────────────────────────────────────────────────────────────────────
+
++  9141  Line counter
+
+   Desc: Running number of a line within the order.
+
+   Repr: n..6
+
+──────────────────────────────────────────────────────────────────────
+
+   9142  Widget number
+
+   Desc: Number that picks out one kind of widget.
+
+   Repr: an..35
+
+──────────────────────────────────────────────────────────────────────
+
+   9143  Widget numbering scheme, coded
+
+   Desc: Code naming who hands out a widget number.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9151  Quantity kind, coded
+
+   Desc: Code saying what a quantity counts.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9152  Quantity value
+
+   Desc: How many.
+
+   Repr: n..15
+
+──────────────────────────────────────────────────────────────────────
+
+   9153  Unit of count
+
+   Desc: Free unit name for a quantity, such as box.
+
+   Repr: an..8
+
+──────────────────────────────────────────────────────────────────────
+
+   9161  Price kind, coded
+
+   Desc: Code saying what a price covers.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9162  Price value
+
+   Desc: Amount asked for one widget.
+
+   Repr: n..15
+
+──────────────────────────────────────────────────────────────────────
+
+   9171  Total kind, coded
+
+   Desc: Code saying what a total adds up.
+
+   Repr: an..3
+
+──────────────────────────────────────────────────────────────────────
+
+   9172  Total value
+
+   Desc: The total itself.
+
+   Repr: n..18
+
+──────────────────────────────────────────────────────────────────────

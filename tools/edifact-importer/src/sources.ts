@@ -1,13 +1,33 @@
 // Source files of one directory release: where they come from, how they are checked, and how
 // the directory texts are found inside them. The D.96A directory is a set of PKZIP archives
 // (TRMD.ZIP holds one file per message, TRSD.ZIP the segments, and so on) plus a few plain
-// files; `--source <dir>` points at a folder holding those files as UNECE publishes them.
+// files; `--source <dir>` points at a folder holding those files as UNECE publishes them. Later
+// releases such as D.01B name the batch directory files ED.. instead of TR.. (`layout`).
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SpurError } from '@spur/domain';
 import { decodeCp437 } from './text.ts';
 import { readZip } from './zip.ts';
+
+/**
+ * Names of the directory files inside a release's archives, without the `.<release>` suffix,
+ * and how the manifest describes the service segments' source.
+ */
+export interface DirectoryLayout {
+  /** Segment directory, e.g. `TRSD` (D.96A) or `EDSD` (D.01B). */
+  segments: string;
+  composites: string;
+  elements: string;
+  /** Code lists: `<codes>.<release>` or `<codes>-<n>.<release>`. */
+  codes: string;
+  /** Service code list, full member name, e.g. `UNSL.96A`. */
+  serviceCodes: string;
+  /** Syntax rules holding UNH, UNT and UNS (ISO 9735 annex B), full member name. */
+  syntaxRules: string;
+  /** Manifest text naming where UNH, UNT and UNS come from. */
+  serviceSegments: string;
+}
 
 export interface ReleaseConfig {
   /** Release id used in paths and message types, e.g. `D96A`. */
@@ -18,12 +38,17 @@ export interface ReleaseConfig {
   release: string;
   /** UNECE page for the release. */
   page: string;
-  /** Archives the fetch script downloads; each unpacks to the source files. */
-  downloads: { url: string; name: string }[];
+  /**
+   * Archives the fetch script downloads; each unpacks to the source files. `members` limits
+   * what an archive may supply (D01B takes only PART4_D.ZIP and UNSL.ZIP from d96a.zip, whose
+   * own UNCL.ZIP must not replace the D.01B one).
+   */
+  downloads: { url: string; name: string; members?: string[] }[];
   /** Top-level source files the import reads. */
   required: string[];
   /** Other files UNECE ships with the release; checked when present, never needed. */
   optional: string[];
+  layout: DirectoryLayout;
   /**
    * SHA-256 of each source file of the published release (Q-1095). A first import checks a
    * download against these; the generated pack's own manifest takes over once it exists.
@@ -34,6 +59,12 @@ export interface ReleaseConfig {
    * every generated file's checksum, so a match proves a byte-identical pack (Q-1095).
    */
   manifestSha256?: string;
+  /**
+   * Segments that neither the segment directory nor the syntax rules define and that the
+   * release's messages may use (D.01B: the syntax version 4 group segments UGH and UGT). A
+   * message using one is left out of the pack and listed in the manifest's `skipped`.
+   */
+  undefinedSegments?: string[];
 }
 
 export const RELEASES: Record<string, ReleaseConfig> = {
@@ -63,6 +94,16 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       'PART3_D.ZIP',
       'README.TXT',
     ],
+    layout: {
+      segments: 'TRSD',
+      composites: 'TRCD',
+      elements: 'TRED',
+      codes: 'UNCL',
+      serviceCodes: 'UNSL.96A',
+      syntaxRules: 'D422_D.96A',
+      serviceSegments:
+        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
+    },
     // Taken from the manifest of the pack that was committed until Q-1095 (WP-111, PR #80).
     sources: [
       {
@@ -132,6 +173,132 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       },
     ],
     manifestSha256: 'cfe8f168f61fed9cdd98bef767578cead15f1162eb8ee88dd7d4716c4b40b763',
+  },
+  // Q-969: D.01B, generated locally from the operator's own download and never committed
+  // (Q-1095). Q-1117 (checked against a real D.01B download): the batch directory files are
+  // EDMD, EDSD, EDCD and EDED, with UNCL for the code lists. D.01B ships its syntax rules (D422)
+  // only as PDF and has no service code list, so UNH, UNT and UNS and the service codes come
+  // from the D.96A download's PART4_D.ZIP and UNSL.ZIP (the same syntax version 3 service
+  // segments as the D96A pack): put those two files next to the D.01B files. The interactive
+  // directory (IDMD, IDSD, IDCD) is not read.
+  D01B: {
+    id: 'D01B',
+    label: 'UN/EDIFACT D.01B directory',
+    version: 'D',
+    release: '01B',
+    page: 'https://service.unece.org/trade/untdid/d01b/',
+    // SPEC-Q-211: the archive URLs follow UNECE's published layout; fetch-import takes
+    // PART4_D.ZIP and UNSL.ZIP from the D.96A archive.
+    downloads: [
+      { url: 'https://service.unece.org/trade/untdid/d01b/d01b.zip', name: 'd01b.zip' },
+      {
+        url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip',
+        name: 'd96a.zip',
+        members: ['PART4_D.ZIP', 'UNSL.ZIP'],
+      },
+    ],
+    required: [
+      'EDCD.ZIP',
+      'EDED.ZIP',
+      'EDMD.ZIP',
+      'EDSD.ZIP',
+      'PART4_D.ZIP',
+      'UNCL.ZIP',
+      'UNSL.ZIP',
+    ],
+    optional: [
+      'AUDIT01B.TXT',
+      'CONTENT.TXT',
+      'D100.TXT',
+      'LICENAGR.TXT',
+      'PART2.ZIP',
+      'PART3.ZIP',
+      'PART4.ZIP',
+    ],
+    layout: {
+      segments: 'EDSD',
+      composites: 'EDCD',
+      elements: 'EDED',
+      codes: 'UNCL',
+      serviceCodes: 'UNSL.96A',
+      syntaxRules: 'D422_D.96A',
+      serviceSegments:
+        'UNH, UNT and UNS from the D.96A PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3',
+    },
+    undefinedSegments: ['UGH', 'UGT'],
+    // Checksums of the published D.01B files (Q-1117) and of the D.96A PART4_D.ZIP and UNSL.ZIP.
+    sources: [
+      {
+        name: 'AUDIT01B.TXT',
+        sha256: '1b275357e606f2c89e0d1aeb20216db185c665676d02235384f23ed1cf5e8d53',
+        required: false,
+      },
+      {
+        name: 'CONTENT.TXT',
+        sha256: 'd33fde65eb05e2324ce624923b1ee5c13ccdd479e72c43c8654399db5ecc1692',
+        required: false,
+      },
+      {
+        name: 'D100.TXT',
+        sha256: '9135b60e8225793bc94816aceb21678bf2f3ace160ef005c94f35d6e71a0bd77',
+        required: false,
+      },
+      {
+        name: 'EDCD.ZIP',
+        sha256: '284a41e734e7f9f119f791bd3a453234960a41abaadd2cf84b033c941b4ad0fe',
+        required: true,
+      },
+      {
+        name: 'EDED.ZIP',
+        sha256: '38488448ac6f7efb582b8dab008ffaee57754e4be62c7585c3b5f8e20a9bf24a',
+        required: true,
+      },
+      {
+        name: 'EDMD.ZIP',
+        sha256: '1802abe9d3137b046a3300dfa00e7937a9c7ee181e6bdc52180b13ded20fe3fa',
+        required: true,
+      },
+      {
+        name: 'EDSD.ZIP',
+        sha256: '03de27f3966f70fb4c8c864e824716d4b60a9f471095449a21bd239f2c9cec8a',
+        required: true,
+      },
+      {
+        name: 'LICENAGR.TXT',
+        sha256: 'd8c6cef489f0598220ebd9741cabb71ed8057483bc04de988121b30b26b3bac6',
+        required: false,
+      },
+      {
+        name: 'PART2.ZIP',
+        sha256: '24c47312737b351eb8f46ce8c9b0b499430a21be2aa2c6522d76f6dfcf70d5a6',
+        required: false,
+      },
+      {
+        name: 'PART3.ZIP',
+        sha256: '27d7eb5512a2050cbf9b4325b2ee5134534108eea94cc068c4d16664c8eb7fc2',
+        required: false,
+      },
+      {
+        name: 'PART4.ZIP',
+        sha256: 'd812994e8b9709c885044088a03e4333790793d6739982532927705896027cab',
+        required: false,
+      },
+      {
+        name: 'PART4_D.ZIP',
+        sha256: '2cf7d135f2c19d5c6b09cf0c061d3c1edad6069f3bc5dbf70141f9552fc6db71',
+        required: true,
+      },
+      {
+        name: 'UNCL.ZIP',
+        sha256: '29d69103188395b7042ea6a7e0b25107ece7ce7c3add8c080c8b91d94fcfc54a',
+        required: true,
+      },
+      {
+        name: 'UNSL.ZIP',
+        sha256: '98a16775b87896bf2a5f0e23aaf7b8716ab1c840134375b446f3f391bdb30dd4',
+        required: true,
+      },
+    ],
   },
 };
 
@@ -245,13 +412,14 @@ export function directoryTexts(
     }
   }
   const suffix = `.${config.release}`;
+  const { layout } = config;
   const take = (name: string): string => {
     const bytes = members.get(name);
     if (bytes === undefined) throw new SpurError('NOT_FOUND', `the directory has no ${name}`);
     return decodeCp437(bytes);
   };
   const message = new RegExp(`^([A-Z]{6})_${config.version}\\.${config.release}$`);
-  const codeFile = new RegExp(`^UNCL(?:-\\d+)?\\.${config.release}$`);
+  const codeFile = new RegExp(`^${layout.codes}(?:-\\d+)?\\.${config.release}$`);
   const messages = new Map<string, string>();
   const codes: string[] = [];
   for (const name of [...members.keys()].sort()) {
@@ -260,14 +428,15 @@ export function directoryTexts(
     if (codeFile.test(name)) codes.push(take(name));
   }
   if (messages.size === 0) throw new SpurError('NOT_FOUND', 'the directory has no message files');
-  if (codes.length === 0) throw new SpurError('NOT_FOUND', `the directory has no UNCL${suffix}`);
+  if (codes.length === 0)
+    throw new SpurError('NOT_FOUND', `the directory has no ${layout.codes}${suffix}`);
   return {
     messages,
-    segments: take(`TRSD${suffix}`),
-    composites: take(`TRCD${suffix}`),
-    elements: take(`TRED${suffix}`),
+    segments: take(`${layout.segments}${suffix}`),
+    composites: take(`${layout.composites}${suffix}`),
+    elements: take(`${layout.elements}${suffix}`),
     codes,
-    serviceCodes: take(`UNSL${suffix}`),
-    syntaxRules: take(`D422_${config.version}${suffix}`),
+    serviceCodes: take(layout.serviceCodes),
+    syntaxRules: take(layout.syntaxRules),
   };
 }

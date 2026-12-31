@@ -399,7 +399,7 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
     expect(() => readManifest(out)).toThrow(/not a valid pack manifest/);
     expect(() => readSourceFiles(join(out, 'none'), config)).toThrow(/cannot be read/);
     expect(() => readSourceFiles(out, config)).toThrow(/lacks PART4_D.ZIP/);
-    expect(() => releaseConfig('D01B')).toThrow(/unknown release "D01B"/);
+    expect(() => releaseConfig('D03A')).toThrow(/unknown release "D03A"; known: D96A, D01B/);
     expect(releaseConfig('d96a').id).toBe('D96A');
     const files = sourcesFrom();
     expect(() => verifySources(files, [])).toThrow(/PART4_D.ZIP is not in the manifest/);
