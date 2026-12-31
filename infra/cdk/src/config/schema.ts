@@ -124,7 +124,10 @@ const federatedAttributeMapping = z.strictObject({
 const providerName = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9-]{1,30}[A-Za-z0-9]$/, 'must be 3 to 32 letters, digits or hyphens')
-  .refine((name) => name.toLowerCase() !== 'cognito', 'must not be "Cognito"');
+  .refine((name) => name.toLowerCase() !== 'cognito', 'must not be "Cognito"')
+  // WP-810: `spur-` names are tenant providers' (CR-091, Q-1067), which bind their users to a
+  // tenant; a platform provider never binds anyone.
+  .refine((name) => !name.toLowerCase().startsWith('spur-'), 'must not start with "spur-"');
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 

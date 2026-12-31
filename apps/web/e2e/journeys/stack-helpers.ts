@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { continueWithEmail } from '../helpers.ts';
 
 // Helpers shared by the section 17 journeys on the local stack (playwright.stack.config.ts).
 
@@ -33,7 +34,7 @@ export async function signInAs(
   extraClaims: Record<string, unknown> = {},
 ) {
   await page.goto(path);
-  await page.waitForURL(/\/spur-local\/authorize/);
+  await continueWithEmail(page, email);
   await page.locator('input[name="username"]').fill(email);
   await page.locator('textarea[name="claims"]').fill(
     JSON.stringify({

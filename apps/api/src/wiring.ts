@@ -22,6 +22,7 @@ import {
   connectionConfigFor,
   createAuditRepository,
   createDbClient,
+  createIdentityProvidersRepository,
   createIdentityRepository,
   createMembersRepository,
   type DbClient,
@@ -243,6 +244,8 @@ function buildCore(
     consoleUrl: consoleUrlOf(env),
     // WP-809: tenant identity providers through the port (CR-091).
     identityProviders: identityProviderAdminFor(env, aws, logger),
+    // WP-810 AC6: the local stack verifies `.test` domains without DNS; never under `aws`.
+    stubTestDomains: env.SPUR_RUNTIME !== 'aws',
     // CR-042: under `aws` an alert webhook URL must be https.
     httpsWebhooksOnly: env.SPUR_RUNTIME === 'aws',
     channelRegistry,
@@ -314,6 +317,7 @@ export function buildApi(
     env.SPUR_PERSISTED_DOCUMENTS,
     env.SPUR_MCP_PERSISTED_DOCUMENTS,
   );
+  const identityProvidersRepo = createIdentityProvidersRepository(db.db);
   const authenticator = createAuthenticator({
     verifier,
     repo,
@@ -322,6 +326,8 @@ export function buildApi(
     profiles: createMembersRepository(db.db),
     // CR-041: read per request from the tenant's own row.
     mfaPolicy: databaseMfaPolicy(db.db),
+    // WP-810, SPEC-Q-1077: the email a tenant provider asserts must be of its own domain.
+    providerForDomain: (domain) => identityProvidersRepo.providerForDomain(domain),
     logger,
   });
   const mcpClientIds = new Set(env.SPUR_MCP_CLIENT_IDS);

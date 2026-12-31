@@ -27,12 +27,15 @@ beforeEach(() => {
 });
 
 describe('REQ-WEB-002 proxy.ts route protection', () => {
-  it('REQ-WEB-002 an unauthenticated visit to /t/<slug>/ redirects to login with a return URL', async () => {
+  it('REQ-WEB-002 WP-810 AC4 an unauthenticated visit to /t/<slug>/ goes to the email-first sign-in with a return URL', async () => {
     const res = await proxy(await request('/t/acme/runs?x=1'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe(
-      'http://localhost:3000/auth/login?returnTo=%2Ft%2Facme%2Fruns%3Fx%3D1',
+      'http://localhost:3000/sign-in?returnTo=%2Ft%2Facme%2Fruns%3Fx%3D1',
     );
+    // The sign-in page itself needs no session.
+    const page = await proxy(await request('/sign-in?returnTo=%2F'));
+    expect(page.headers.get('x-middleware-next')).toBe('1');
   });
 
   it('REQ-WEB-002 an unauthenticated GraphQL call gets 401, not a redirect', async () => {
@@ -225,7 +228,7 @@ describe('WP-805 the invitation page', () => {
     expect(res.status).toBe(307);
     const location = new URL(res.headers.get('location') ?? '');
     expect(location.origin).toBe('http://localhost:3000');
-    expect(location.pathname).toBe('/auth/login');
+    expect(location.pathname).toBe('/sign-in');
     expect(location.searchParams.get('returnTo')).toBe(`/invite/${TOKEN}`);
   });
 
@@ -241,6 +244,7 @@ describe('WP-805 the invitation page', () => {
     const responses = [
       await proxy(await request(`/invite/${TOKEN}`)),
       await proxy(await request(`/invite/${TOKEN}`, signedIn)),
+      await proxy(await request(`/sign-in?returnTo=%2Finvite%2F${TOKEN}`)),
       await proxy(await request(`/auth/login?returnTo=%2Finvite%2F${TOKEN}`)),
       await proxy(await request('/auth/callback?code=c')),
     ];

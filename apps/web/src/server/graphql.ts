@@ -11,7 +11,7 @@ import { isSignedIn, type SessionData, sessionOptions } from './session';
 /** The session's access token; signs the user in again when there is none. */
 export async function accessToken(returnTo = '/'): Promise<string> {
   const session = await getIronSession<SessionData>(await cookies(), sessionOptions());
-  if (!isSignedIn(session)) redirect(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`);
+  if (!isSignedIn(session)) redirect(`/sign-in?returnTo=${encodeURIComponent(returnTo)}`);
   return session.accessToken;
 }
 

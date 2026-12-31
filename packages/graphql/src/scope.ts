@@ -292,7 +292,8 @@ function scopeInvitationsSource(invitations: InvitationsSource): InvitationsSour
     create: async () => refuseField(),
     resend: async () => refuseField(),
     revoke: async () => refuseField(),
-    preview: (token, email) => invitations.preview(token, email),
+    // WP-810: the tenant a bound user's provider allows is passed on, never dropped.
+    preview: (token, email, onlyTenantId) => invitations.preview(token, email, onlyTenantId),
     accept: (token, user, record) => invitations.accept(token, user, record),
   };
   return scoped;

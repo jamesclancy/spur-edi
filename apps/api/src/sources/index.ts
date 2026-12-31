@@ -99,6 +99,8 @@ export interface RealSourcesDeps {
   identityProviders?: IdentityProviderAdmin | null;
   /** DNS TXT lookups for domain verification; the system resolver when absent (tests inject). */
   resolveTxt?: TxtResolver;
+  /** WP-810: `.test` domains verify without DNS (runtimes `local` and `memory` only). */
+  stubTestDomains?: boolean;
   /** Channel secrets (REQ-CH-004), alert webhook URLs (CR-042) and event webhooks (CR-092). */
   secrets: SecretStore;
   /** Set under runtime `aws`: alert and event webhook URLs must be `https` (CR-042, CR-092). */
@@ -264,6 +266,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     admin: deps.identityProviders ?? null,
     resolveTxt: deps.resolveTxt ?? systemTxtResolver(),
     clock: deps.clock,
+    stubTestDomains: deps.stubTestDomains === true,
   };
   const monitoring = { tracking: deps.tracking, search: deps.search, blobs: deps.blobs };
   const engine = deps.engine && {

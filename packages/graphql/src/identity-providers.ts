@@ -25,6 +25,30 @@ export function identityProviderName(tenantId: string): string {
   return `spur-${out}`;
 }
 
+/**
+ * WP-810, REQ-SEC-016: the tenant a provider name binds its users to. Undefined for no provider
+ * or a platform provider (CDK refuses `spur-` names for those); the tenant id for a tenant
+ * provider's name; null for a `spur-` name that is not one Spur generates, which binds to no
+ * tenant at all (fail closed).
+ */
+export function boundTenantOf(provider: string | undefined): string | null | undefined {
+  if (provider === undefined || !provider.toLowerCase().startsWith('spur-')) return undefined;
+  const body = provider.slice(5).toLowerCase();
+  if (body.length !== 26) return null;
+  let bits = '';
+  for (const char of body) {
+    const value = BASE32.indexOf(char);
+    if (value < 0) return null;
+    bits += value.toString(2).padStart(5, '0');
+  }
+  const hex = Array.from({ length: 32 }, (_, i) =>
+    Number.parseInt(bits.slice(i * 4, i * 4 + 4), 2).toString(16),
+  ).join('');
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  // Only the canonical encoding: the two padding bits must be zero.
+  return identityProviderName(id) === `spur-${body}` ? id : null;
+}
+
 /** The scopes Spur asks an OIDC provider for: the verified email is all it needs (CR-039). */
 export const OIDC_SCOPES = 'openid email profile';
 

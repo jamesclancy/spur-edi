@@ -344,6 +344,21 @@ describe.each(ENVIRONMENT_NAMES)('auth stack (%s)', (env) => {
     });
   });
 
+  it('WP-810 AC5 CR-091 the trigger names the provider; only identities can supply it', () => {
+    const [, fn] = only(template(), 'AWS::Lambda::Function');
+    expect(fn.Properties.Description).toMatch(/provider/);
+    // No custom attribute exists that a user or app client could write a provider name into.
+    const [, p] = pool();
+    const schema = (p.Properties.Schema ?? []) as { Name: string }[];
+    expect(schema.filter((a) => a.Name.startsWith('custom:') || a.Name === 'identities')).toEqual(
+      [],
+    );
+    for (const [, c] of resources(template(), 'AWS::Cognito::UserPoolClient')) {
+      expect(c.Properties.AllowedOAuthScopes).not.toContain('aws.cognito.signin.user.admin');
+      expect(c.Properties.WriteAttributes ?? []).not.toContain('identities');
+    }
+  });
+
   it('WP-711 Q-948 REQ-SEC-011 the trigger may read users of this pool only, with AdminGetUser only', () => {
     const [poolId] = pool();
     const cognito = identityStatements(template()).filter(({ statement }) =>
@@ -387,6 +402,21 @@ describe('WP-603b auth config variants', () => {
     expect(() => federatedAttributeMapping({ ...OKTA, attributeMapping: email })).toThrow(
       /identity provider "Okta" must map email_verified/,
     );
+  });
+
+  it('WP-810 AC3 REQ-SEC-016 a platform provider may not take a tenant provider name', () => {
+    for (const name of ['spur-abc', 'SPUR-tenant']) {
+      expect(() =>
+        variant('test', (auth) => {
+          auth.identityProviders = [{ ...OKTA, name }];
+        }),
+      ).toThrow(/spur-/);
+    }
+    expect(() =>
+      variant('test', (auth) => {
+        auth.identityProviders = [{ ...OKTA, name: 'Spurious' }];
+      }),
+    ).not.toThrow();
   });
 
   it('WP-603b AC2 CR-039 federated providers map only email and email_verified, from config', () => {

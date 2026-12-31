@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { builder, type SpurContext } from '../builder.ts';
 import { apiError } from '../errors.ts';
+import { boundTenantOf, signInDomainOf } from '../identity-providers.ts';
 import { INVITATION_NOT_FOUND, invitationTokenSchema } from '../invitations.ts';
 import type {
   InvitationPreviewRec,
@@ -87,6 +88,19 @@ async function verifiedEmail(ctx: SpurContext): Promise<string> {
   return (await ctx.loaders.user.load(ctx.principal.userId))?.email ?? '';
 }
 
+/**
+ * WP-810 (REQ-SEC-014, REQ-SEC-016): who may use an invitation. A user of a tenant's provider
+ * may use only that tenant's (`onlyTenantId`); a malformed tenant provider name, none at all.
+ */
+async function invitee(ctx: SpurContext, token: string) {
+  const email = await verifiedEmail(ctx);
+  const bound = boundTenantOf(ctx.principal.identityProvider);
+  if (email === '' || bound === null || !invitationTokenSchema.safeParse(token).success) {
+    throw invitationNotFound();
+  }
+  return { email, ...(bound === undefined ? {} : { onlyTenantId: bound }) };
+}
+
 /** The tenant and inviter an email names; the admin's own tenant is always visible to them. */
 async function mailOf(ctx: SpurContext): Promise<InvitationMail> {
   const { tenantId, userId } = ctx.principal;
@@ -114,11 +128,8 @@ builder.queryFields((t) => ({
     args: { token: t.arg.string({ required: true }) },
     resolve: async (_, { token }, ctx) => {
       // Q-1014 (point 2): the preview, like accept, needs the invited verified email.
-      const email = await verifiedEmail(ctx);
-      if (email === '' || !invitationTokenSchema.safeParse(token).success) {
-        throw invitationNotFound();
-      }
-      const preview = await ctx.sources.invitations.preview(token, email);
+      const { email, onlyTenantId } = await invitee(ctx, token);
+      const preview = await ctx.sources.invitations.preview(token, email, onlyTenantId);
       if (preview === null) throw invitationNotFound();
       return preview;
     },
@@ -151,7 +162,12 @@ builder.mutationFields((t) => ({
       }
       // REQ-SEC-013 (CR-039): stored emails are verified ones; a user without one is stored with
       // '' and never matched, because the input schema refuses ''.
-      const ids = await ctx.sources.admin.userIdsByEmail(v.value);
+      // WP-810 AC2 (REQ-SEC-016): a domain another tenant's provider holds is matched by no
+      // user at once; an invitation goes out, and accepting it checks how the person signed in.
+      // Only users of that tenant's own verified domains keep a stored email there (SPEC-Q-1077).
+      const holder = await ctx.sources.identityProviders.signInOptions(signInDomainOf(v.value));
+      const elsewhere = holder !== null && boundTenantOf(holder) !== ctx.principal.tenantId;
+      const ids = elsewhere ? [] : await ctx.sources.admin.userIdsByEmail(v.value);
       // SPEC-Q-213: app_user.email is not unique; several matches are a CONFLICT, not a guess.
       if (ids.length > 1) {
         return invitationFailed([
@@ -221,13 +237,10 @@ builder.mutationFields((t) => ({
     type: InvitationPayload,
     args: { token: t.arg.string({ required: true }) },
     resolve: async (_, { token }, ctx) => {
-      const email = await verifiedEmail(ctx);
-      if (email === '' || !invitationTokenSchema.safeParse(token).success) {
-        throw invitationNotFound();
-      }
+      const who = await invitee(ctx, token);
       const accepted = await ctx.sources.invitations.accept(
         token,
-        { id: ctx.principal.userId, email },
+        { id: ctx.principal.userId, ...who },
         // The tenant comes from the invitation the token names, never from client input.
         (entry, tenantId, tx) => ctx.audit.record(entry, { tenantId, tx }),
       );
