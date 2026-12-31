@@ -1,7 +1,8 @@
 // The step engine of format 2 (CR-037 sections 3 and 7): runs `steps` in order, each after its
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
 // `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts),
-// `console` (console/), `fault` (WP-314n), and `clock` and `housekeeping` (section 12, WP-314o);
+// `console` (console/), `fault` (WP-314n), `clock` and `housekeeping` (section 12, WP-314o), and
+// `sync` (CR-093 section 4, WP-837);
 // the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
@@ -23,6 +24,7 @@ import { availableOnAws } from './faults.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
 import { needsEvents, observationSymptoms } from './observations.ts';
+import { syncStep } from './sync.ts';
 import { type DropAnswer, type Session, SetupError } from './target.ts';
 
 /** A failed step: its number (1-based) and the symptom for the report. */
@@ -397,6 +399,8 @@ export async function runSteps(
     else if (step.do === 'fault') outcome = await fault(env, step);
     else if (step.do === 'clock' || step.do === 'housekeeping')
       outcome = await clockStep(env, step);
+    // WP-837 (CR-093 section 4); the `mcp` step of section 5 is WP-837b's, gated until then.
+    else if (step.do === 'sync') outcome = await syncStep(env, step);
     // Every kind is handled above, so `step` is `never` here; the feature gate stops scenarios
     // with other step kinds before they start, and this line guards a kind added later.
     else outcome = `step ${(step as { do: string }).do} is not supported by this runner yet`;

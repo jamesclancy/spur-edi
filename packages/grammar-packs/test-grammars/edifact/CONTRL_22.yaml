@@ -1,0 +1,511 @@
+# Invented test grammar for CONTRL syntax version 3 acknowledgements (Q-1095).
+# It replaces the removed CONTRL pack for tests and the holdout runner. Only the structure is
+# kept: segment and element tags, their order, M/C status, representations and bare code values,
+# so that the CONTRL the engine writes parses and round-trips. Every title and description is
+# Spur's own wording; no names, meanings or descriptions are taken from a UNECE document.
+grammar: 1
+editype: edifact
+messageType: CONTRL_22
+version: 1
+extends: null
+title: Acknowledgement (CONTRL 2.2, invented test grammar)
+description: >-
+  Spur's test grammar for the CONTRL acknowledgement, version 2 release 2. Laid out so that the
+  CONTRL messages the engine writes parse, with Spur's own names.
+syntax:
+  charset: UNOC
+  separators: { segment: "'", element: "+", component: ":", repetition: "*", release: "?" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }
+structure:
+  - { record: UNH, min: 1, max: 1, description: Opens the acknowledgement. }
+  - { record: UCI, min: 1, max: 1, description: The outcome for the whole interchange. }
+  - group: SG1
+    title: Message replies
+    description: One reply per message of an interchange without groups.
+    max: 999999
+    children:
+      - { record: UCM, min: 1, max: 1, description: The outcome for one message. }
+      - group: SG2
+        title: Segment problems
+        description: Problems found in one segment of the message.
+        max: 999
+        children:
+          - { record: UCS, min: 1, max: 1, description: Where the segment is. }
+          - { record: UCD, max: 99, description: One element of that segment with a problem. }
+  - group: SG3
+    title: Group replies
+    description: One reply per functional group.
+    max: 999999
+    children:
+      - { record: UCF, min: 1, max: 1, description: The outcome for one group. }
+      - group: SG4
+        title: Message replies in a group
+        description: One reply per message of the group.
+        max: 999999
+        children:
+          - { record: UCM, min: 1, max: 1, description: The outcome for one message. }
+          - group: SG5
+            title: Segment problems in a group
+            description: Problems found in one segment of the message.
+            max: 999
+            children:
+              - { record: UCS, min: 1, max: 1, description: Where the segment is. }
+              - { record: UCD, max: 99, description: One element of that segment with a problem. }
+  - { record: UNT, min: 1, max: 1, description: Closes the acknowledgement. }
+records:
+  UNH:
+    title: Message start
+    description: Opens the message and names its type, version and release.
+    fields:
+      - {
+          id: "0062",
+          title: Message serial number,
+          description: The sender's number for this message.,
+          type: AN,
+          max: 14,
+          req: true,
+        }
+      - id: S009
+        title: Message type group
+        description: Which message this is.
+        req: true
+        composite:
+          - {
+              id: "0065",
+              title: Message kind code,
+              description: "The message kind, here CONTRL.",
+              type: AN,
+              max: 6,
+              req: true,
+            }
+          - {
+              id: "0052",
+              title: Message version code,
+              description: The version of the message kind.,
+              type: AN,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0054",
+              title: Message release code,
+              description: The release within the version.,
+              type: AN,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0051",
+              title: Owning agency,
+              description: Who maintains the message kind.,
+              type: AN,
+              max: 2,
+              req: true,
+            }
+          - {
+              id: "0057",
+              title: Association given code,
+              description: A sub-version agreed between partners.,
+              type: AN,
+              max: 6,
+            }
+      - {
+          id: "0068",
+          title: Transfer link reference,
+          description: Links the parts of a message sent in several transfers.,
+          type: AN,
+          max: 35,
+        }
+      - id: S010
+        title: Transfer part
+        description: Which part of a split message this is.
+        composite:
+          - {
+              id: "0070",
+              title: Part number,
+              description: The position of this part.,
+              type: R,
+              max: 2,
+              req: true,
+            }
+          - {
+              id: "0073",
+              title: Part marker,
+              description: Marks the first or the last part.,
+              type: A,
+              min: 1,
+              max: 1,
+            }
+  UCI:
+    title: Interchange reply
+    description: Says what the receiver did with the interchange, and why.
+    fields:
+      - {
+          id: "0020",
+          title: Interchange serial reference,
+          description: The UNB reference of the interchange answered.,
+          type: AN,
+          max: 14,
+          req: true,
+        }
+      - id: S002
+        title: Sending party
+        description: The sender of the interchange answered.
+        req: true
+        composite:
+          - {
+              id: "0004",
+              title: Sending party code,
+              description: The sender's code.,
+              type: AN,
+              max: 35,
+              req: true,
+            }
+          - {
+              id: "0007",
+              title: Party code kind,
+              description: The kind of code used for the party.,
+              type: AN,
+              max: 4,
+            }
+          - {
+              id: "0008",
+              title: Return route,
+              description: A routing value to send replies back by.,
+              type: AN,
+              max: 14,
+            }
+      - id: S003
+        title: Receiving party
+        description: The receiver of the interchange answered.
+        req: true
+        composite:
+          - {
+              id: "0010",
+              title: Receiving party code,
+              description: The receiver's code.,
+              type: AN,
+              max: 35,
+              req: true,
+            }
+          - {
+              id: "0007",
+              title: Party code kind,
+              description: The kind of code used for the party.,
+              type: AN,
+              max: 4,
+            }
+          - {
+              id: "0014",
+              title: Forward route,
+              description: A routing value the receiver uses inside its own systems.,
+              type: AN,
+              max: 14,
+            }
+      - {
+          id: "0083",
+          title: Outcome code,
+          description: "The outcome, as a code: 4, 7 or 8 (code list contrl_0083).",
+          type: AN,
+          max: 3,
+          req: true,
+        }
+      - {
+          id: "0085",
+          title: Problem code,
+          description: "The problem found, as a code: 2, 7 or 12 to 43 (code list contrl_0085).",
+          type: AN,
+          max: 3,
+        }
+      - {
+          id: "0013",
+          title: Envelope tag,
+          description: "The envelope segment with the problem, as its tag (code list contrl_0013).",
+          type: A,
+          min: 3,
+          max: 3,
+        }
+      - id: S011
+        title: Problem location
+        description: Where in the segment the problem is.
+        composite:
+          - {
+              id: "0098",
+              title: Element position,
+              description: The element's position in the segment.,
+              type: R,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0104",
+              title: Component position,
+              description: The component's position in the element.,
+              type: R,
+              max: 3,
+            }
+  UCM:
+    title: Message reply
+    description: Says what the receiver did with one message, and why.
+    fields:
+      - {
+          id: "0062",
+          title: Message serial number,
+          description: The UNH reference of the message answered.,
+          type: AN,
+          max: 14,
+          req: true,
+        }
+      - id: S009
+        title: Message type group
+        description: The type of the message answered.
+        req: true
+        composite:
+          - {
+              id: "0065",
+              title: Message kind code,
+              description: The message kind answered.,
+              type: AN,
+              max: 6,
+              req: true,
+            }
+          - {
+              id: "0052",
+              title: Message version code,
+              description: The version of the message kind.,
+              type: AN,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0054",
+              title: Message release code,
+              description: The release within the version.,
+              type: AN,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0051",
+              title: Owning agency,
+              description: Who maintains the message kind.,
+              type: AN,
+              max: 2,
+              req: true,
+            }
+          - {
+              id: "0057",
+              title: Association given code,
+              description: A sub-version agreed between partners.,
+              type: AN,
+              max: 6,
+            }
+      - {
+          id: "0083",
+          title: Outcome code,
+          description: "The outcome, as a code: 4, 7 or 8 (code list contrl_0083).",
+          type: AN,
+          max: 3,
+          req: true,
+        }
+      - {
+          id: "0085",
+          title: Problem code,
+          description: "The problem found, as a code: 2, 7 or 12 to 43 (code list contrl_0085).",
+          type: AN,
+          max: 3,
+        }
+      - {
+          id: "0013",
+          title: Envelope tag,
+          description: "The envelope segment with the problem, as its tag (code list contrl_0013).",
+          type: A,
+          min: 3,
+          max: 3,
+        }
+      - id: S011
+        title: Problem location
+        description: Where in the segment the problem is.
+        composite:
+          - {
+              id: "0098",
+              title: Element position,
+              description: The element's position in the segment.,
+              type: R,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0104",
+              title: Component position,
+              description: The component's position in the element.,
+              type: R,
+              max: 3,
+            }
+  UCS:
+    title: Segment problem
+    description: Points at a segment of the message that has a problem.
+    fields:
+      - {
+          id: "0096",
+          title: Segment position,
+          description: "The segment's position in the message, UNH being 1.",
+          type: R,
+          max: 6,
+          req: true,
+        }
+      - {
+          id: "0085",
+          title: Problem code,
+          description: "The problem found, as a code: 2, 7 or 12 to 43 (code list contrl_0085).",
+          type: AN,
+          max: 3,
+        }
+  UCD:
+    title: Element problem
+    description: Points at an element of the segment that has a problem.
+    fields:
+      - {
+          id: "0085",
+          title: Problem code,
+          description: "The problem found, as a code: 2, 7 or 12 to 43 (code list contrl_0085).",
+          type: AN,
+          max: 3,
+          req: true,
+        }
+      - id: S011
+        title: Problem location
+        description: Where in the segment the problem is.
+        req: true
+        composite:
+          - {
+              id: "0098",
+              title: Element position,
+              description: The element's position in the segment.,
+              type: R,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0104",
+              title: Component position,
+              description: The component's position in the element.,
+              type: R,
+              max: 3,
+            }
+  UCF:
+    title: Group reply
+    description: Says what the receiver did with one functional group, and why.
+    fields:
+      - {
+          id: "0048",
+          title: Group serial reference,
+          description: The UNG reference of the group answered.,
+          type: AN,
+          max: 14,
+          req: true,
+        }
+      - id: S006
+        title: Group sender
+        description: The sender named in the group answered.
+        req: true
+        composite:
+          - {
+              id: "0040",
+              title: Group sender code,
+              description: The group sender's code.,
+              type: AN,
+              max: 35,
+              req: true,
+            }
+          - {
+              id: "0007",
+              title: Party code kind,
+              description: The kind of code used for the party.,
+              type: AN,
+              max: 4,
+            }
+      - id: S007
+        title: Group receiver
+        description: The receiver named in the group answered.
+        req: true
+        composite:
+          - {
+              id: "0044",
+              title: Group receiver code,
+              description: The group receiver's code.,
+              type: AN,
+              max: 35,
+              req: true,
+            }
+          - {
+              id: "0007",
+              title: Party code kind,
+              description: The kind of code used for the party.,
+              type: AN,
+              max: 4,
+            }
+      - {
+          id: "0083",
+          title: Outcome code,
+          description: "The outcome, as a code: 4, 7 or 8 (code list contrl_0083).",
+          type: AN,
+          max: 3,
+          req: true,
+        }
+      - {
+          id: "0085",
+          title: Problem code,
+          description: "The problem found, as a code: 2, 7 or 12 to 43 (code list contrl_0085).",
+          type: AN,
+          max: 3,
+        }
+      - {
+          id: "0013",
+          title: Envelope tag,
+          description: "The envelope segment with the problem, as its tag (code list contrl_0013).",
+          type: A,
+          min: 3,
+          max: 3,
+        }
+      - id: S011
+        title: Problem location
+        description: Where in the segment the problem is.
+        composite:
+          - {
+              id: "0098",
+              title: Element position,
+              description: The element's position in the segment.,
+              type: R,
+              max: 3,
+              req: true,
+            }
+          - {
+              id: "0104",
+              title: Component position,
+              description: The component's position in the element.,
+              type: R,
+              max: 3,
+            }
+  UNT:
+    title: Message end
+    description: Closes the message, with its segment count and the number from UNH.
+    fields:
+      - {
+          id: "0074",
+          title: Count of segments in the message,
+          description: "Segments from UNH to UNT, both included.",
+          type: R,
+          max: 6,
+          req: true,
+        }
+      - {
+          id: "0062",
+          title: Message serial number,
+          description: The same number as in UNH.,
+          type: AN,
+          max: 14,
+          req: true,
+        }

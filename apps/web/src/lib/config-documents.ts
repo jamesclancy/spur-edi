@@ -19,6 +19,7 @@ export const ConfigPartnersQuery = graphql(`
           isSelf
           active
           ackSlaMinutes
+          archivedAt
           attributes
           identifiers {
             standard
@@ -50,6 +51,7 @@ export const ConfigPartnerQuery = graphql(`
       isSelf
       active
       ackSlaMinutes
+      archivedAt
       attributes
       identifiers {
         standard

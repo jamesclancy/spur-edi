@@ -8,9 +8,9 @@ import { buildReport, formatReport } from './report.ts';
 import { channelsOf, type RunOptions, runScenarios } from './runner.ts';
 import type { Target } from './target.ts';
 
-export const USAGE = `Usage: spur-holdout run --scenarios <path> [--set A|B|C|D] [--target local|aws]
+export const USAGE = `Usage: spur-holdout run --scenarios <path> [--set A|B|C|D|E] [--target local|aws]
                         [--target-config <file>] [--report <file>] [--concurrency <n>]
-       spur-holdout check --scenarios <path> [--set A|B|C|D] [--target local|aws]
+       spur-holdout check --scenarios <path> [--set A|B|C|D|E] [--target local|aws]
                           [--target-config <file>]
   run              run the scenarios and print the report
   check            list, without running anything, each scenario the target cannot run and why

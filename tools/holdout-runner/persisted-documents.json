@@ -24,5 +24,10 @@
   "sha256:bddd345ae702d1b3eb19e7c3bb4176820dbbc19c848b8fa2a3652ffd6b5211bc": "query HoldoutActionRun($id: ID!) { run(id: $id) { id status } }",
   "sha256:96b60ced1ea63e1c0ff70e9c5fa04b5a9a0f2503429780d47102952231a171d6": "query HoldoutRoutes { routes { id code } }",
   "sha256:7075ea8a2eb842fa13b4850bb3f2bf87d596de20cffdc070cca93441210fa0dd": "query HoldoutMappings { mappings { id code } }",
-  "sha256:2f456ec2a60f8d499db6580e4cc1440db9eeb916da24db0ddf32a8b351dda063": "query HoldoutChannelIds { channels { id code } }"
+  "sha256:2f456ec2a60f8d499db6580e4cc1440db9eeb916da24db0ddf32a8b351dda063": "query HoldoutChannelIds { channels { id code } }",
+  "sha256:d65efc33980811f6d30b71ed3cd737e1ea80d6d7ae1acd96501e03f3fb20b815": "query HoldoutPartners($after: String) {\n  partners(first: 100, after: $after) {\n    pageInfo { hasNextPage endCursor }\n    edges { node { id code } }\n  }\n}",
+  "sha256:5b3bf95844e3b28af3413cccbfb992cab3bb7ef68f3fcdbf4dddcd370351bc6f": "mutation HoldoutWebhookCreate($input: WebhookSubscriptionInput!) {\n  upsertWebhookSubscription(input: $input) { subscription { id } errors { code field } }\n}",
+  "sha256:3005c83bd0a55f5d6fc84eb94e995c69dce8788fcc92b07309e8059765c91ea4": "mutation HoldoutWebhookUrl($id: ID!, $url: String!) {\n  setWebhookUrl(id: $id, url: $url) { subscription { id } errors { code field } }\n}",
+  "sha256:048b0bfa194230b9ac09a012a75c65ef49d358163f60a727cfd2ea6d6ec28580": "mutation HoldoutWebhookSecret($id: ID!) {\n  rotateWebhookSecret(id: $id) { secret errors { code field } }\n}",
+  "sha256:4450b94e0949e9a93c861f7f4d8d5f202c9c925f7ff343fa75dc67e764485f97": "mutation HoldoutWebhookDelete($id: ID!) {\n  deleteWebhookSubscription(id: $id) { deletedId errors { code field } }\n}"
 }

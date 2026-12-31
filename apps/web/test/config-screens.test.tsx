@@ -369,6 +369,7 @@ const partner: PartnerRow = {
   isSelf: false,
   active: true,
   ackSlaMinutes: 60,
+  archivedAt: null,
   attributes: {},
   identifiers: [{ standard: 'X12', qualifier: 'ZZ', value: 'GLOBEX' }],
   groups: [{ id: 'g1', code: 'RETAIL', name: 'Retail' }],

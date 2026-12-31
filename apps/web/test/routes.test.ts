@@ -146,7 +146,7 @@ describe('REQ-WEB-001 bearer token stays on the server', () => {
   });
 
   it('REQ-WEB-001 a server component without a session redirects to sign-in', async () => {
-    await expect(serverQuery(ShellMeQuery)).rejects.toThrow('redirect:/auth/login?returnTo=%2F');
+    await expect(serverQuery(ShellMeQuery)).rejects.toThrow('redirect:/sign-in?returnTo=%2F');
   });
 
   it('REQ-WEB-001 the same-origin handler adds the bearer token and tenant for client components', async () => {

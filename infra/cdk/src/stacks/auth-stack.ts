@@ -100,7 +100,8 @@ export interface AuthStackProps extends SpurStackProps {
  * it never appears in a template, an output or a function environment.
  *
  * Per-tenant MFA (CR-041, WP-711): a pre-token-generation trigger (event version 2, which
- * customizes access tokens) on `userPool` states in the access token that the sign-in used TOTP.
+ * customizes access tokens) on `userPool` states in the access token that the sign-in used TOTP,
+ * and names the provider from the user's `identities` attribute (CR-091, WP-810).
  * Both feature plans the pool uses (Essentials, Plus) allow it.
  */
 export class AuthStack extends SpurStack {
@@ -301,7 +302,7 @@ export class AuthStack extends SpurStack {
     const fn = new SpurFunction(this, 'PreTokenGeneration', {
       config,
       name: 'pre-token-generation',
-      description: 'Cognito pre-token-generation trigger: MFA in the access token (WP-711)',
+      description: 'Cognito pre-token-generation trigger: MFA and provider in the access token',
       entry: PRE_TOKEN_FUNCTION_ENTRY,
       code,
       size: config.functions.preTokenGeneration,

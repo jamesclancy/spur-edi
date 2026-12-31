@@ -122,13 +122,17 @@ export function seededUser(role: Role): { sub: string; email: string; name: stri
 }
 
 /**
- * Signs in to the console at `path` as the seeded user of `role`: the console redirects to the
- * local stack's mock-oauth2-server, whose login form takes the user and the claims (the seeded
+ * Signs in to the console at `path` as the seeded user of `role`: the console's sign-in page takes
+ * the email, then redirects to the local stack's mock-oauth2-server, whose login form takes the user and the claims (the seeded
  * subject, as apps/web/e2e/journeys does), and back. Resolves once the console shows `path`.
  */
 export async function signIn(page: Page, path: string, role: Role, waitMs: number): Promise<void> {
   const user = seededUser(role);
   await page.goto(path, { waitUntil: 'domcontentloaded' });
+  // WP-810: the console asks for the email first, then redirects to the identity provider.
+  await page.waitForURL((url) => url.pathname === '/sign-in', { timeout: waitMs });
+  await page.getByLabel('Work email').fill(user.email, { timeout: waitMs });
+  await page.getByRole('button', { name: 'Continue' }).click({ timeout: waitMs });
   await page.waitForURL((url) => url.pathname.endsWith('/authorize'), { timeout: waitMs });
   // The identity provider's form, not the console: CSS is fine here.
   await page.locator('input[name="username"]').fill(user.email, { timeout: waitMs });

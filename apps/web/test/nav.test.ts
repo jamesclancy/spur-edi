@@ -25,7 +25,7 @@ const VIEWER = [
 ];
 const OPERATOR = [...VIEWER, 'Errors'];
 const DEVELOPER = [...OPERATOR];
-// CR-042: Alert rules is an Admin screen; WP-814 (CR-092) adds Webhooks.
+// CR-042: Alert rules is an Admin screen; WP-814 (CR-092) adds Webhooks, WP-810 Sign-in.
 const ADMIN = [
   ...DEVELOPER,
   'Users',
@@ -34,6 +34,7 @@ const ADMIN = [
   'Audit log',
   'Alert rules',
   'Webhooks',
+  'Sign-in',
 ];
 
 const titles = (role: Parameters<typeof visibleScreens>[0]) =>

@@ -39,6 +39,7 @@ const partner: PartnerRow = {
   isSelf: false,
   active: true,
   ackSlaMinutes: null,
+  archivedAt: null,
   attributes: {},
   identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'globex-bigbox' }],
   groups: [{ id: 'g1', code: 'TRADING', name: 'Trading partners' }],

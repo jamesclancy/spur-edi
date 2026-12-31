@@ -1,5 +1,5 @@
 // Shared by the acknowledgement tests: 997 and 999 grammars of the invented-set convention (Q-007),
-// the pack's CONTRL grammar, a world whose sending partner asks for acknowledgements, and helpers.
+// the invented CONTRL test grammar, a world whose sending partner asks for acknowledgements, and helpers.
 import { readFileSync } from 'node:fs';
 import { type AcknowledgementSettings, childId } from '@spur/domain';
 import type { Node } from '@spur/edi-core';
@@ -34,9 +34,9 @@ import {
   X12_SET,
 } from '../parse/support.ts';
 
-/** The CONTRL of the grammar packs (WP-308a), a shared grammar. */
-const pack = '../../../grammar-packs/edifact/CONTRL/CONTRL_22.json';
-export const CONTRL = parseGrammar(readFileSync(new URL(pack, import.meta.url), 'utf8'), 'json');
+/** The invented CONTRL test grammar of the grammar packs (WP-308a, Q-1095), a shared grammar. */
+const file = '../../../grammar-packs/test-grammars/edifact/CONTRL_22.yaml';
+export const CONTRL = parseGrammar(readFileSync(new URL(file, import.meta.url), 'utf8'), 'yaml');
 
 const fields = (tag: string, count: number, composite?: number): RecordDef => ({
   fields: Array.from({ length: count }, (_, i): Field => {

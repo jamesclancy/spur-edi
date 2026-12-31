@@ -28,6 +28,12 @@ import {
   SetupError,
   type Target,
 } from './target.ts';
+import {
+  createSubscriptions,
+  deleteSubscriptions,
+  type Subscription,
+  webhookSymptoms,
+} from './webhooks.ts';
 
 export interface ScenarioResult {
   name: string;
@@ -274,6 +280,9 @@ export async function runScenario(
   };
   /** Unmet expectations and the outbound match, read once. */
   const observations: Observations = m.format === 2 ? m.expect : {};
+  /** WP-837: the webhook subscriptions made for the scenario, deleted when it ends. */
+  const subscriptions: Subscription[] = [];
+  const hooks = m.format === 2 ? (m.webhooks ?? []) : [];
   const evaluate = () => bound(evaluateOnce());
   const evaluateOnce = async () => {
     const seen = await observe(session, needsEvents(observations));
@@ -288,7 +297,18 @@ export async function runScenario(
         seen.artifacts,
       )),
     ];
-    return { ...seen, matched, unmet };
+    // WP-837 (CR-093 section 3): a request that does not verify fails the scenario at once.
+    const hooked =
+      session.webhooks === undefined || subscriptions.length === 0
+        ? { fatal: [], unmet: [] }
+        : await webhookSymptoms(
+            m.format === 2 ? (m.expect.webhooks ?? []) : [],
+            subscriptions,
+            session.webhooks,
+            seen.artifacts,
+            resolve,
+          );
+    return { ...seen, matched, unmet: [...unmet, ...hooked.unmet], fatal: hooked.fatal };
   };
   // WP-314m: the scenario's console server starts at its first journey and stops with it.
   const consoleScenario: ConsoleScenario | undefined = steps?.some((s) => s.do === 'console')
@@ -297,6 +317,13 @@ export async function runScenario(
   // Ends the session for the drops: none after it, and no wait for a later drop's delay.
   const stop = new AbortController();
   try {
+    if (hooks.length > 0) {
+      try {
+        await createSubscriptions(session, hooks, subscriptions);
+      } catch (error) {
+        return result([`setup failed: ${safe(error)}`]);
+      }
+    }
     const start = now();
     let deadline = start + m.timeBudgetSeconds * 1000;
     readsUntil = deadline + readBoundMs;
@@ -326,7 +353,8 @@ export async function runScenario(
         // Expectations are still read once, so the report lists what did not hold.
         let unmet: string[] = [];
         try {
-          unmet = (await evaluate()).unmet;
+          const seen = await evaluate();
+          unmet = [...seen.fatal, ...seen.unmet];
         } catch (error) {
           unmet = [`reading the stack failed: ${safe(error)}`];
         }
@@ -368,6 +396,7 @@ export async function runScenario(
         return result([`reading the stack failed: ${safe(error)}`]);
       }
       unmet = seen.unmet;
+      if (seen.fatal.length > 0) return result(seen.fatal);
       if (droppedBefore && unmet.length === 0 && !busy(seen.artifacts)) {
         const final = finalOutboundSymptoms(m, seen.outbound, seen.matched.used);
         if (final.length > 0 || settleMs === 0) return result(final);
@@ -380,6 +409,7 @@ export async function runScenario(
           return result([`reading the stack failed: ${safe(error)}`]);
         }
         const after = [
+          ...settled.fatal,
           ...settled.unmet,
           ...finalOutboundSymptoms(m, settled.outbound, settled.matched.used),
         ];
@@ -406,8 +436,11 @@ export async function runScenario(
   } finally {
     stop.abort();
     await consoleScenario?.close().catch(() => {});
+    // AC4: subscriptions go with the scenario, pass or fail, while the session can still call.
+    const hooksLeft =
+      hooks.length === 0 ? [] : await deleteSubscriptions(session, subscriptions).catch(() => []);
     const closed = await session.close().catch(() => undefined);
-    if (last !== undefined) withCleanup(last, closed?.cleanup);
+    if (last !== undefined) withCleanup(last, [...hooksLeft, ...(closed?.cleanup ?? [])]);
   }
 }
 

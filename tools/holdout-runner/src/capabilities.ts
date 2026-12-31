@@ -112,6 +112,9 @@ export async function cannotRun(
   }
   const profile = target.profile;
   if (profile === undefined) return reasons;
+  // CR-093 section 2: subscriptions point at the target's webhook twin.
+  if (m.format === 2 && m.webhooks !== undefined && profile.webhooks !== true)
+    reasons.push(`webhooks: the ${profile.kind} target has no webhook twin`);
   const bundle = await bundleChannels(scenario);
   const root = rootOf(scenario);
   // WP-608h, Q-907 point 2: a twin that makes one agreement per scenario serves one

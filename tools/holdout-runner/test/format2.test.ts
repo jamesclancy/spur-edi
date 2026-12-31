@@ -433,8 +433,14 @@ describe('format 2 manifest (CR-037 sections 1 to 14, WP-314f)', () => {
         { do: 'fault', fault: 'channel', channel: 'sftp', mode: 'clear' },
         { do: 'clock', advanceSeconds: 3600 },
         { do: 'housekeeping' },
+        // WP-837 (CR-093 sections 4 and 5).
+        { do: 'sync', endpoint: 'validate', file: 'inbound/orders.edi', grammar: 'ORDERS' },
+        { do: 'mcp', tool: 'list_errors', expect: { noPayload: true } },
       ],
+      webhooks: [{ name: 'erp', events: ['sent'] }],
+      tenantSettings: { mcpPayloadAccess: true },
       expect: {
+        webhooks: [{ subscription: 'erp', match: { event: 'sent' } }],
         outbound: [
           {
             channel: 'out',

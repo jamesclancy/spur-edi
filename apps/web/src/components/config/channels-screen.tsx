@@ -3,6 +3,7 @@ import { Button, cn, focusRing, RoleGate, SchemaForm, secretFieldsSchema, useCan
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import type { ConfigChannelsQuery } from '../../gql/graphql';
+import { type ChannelCopy, copyChannel } from '../../lib/config/copy';
 import {
   SetChannelSecretMutation,
   TestChannelMutation,
@@ -13,6 +14,7 @@ import { configItemHref } from '../../lib/config-paths';
 import type { ChannelFormSchema } from '../../lib/form-schemas';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -234,13 +236,16 @@ function ChannelForm({
   type,
   direction,
   channel,
+  copy,
   onSaved,
 }: {
   schemas: ChannelFormSchema[];
   type: string;
   direction: Direction;
   channel?: ChannelRow;
-  onSaved?: () => void;
+  /** A clone's starting values (WP-827); saving creates a new channel. */
+  copy?: ChannelCopy;
+  onSaved?: (id?: string) => void;
 }) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
@@ -260,7 +265,7 @@ function ChannelForm({
       <SchemaForm
         schema={schema}
         label={channel ? `Channel ${channel.code}` : `New ${type} channel`}
-        value={channel ? channelFormValues(channel) : undefined}
+        value={channel ? channelFormValues(channel) : copy ? channelFormValues(copy) : undefined}
         readOnly={!canEdit}
         onSubmit={async (values) => {
           const result = await send(UpsertChannelMutation, {
@@ -275,7 +280,7 @@ function ChannelForm({
           const errors = formErrors(result.upsertChannel.errors);
           if (errors.length === 0) {
             done();
-            onSaved?.();
+            onSaved?.(result.upsertChannel.channel?.id);
           }
           return errors;
         }}
@@ -292,12 +297,26 @@ export function ChannelItem({
   channel: ChannelRow;
   schemas: ChannelFormSchema[];
 }) {
+  const kind = `${channel.direction === 'IN' ? 'Inbound' : 'Outbound'} ${channel.type} channel`;
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">Channel {channel.code}</h1>
-      <p className="text-sm text-fg-muted">
-        {channel.direction === 'IN' ? 'Inbound' : 'Outbound'} {channel.type} channel
-      </p>
+      <p className="text-sm text-fg-muted">{kind}</p>
+      <CloneAction
+        kind="channel"
+        code={channel.code}
+        description={`${kind}. Code, name, host, user and paths are left for you to enter. No secret is copied: an Admin sets it after saving (REQ-CH-004).`}
+      >
+        {(onCreated) => (
+          <ChannelForm
+            schemas={schemas}
+            type={channel.type}
+            direction={channel.direction}
+            copy={copyChannel(channel, schemaFor(schemas, channel.type, channel.direction))}
+            onSaved={onCreated}
+          />
+        )}
+      </CloneAction>
       <ChannelForm
         schemas={schemas}
         type={channel.type}

@@ -15,9 +15,15 @@ import {
   type StructureNode,
 } from '@spur/grammar';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { d96aPack, releasePack } from './local-pack.ts';
 
-const PACK = fileURLToPath(new URL('../edifact/D96A/', import.meta.url));
+// Q-1095: the D.96A pack is not committed; the pack test runs on a locally generated pack or
+// on one generated from the UNECE sources, and is skipped otherwise.
+const pack = d96aPack();
+afterAll(() => releasePack(pack));
+if (pack.dir === undefined) console.info(`D96A typegen test skipped: ${pack.reason}`);
+const PACK = pack.dir ?? '';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const GENERATED = join(HERE, '__d96a_generated__.d.ts');
 const USES = join(HERE, '__d96a_uses__.ts');
@@ -25,10 +31,10 @@ const USES = join(HERE, '__d96a_uses__.ts');
 /** Measured about 15 s on a laptop (125 messages, 16 MB of declarations); the bound leaves room for a shared CI runner. */
 const TIME_BOUND_MS = 90_000;
 
-const manifest = JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')) as {
-  messages: string[];
-  codeLists: string[];
-};
+const manifest: { messages: string[]; codeLists: string[] } =
+  pack.dir === undefined
+    ? { messages: [], codeLists: [] }
+    : JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8'));
 const docs = manifest.messages.map((type) =>
   parseGrammar(readFileSync(join(PACK, `${type}.json`), 'utf8'), 'json'),
 );
@@ -110,7 +116,7 @@ function compile(files: Map<string, string>): string[] {
   });
 }
 
-describe('D96A pack typegen (WP-206)', () => {
+describe.skipIf(pack.dir === undefined)('D96A pack typegen (WP-206)', () => {
   it(
     'REQ-GRM-013 AC7 types for every D.96A message type-check together with the SDK, no TS2590',
     () => {

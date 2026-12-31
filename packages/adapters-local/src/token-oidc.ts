@@ -26,6 +26,12 @@ export interface VerifiedIdentity {
    * client as MCP requests (WP-839).
    */
   clientId?: string;
+  /**
+   * CR-091, WP-810: the provider the user signed in through, from the pre-token trigger's claim
+   * (`spur_idp`); absent for the platform sign-in. The API binds a tenant provider's user to
+   * that tenant (REQ-SEC-016).
+   */
+  identityProvider?: string;
 }
 
 /** CR-041 open point 2, RFC 8176: the `amr` values that mean a second factor was used. */
@@ -36,6 +42,18 @@ export const MFA_AMR_VALUES: readonly string[] = ['mfa', 'otp', 'hwk'];
  * (packages/adapters-aws `pre-token-mfa.ts`) writes the same values under this claim.
  */
 export const COGNITO_AMR_CLAIM = 'spur_amr';
+
+/**
+ * WP-810: the provider claim the trigger writes from the user's `identities` attribute
+ * (packages/adapters-aws `pre-token-mfa.ts`, `IDP_CLAIM`).
+ */
+export const COGNITO_IDP_CLAIM = 'spur_idp';
+
+/**
+ * Cognito names a federated user `<provider>_<id>`; a tenant provider's name is `spur-` and 26
+ * base32 characters (Q-1067). Native users have UUID names.
+ */
+const TENANT_USER_NAME = /^(spur-[a-z2-7]{26})_/i;
 
 /** A claim as a list of `amr` values; anything that is not a list of strings counts as none. */
 const amrClaim = z
@@ -114,6 +132,8 @@ const claimsSchema = z.object({
   name: z.string().optional(),
   amr: amrClaim,
   [COGNITO_AMR_CLAIM]: amrClaim,
+  [COGNITO_IDP_CLAIM]: z.string().min(1).max(128).optional(),
+  username: z.string().optional(),
 });
 
 const discoverySchema = z.object({ jwks_uri: z.url() });
@@ -202,7 +222,15 @@ export class OidcTokenVerifier implements IdentityVerifier {
       name,
       amr,
       [COGNITO_AMR_CLAIM]: cognitoAmr,
+      [COGNITO_IDP_CLAIM]: identityProvider,
+      username,
     } = claims.data;
+    // WP-810, REQ-SEC-016: a tenant provider's user always carries that provider's claim; a
+    // token without it (a failed or missing trigger) would be unbound, so it is refused.
+    const tenantUser = TENANT_USER_NAME.exec(username ?? '')?.[1];
+    if (tenantUser !== undefined && tenantUser.toLowerCase() !== identityProvider?.toLowerCase()) {
+      throw invalid('identity_provider');
+    }
     const audiences = aud === undefined ? [] : [aud].flat();
     const accepted = [this.#config.audience, ...this.#config.mcpClientIds];
     const audienceOk =
@@ -224,6 +252,7 @@ export class OidcTokenVerifier implements IdentityVerifier {
       ...(name === undefined ? {} : { name }),
       mfa: [...amr, ...cognitoAmr].some((value) => MFA_AMR_VALUES.includes(value)),
       ...(client === undefined ? {} : { clientId: client }),
+      ...(identityProvider === undefined ? {} : { identityProvider }),
     };
   }
 

@@ -9,12 +9,14 @@ import {
 } from '@spur/db';
 import { isSpurError, newId, ROLES, type Role } from '@spur/domain';
 import {
+  boundTenantOf,
   forbidden,
   type IdentitySource,
   type MembershipRec,
   mfaRequired,
   type Principal,
   ROLE_RANK,
+  signInDomainOf,
   type TenantRec,
   type UserRec,
   unauthenticated,
@@ -65,6 +67,12 @@ export interface AuthDeps {
    * Required, so no wiring can leave the check out.
    */
   mfaPolicy: TenantMfaPolicy;
+  /**
+   * CR-091 sign-in discovery: the enabled tenant provider of a verified domain, or null. A
+   * tenant provider's user keeps a verified email only for a domain that provider holds
+   * (SPEC-Q-1077); without it, such a user has no stored email at all (fail closed).
+   */
+  providerForDomain?: (domain: string) => Promise<string | null>;
   /** Failure reasons only, never an email or a userinfo body (REQ-CON-008). */
   logger?: Logger;
   /** Bound on the in-process refresh map; default 10,000 (tests lower it). */
@@ -229,6 +237,7 @@ export function createAuthenticator({
   userinfo,
   profiles,
   mfaPolicy,
+  providerForDomain,
   logger,
   maxTrackedSubjects = MAX_TRACKED_SUBJECTS,
 }: AuthDeps): Authenticator {
@@ -248,20 +257,39 @@ export function createAuthenticator({
    * its last refresh is more than 24 hours old; null when not due or when userinfo fails. A
    * failure never fails the request (CR-039 section 3).
    */
-  async function dueProfile(token: string, subject: string, now: number): Promise<Profile | null> {
+  async function dueProfile(
+    token: string,
+    subject: string,
+    now: number,
+    provider: string | undefined,
+  ): Promise<Profile | null> {
     const due = nextRefresh.get(subject);
     if (due !== undefined && now <= due) return null;
     try {
       const info = await userinfo.fetchUserinfo(token, subject);
       // REQ-SEC-001: the client refuses another subject already; never trust it blindly.
       if (info.subject !== subject) throw new Error('userinfo subject mismatch');
-      return profileOf(info);
+      const profile = profileOf(info);
+      return boundTenantOf(provider) === undefined || profile.email === ''
+        ? profile
+        : { ...profile, email: await ownDomainEmail(profile.email, provider) };
     } catch (error) {
       remember(subject, now + PROFILE_RETRY_MS);
       const reason = isSpurError(error) ? String(error.details?.reason ?? error.code) : 'subject';
       logger?.warn('userinfo refresh failed', { reason });
       return null;
     }
+  }
+
+  /**
+   * SPEC-Q-1077: a tenant provider may assert any email; it is kept only when the provider holds
+   * its domain (verified by DNS, provider on), so another company's address is never stored for
+   * that user, and invitations and `inviteUser` never match it.
+   */
+  async function ownDomainEmail(email: string, provider: string | undefined): Promise<string> {
+    if (providerForDomain === undefined) return '';
+    const holder = await providerForDomain(signInDomainOf(email));
+    return holder !== null && holder.toLowerCase() === provider?.toLowerCase() ? email : '';
   }
 
   async function fromApiKey(raw: string): Promise<Session> {
@@ -310,7 +338,8 @@ export function createAuthenticator({
     }
     // REQ-SEC-013: the access token's own email is never stored; userinfo is the source.
     const now = clock.now().getTime();
-    const profile = await dueProfile(token, identity.subject, now);
+    const provider = identity.identityProvider;
+    const profile = await dueProfile(token, identity.subject, now, provider);
     const user = await repo.ensureUser({
       id: newId(clock),
       oidcSubject: identity.subject,
@@ -325,7 +354,13 @@ export function createAuthenticator({
       }
       remember(identity.subject, now + PROFILE_REFRESH_MS);
     }
-    const memberships = await repo.membershipsOfUser(user.id);
+    // WP-810, REQ-SEC-016: a tenant provider's user has that tenant's membership only, so any
+    // other tenant is FORBIDDEN below and `me` lists that one; a malformed tenant provider name
+    // (bound to null) keeps none. Platform providers and the platform sign-in bind nothing.
+    const bound = boundTenantOf(provider);
+    const memberships = (await repo.membershipsOfUser(user.id)).filter(
+      (m) => bound === undefined || m.tenantId === bound,
+    );
     let chosen: UserMembershipRow | null = null;
     if (tenantHint !== null) {
       const hint = tenantHint.toLowerCase();
@@ -347,6 +382,7 @@ export function createAuthenticator({
       role: chosen?.role ?? null,
       mfa: identity.mfa,
       ...scope,
+      ...(provider === undefined ? {} : { identityProvider: provider }),
     };
     const all = async () => memberships;
     return {

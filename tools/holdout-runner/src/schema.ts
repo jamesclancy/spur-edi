@@ -2,9 +2,11 @@
 import { basename } from 'node:path';
 import { z } from 'zod';
 
-/** The holdout sets and their phases (specs/holdout-format.md). */
-export const SETS = ['A', 'B', 'C', 'D'] as const;
+/** The holdout sets and their phases (specs/holdout-format.md); `E` is format 2 only (CR-093). */
+export const SETS = ['A', 'B', 'C', 'D', 'E'] as const;
 export type SetId = (typeof SETS)[number];
+/** The sets a format 1 manifest may name. */
+export const FORMAT1_SETS = ['A', 'B', 'C', 'D'] as const;
 
 /** Scenario names, step ids and capture names: lower-case letters, digits and `-`. */
 export const NAME = /^[a-z0-9-]+$/;
