@@ -43,6 +43,7 @@ export const route: RouteRow = {
         code: 'SFTP-IN',
         scheduleCron: '*/5 * * * *',
         timezone: 'Europe/Berlin',
+        archivedAt: null,
       },
       editype: null,
       messageType: null,
@@ -55,10 +56,10 @@ export const route: RouteRow = {
   outbound: [
     {
       id: 'ro-1',
-      channel: { id: 'c-out', code: 'AS2-OUT' },
+      channel: { id: 'c-out', code: 'AS2-OUT', archivedAt: null },
       editype: 'X12',
       messageType: '850',
-      toPartner: { id: 'p-globex' },
+      toPartner: { id: 'p-globex', archivedAt: null },
       toGroup: null,
       testIndicator: false,
       envelopeProfile: { id: 'e-1' },

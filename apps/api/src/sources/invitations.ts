@@ -181,15 +181,15 @@ export function databaseInvitationsSource(
         await record(invitationRevokedAudit(toRec(after)), tx);
         return toRec(after);
       }),
-    async preview(token, email) {
-      const row = await usable(token, email);
+    async preview(token, email, onlyTenantId) {
+      const row = await usable(token, email, onlyTenantId);
       if (row === null) return null;
       const place = await withTenant(db, row.tenantId, (tx) => repo.tenantOf(tx));
       if (place === null) return null;
       return { tenantName: place.name, role: row.role, expiresAt: row.expiresAt.toISOString() };
     },
     async accept(token, user, record) {
-      const row = await usable(token, user.email);
+      const row = await usable(token, user.email, user.onlyTenantId);
       if (row === null) return null;
       // The tenant comes from the row the token names (REQ-SEC-001), never from the request.
       return withTenant(db, row.tenantId, async (tx) => {
@@ -212,10 +212,12 @@ export function databaseInvitationsSource(
   };
 
   /** The invitation of `token` when `email` may use it now; null for every other case. */
-  async function usable(token: string, email: string) {
+  async function usable(token: string, email: string, onlyTenantId?: string) {
     const tokenHash = hashInvitationToken(token);
     const row = await repo.byTokenHash(tokenHash);
     if (row === null || !invitationTokenMatches(token, row.tokenHash)) return null;
+    // WP-810 (REQ-SEC-014): a user of a tenant's provider uses that tenant's invitations only.
+    if (onlyTenantId !== undefined && row.tenantId !== onlyTenantId) return null;
     return invitationUsableBy(row, email, clock.now()) ? row : null;
   }
 }

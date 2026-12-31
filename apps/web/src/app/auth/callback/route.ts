@@ -1,5 +1,6 @@
 import { getIronSession } from 'iron-session';
 import { cookies } from 'next/headers';
+import { safeReturnTo } from '../../../lib/return-to';
 import { systemClock } from '../../../server/clock';
 import { webEnv } from '../../../server/env';
 import { client, oidcConfig } from '../../../server/oidc';
@@ -37,5 +38,6 @@ export async function GET(request: Request): Promise<Response> {
   } catch {
     return new Response('Sign-in failed. Start again from the console.', { status: 400 });
   }
-  return Response.redirect(new URL(returnTo, env.APP_URL).href, 302);
+  // WP-810: checked again here, so a stored value that is not same-origin never redirects away.
+  return Response.redirect(new URL(safeReturnTo(returnTo), env.APP_URL).href, 302);
 }

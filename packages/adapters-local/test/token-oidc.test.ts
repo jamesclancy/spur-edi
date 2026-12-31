@@ -223,6 +223,39 @@ describe('REQ-API-003 REQ-SEC-002 OidcTokenVerifier', () => {
     expect(await read({ spur_mfa: true })).toBe(false);
   });
 
+  describe('WP-810 AC1 AC3 the provider claim', () => {
+    const TENANT_IDP = 'spur-aaaaaaaaaaaaaaaaaaaaaaaaab';
+    const read = async (claims: JWTPayload) =>
+      (await verifier.verifyIdentity(await token({ aud: AUDIENCE, ...claims }))).identityProvider;
+
+    it('WP-810 AC1 the trigger claim spur_idp names the provider', async () => {
+      expect(await read({ spur_idp: TENANT_IDP })).toBe(TENANT_IDP);
+      expect(await read({ spur_idp: TENANT_IDP, username: `${TENANT_IDP}_ada` })).toBe(TENANT_IDP);
+    });
+
+    it('WP-810 AC3 no claim, or a platform provider, reads as given', async () => {
+      expect(await read({})).toBeUndefined();
+      expect(await read({ spur_idp: 'ExampleIdP', username: 'ExampleIdP_ada' })).toBe('ExampleIdP');
+      expect(await read({ username: '6f1c0d3e-native' })).toBeUndefined();
+    });
+
+    it.each([
+      ['a claim that is not a string', { spur_idp: ['x'] }],
+      ['an empty claim', { spur_idp: '' }],
+      ['a tenant user name without the claim', { username: `${TENANT_IDP}_ada` }],
+      [
+        'a tenant user name with another provider',
+        { username: `${TENANT_IDP}_ada`, spur_idp: 'Okta' },
+      ],
+      [
+        'a tenant user name with another tenant provider claim',
+        { username: `${TENANT_IDP}_ada`, spur_idp: 'spur-bbbbbbbbbbbbbbbbbbbbbbbbbb' },
+      ],
+    ])('WP-810 AC1 REQ-SEC-016 refuses %s (fail closed)', async (_, claims) => {
+      expect(await rejection(await token({ aud: AUDIENCE, ...claims }))).toBe('NOT_FOUND');
+    });
+  });
+
   it('REQ-SEC-002 rejects an HS256 token even when it names a known kid', async () => {
     const secret = new TextEncoder().encode('a-shared-secret-of-enough-length!');
     const bearer = await new SignJWT({ sub: 'x', aud: AUDIENCE })

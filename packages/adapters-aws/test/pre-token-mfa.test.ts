@@ -114,19 +114,25 @@ describe('WP-711 AC6 pre-token-generation handler', () => {
     },
   );
 
-  it('WP-711 CR-041 a federated user gets nothing from the handler, even when linked to a user with TOTP', async () => {
+  it('WP-711 CR-041 a federated user gets no MFA claim, even when linked to a user with TOTP', async () => {
     const { fake, calls } = lookup(true);
+    // WP-810: only the provider claim (pre-token-provider.test.ts).
+    const providerOnly = {
+      claimsAndScopeOverrideDetails: {
+        accessTokenGeneration: { claimsToAddOrOverride: { spur_idp: 'ExampleIdP' } },
+      },
+    };
     const out = await createPreTokenMfaHandler({ lookup: fake })(federatedEvent());
-    expect(out).toEqual(federatedEvent());
+    expect(out.response).toEqual(providerOnly);
     expect(calls).toEqual([]);
     const linked = nativeEvent();
     linked.request.userAttributes = {
       ...linked.request.userAttributes,
       identities: federatedEvent().request.userAttributes.identities as string,
     };
-    expect((await createPreTokenMfaHandler({ lookup: fake })(linked)).response).toEqual({
-      claimsAndScopeOverrideDetails: null,
-    });
+    expect((await createPreTokenMfaHandler({ lookup: fake })(linked)).response).toEqual(
+      providerOnly,
+    );
   });
 
   it('WP-711 REQ-SEC-002 fails closed: a lookup error adds nothing and logs no user', async () => {

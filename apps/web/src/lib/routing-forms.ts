@@ -15,6 +15,11 @@ import { notArchived } from './archive';
 // (REQ-API-004). Leg order in the form is the leg `seq`.
 
 export type RouteRow = ConfigRoutesQuery['routes'][number];
+/** A route's fields and legs without ids: a stored route or its clone (WP-827). */
+export type RouteShape = Omit<RouteRow, 'id' | 'inbound' | 'outbound'> & {
+  inbound: Omit<RouteRow['inbound'][number], 'id'>[];
+  outbound: Omit<RouteRow['outbound'][number], 'id'>[];
+};
 /** A partner as the `RoutingPartners` query reads it, with its groups and envelope profiles. */
 export type RoutingPartner = RoutingPartnersQuery['partners']['edges'][number]['node'];
 
@@ -238,7 +243,7 @@ export const unlistedLabel = (id: string) => `Unlisted (id ${id})`;
  * tenant-default envelope profile, a group with no listed member or a partner past the first
  * page. Each shows as "Unlisted (id …)", so saving the route keeps the reference.
  */
-export function withRouteReferences(c: RoutingChoices, r: RouteRow): RoutingChoices {
+export function withRouteReferences(c: RoutingChoices, r: RouteShape): RoutingChoices {
   const add = <T extends Choice>(
     list: T[],
     ids: (string | undefined)[],
@@ -285,7 +290,7 @@ export function withRouteReferences(c: RoutingChoices, r: RouteRow): RoutingChoi
 }
 
 /** A stored route as values for `routeFormSchema`. */
-export function routeFormValues(r: RouteRow, c: RoutingChoices): Record<string, unknown> {
+export function routeFormValues(r: RouteShape, c: RoutingChoices): Record<string, unknown> {
   const byId = <T extends { seq: number }>(legs: readonly T[]) =>
     [...legs].sort((a, b) => a.seq - b.seq);
   return defined({

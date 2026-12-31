@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
 import { notArchived } from '../../lib/archive';
+import { copyPartner, type PartnerCopy } from '../../lib/config/copy';
 import {
   ConfigMemberPickerQuery,
   DeletePartnerMutation,
@@ -29,6 +30,7 @@ import { configItemHref } from '../../lib/config-paths';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
+import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -237,15 +239,15 @@ export function PartnersScreen(props: PartnersScreenProps) {
   );
 }
 
-function partnerValues(p: PartnerRow): Record<string, unknown> {
+function partnerValues(p: PartnerRow | PartnerCopy): Record<string, unknown> {
   const values: Record<string, unknown> = {
     code: p.code,
     name: p.name,
     isSelf: p.isSelf,
     active: p.active,
     identifiers: p.identifiers,
-    attributes: p.attributes,
   };
+  if (p.attributes !== undefined) values.attributes = p.attributes;
   if (p.ackSlaMinutes !== null) values.ackSlaMinutes = p.ackSlaMinutes;
   return values;
 }
@@ -253,7 +255,12 @@ function partnerValues(p: PartnerRow): Record<string, unknown> {
 type PartnerEditorProps = Pick<
   PartnersScreenProps,
   'partnerSchema' | 'envelopeSchemas' | 'groups'
-> & { partner?: PartnerRow; onSaved?: () => void };
+> & {
+  partner?: PartnerRow;
+  /** A clone's starting values (WP-827); saving creates a new partner. */
+  copy?: PartnerCopy;
+  onSaved?: (id?: string) => void;
+};
 
 const partnerTitle = (partner: PartnerRow | undefined, canEdit: boolean) =>
   partner ? `${canEdit ? 'Edit' : 'View'} partner ${partner.code}` : 'New partner';
@@ -261,6 +268,7 @@ const partnerTitle = (partner: PartnerRow | undefined, canEdit: boolean) =>
 /** The partner form with its Groups and Envelope profiles tabs: the dialog and the item page. */
 function PartnerEditor({
   partner,
+  copy,
   partnerSchema,
   envelopeSchemas,
   groups,
@@ -272,7 +280,7 @@ function PartnerEditor({
     <SchemaForm
       schema={partnerSchema}
       label={partnerTitle(partner, canEdit)}
-      value={partner ? partnerValues(partner) : undefined}
+      value={partner ? partnerValues(partner) : copy ? partnerValues(copy) : undefined}
       readOnly={!canEdit}
       onSubmit={async (values) => {
         const input = {
@@ -285,7 +293,7 @@ function PartnerEditor({
         const errors = formErrors(result.upsertPartner.errors);
         if (errors.length === 0) {
           done();
-          onSaved?.();
+          onSaved?.(result.upsertPartner.partner?.id);
         }
         return errors;
       }}
@@ -330,13 +338,29 @@ export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow })
         Partner {props.partner.code}
         <ArchivedBadge archivedAt={props.partner.archivedAt} />
       </h1>
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <ArchiveActions
           kind="PARTNER"
           id={props.partner.id}
           label={props.partner.code}
           archivedAt={props.partner.archivedAt}
         />
+        <CloneAction
+          kind="partner"
+          code={props.partner.code}
+          archived={props.partner.archivedAt != null}
+          description="Code, name and identifiers are left for you to enter. Groups and envelope profiles are not copied."
+        >
+          {(onCreated) => (
+            <PartnerEditor
+              partnerSchema={props.partnerSchema}
+              envelopeSchemas={props.envelopeSchemas}
+              groups={props.groups}
+              copy={copyPartner(props.partner, props.partnerSchema)}
+              onSaved={onCreated}
+            />
+          )}
+        </CloneAction>
       </div>
       <PartnerEditor {...props} />
     </div>

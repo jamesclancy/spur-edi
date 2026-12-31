@@ -144,4 +144,25 @@ describe('REQ-API-006 Q-581 the built console talks to the production API', () =
     expect(answer.data?.me.user.id).toBe(SEED_IDS.users.admin);
     expect(bearers.at(-1)).toBe(`Bearer ${RAW_KEY}`);
   });
+
+  it('WP-810 AC4 REQ-API-006 the sign-in lookup runs by its persisted id without credentials', async () => {
+    const { signInOptionsFor } = await import('../src/server/sign-in');
+    const sent = bearers.length;
+    // No provider is set up, so null; a refusal would also be null, so the request is checked.
+    const answers: unknown[] = [];
+    const real = globalThis.fetch;
+    const spy = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const res = await real(...args);
+      answers.push(await res.clone().json());
+      return res;
+    });
+    vi.stubGlobal('fetch', spy);
+    try {
+      expect(await signInOptionsFor('ann@acme.example', true)).toBeNull();
+    } finally {
+      vi.stubGlobal('fetch', real);
+    }
+    expect(answers).toEqual([{ data: { signInOptions: null } }]);
+    expect(bearers.slice(sent)).toEqual([null]);
+  });
 });

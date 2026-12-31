@@ -14,6 +14,7 @@ import {
   count,
   errorEntry,
   extraOutboundSchema,
+  FORMAT1_SETS,
   head,
   inboundSchema,
   matchSchema,
@@ -31,6 +32,8 @@ export { UsageError };
 export const manifest1Schema = z.strictObject({
   format: z.literal(1),
   ...head,
+  // CR-093: set E is format 2 only.
+  set: z.enum(FORMAT1_SETS),
   inbound: inboundSchema,
   expect: z
     .strictObject({
@@ -95,6 +98,8 @@ function manifestPaths(m: Manifest): string[] {
   if (m.format === 2) {
     for (const step of m.steps ?? []) {
       if (step.do === 'drop') paths.push(step.file);
+      if (step.do === 'sync')
+        paths.push(step.file, ...(step.expect?.outputs ?? []).map((o) => o.file));
       if (step.do === 'wait') paths.push(...(step.until.outbound ?? []).map((o) => o.file));
       if (step.do === 'wait')
         paths.push(...(step.until.archives ?? []).flatMap((a) => a.file ?? []));

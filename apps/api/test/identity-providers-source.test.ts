@@ -8,6 +8,8 @@ import type {
 import { SpurError } from '@spur/domain';
 import { type AuditEntry, MAX_EMAIL_DOMAINS } from '@spur/graphql';
 import type { IdentityProviderAdmin } from '@spur/ports';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it, vi } from 'vitest';
 import {
   databaseIdentityProvidersSource,
@@ -80,9 +82,17 @@ function sourceOf(
     resolveTxt?: TxtResolver;
     tenantId?: string | null;
     repo?: IdentityProvidersRepository;
+    stubTestDomains?: boolean;
   } = {},
 ) {
-  const tx = { execute: async () => ({ rows: [] }) };
+  const executed: string[] = [];
+  const dialect = new PgDialect();
+  const tx = {
+    execute: async (query: SQL) => {
+      executed.push(dialect.sqlToQuery(query).sql);
+      return { rows: [] };
+    },
+  };
   const db = { transaction: async (fn: (t: unknown) => unknown) => fn(tx) } as unknown as Database;
   const audits: AuditEntry[] = [];
   const record = async (entry: AuditEntry) => {
@@ -96,10 +106,13 @@ function sourceOf(
       admin: options.admin === undefined ? new MemoryIdentityProviderAdmin() : options.admin,
       resolveTxt,
       clock,
+      ...(options.stubTestDomains === undefined
+        ? {}
+        : { stubTestDomains: options.stubTestDomains }),
     },
     options.tenantId === undefined ? T.acme : options.tenantId,
   );
-  return { source, audits, record, resolveTxt };
+  return { source, audits, record, resolveTxt, executed };
 }
 
 const codeOf = (result: unknown) => (result as { errors?: { code: string }[] }).errors?.[0]?.code;
@@ -157,6 +170,22 @@ describe('WP-809 databaseIdentityProvidersSource', () => {
     expect(JSON.stringify(audits)).not.toContain('s3cret');
   });
 
+  it('WP-810 Q-1067c set, enable and remove each take the provider-list lock first', async () => {
+    const { source, record, executed } = sourceOf();
+    const locks = () => executed.filter((q) => q.includes('pg_advisory_xact_lock')).length;
+    for (const [step, change] of [
+      ['set', () => source.set(OIDC, record)],
+      ['setEnabled', () => source.setEnabled(true, record)],
+      ['remove', () => source.remove(record)],
+    ] as const) {
+      executed.length = 0;
+      await change();
+      const work = executed.filter((q) => !q.includes('set_config('));
+      expect(work[0], step).toContain('pg_advisory_xact_lock(hashtextextended(');
+      expect(locks(), step).toBe(1);
+    }
+  });
+
   it('WP-809 AC3 claims are idempotent and limited', async () => {
     const { source, audits, record } = sourceOf();
     await source.set(SAML, record);
@@ -203,6 +232,24 @@ describe('WP-809 databaseIdentityProvidersSource', () => {
     await source.claimDomain('acme.example', record);
     token = (await repo.domains(undefined as never))[0]?.txtToken ?? '';
     expect(codeOf(await source.verifyDomain('acme.example', record))).toBe(code);
+  });
+
+  it('WP-810 AC6 the local stub verifies .test domains without DNS; nothing else, and never under aws', async () => {
+    const resolveTxt = vi.fn<TxtResolver>(async () => []);
+    const local = sourceOf({ resolveTxt, stubTestDomains: true });
+    await local.source.set(SAML, local.record);
+    for (const domain of ['sso.test', 'acme.example']) {
+      await local.source.claimDomain(domain, local.record);
+    }
+    expect(await local.source.verifyDomain('sso.test', local.record)).toMatchObject({
+      ok: { domains: [{ domain: 'sso.test', verified: true }, { verified: false }] },
+    });
+    expect(codeOf(await local.source.verifyDomain('acme.example', local.record))).toBe('NOT_FOUND');
+    expect(resolveTxt.mock.calls).toEqual([['_spur-verify.acme.example']]);
+    const real = sourceOf({ resolveTxt });
+    await real.source.set(SAML, real.record);
+    await real.source.claimDomain('sso.test', real.record);
+    expect(codeOf(await real.source.verifyDomain('sso.test', real.record))).toBe('NOT_FOUND');
   });
 
   it('WP-809 AC3 any other failure while verifying throws', async () => {

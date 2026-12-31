@@ -784,6 +784,9 @@ importers:
       axe-core:
         specifier: 'catalog:'
         version: 4.14.1
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
       graphql:
         specifier: 'catalog:'
         version: 16.15.0

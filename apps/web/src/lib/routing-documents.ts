@@ -77,14 +77,17 @@ export const ConfigRoutesQuery = graphql(`
           code
           scheduleCron
           timezone
+          archivedAt
         }
         editype
         messageType
         fixedFromPartner {
           id
+          archivedAt
         }
         fixedToPartner {
           id
+          archivedAt
         }
         unknownPartnerPolicy
         seq
@@ -94,11 +97,13 @@ export const ConfigRoutesQuery = graphql(`
         channel {
           id
           code
+          archivedAt
         }
         editype
         messageType
         toPartner {
           id
+          archivedAt
         }
         toGroup {
           id

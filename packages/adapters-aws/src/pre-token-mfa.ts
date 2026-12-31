@@ -104,12 +104,65 @@ function federated(attributes: Record<string, unknown>): boolean {
   );
 }
 
-/** The event with the claim set to `['mfa']` (true) or removed (false), other claims kept. */
-function withClaim(event: PreTokenEvent, mfa: boolean): PreTokenEvent {
+/**
+ * CR-091 section 2, WP-810: the claim that names the provider the user signed in through. The
+ * OIDC verifier reads it as `Principal.identityProvider` (`COGNITO_IDP_CLAIM` in adapters-local;
+ * a test keeps the two equal).
+ */
+export const IDP_CLAIM = 'spur_idp';
+
+/** Tenant provider names start with this (CR-091, Q-1067); CDK refuses it for platform ones. */
+const TENANT_PROVIDER_PREFIX = 'spur-';
+
+const identitiesSchema = z.array(z.looseObject({ providerName: z.string().min(1) }));
+
+/** Thrown when the user's identities cannot be read: the sign-in fails rather than go unbound. */
+export class IdentitiesUnreadable extends Error {
+  constructor() {
+    super('The user identities attribute cannot be read');
+  }
+}
+
+/**
+ * WP-810 AC5: the provider name from the `identities` attribute only, which Cognito keeps and no
+ * app client can write; no other attribute, request field or earlier claim is read. Undefined
+ * for a user with no linked identity (the platform sign-in). Several names are refused when any
+ * is a tenant's (fail closed: Spur never links identities, so this is not a real sign-in); for
+ * platform providers alone the first in sort order is named.
+ */
+export function providerOf(attributes: Record<string, unknown>): string | undefined {
+  const raw = attributes.identities;
+  if (raw === undefined || (typeof raw === 'string' && ['', '[]'].includes(raw.trim()))) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    throw new IdentitiesUnreadable();
+  }
+  const identities = identitiesSchema.safeParse(parsed);
+  if (!identities.success) throw new IdentitiesUnreadable();
+  const names = [...new Set(identities.data.map((i) => i.providerName))].sort();
+  if (names.length > 1 && names.some((n) => n.toLowerCase().startsWith(TENANT_PROVIDER_PREFIX))) {
+    throw new IdentitiesUnreadable();
+  }
+  return names[0];
+}
+
+/**
+ * The event with the MFA claim set to `['mfa']` (true) or removed (false), and the provider
+ * claim set to `provider` or removed; other claims kept.
+ */
+function withClaims(
+  event: PreTokenEvent,
+  mfa: boolean,
+  provider: string | undefined,
+): PreTokenEvent {
   const details = event.response?.claimsAndScopeOverrideDetails;
   const access = details?.accessTokenGeneration;
-  const { [AMR_CLAIM]: had, ...claims } = access?.claimsToAddOrOverride ?? {};
-  if (!mfa && had === undefined) return event;
+  const { [AMR_CLAIM]: had, [IDP_CLAIM]: hadIdp, ...claims } = access?.claimsToAddOrOverride ?? {};
+  if (!mfa && had === undefined && provider === undefined && hadIdp === undefined) return event;
   return {
     ...event,
     response: {
@@ -118,7 +171,11 @@ function withClaim(event: PreTokenEvent, mfa: boolean): PreTokenEvent {
         ...details,
         accessTokenGeneration: {
           ...access,
-          claimsToAddOrOverride: mfa ? { ...claims, [AMR_CLAIM]: ['mfa'] } : claims,
+          claimsToAddOrOverride: {
+            ...claims,
+            ...(mfa ? { [AMR_CLAIM]: ['mfa'] } : {}),
+            ...(provider === undefined ? {} : { [IDP_CLAIM]: provider }),
+          },
         },
       },
     },
@@ -126,10 +183,11 @@ function withClaim(event: PreTokenEvent, mfa: boolean): PreTokenEvent {
 }
 
 /**
- * The trigger (CR-041, WP-711 AC6). It fails closed: a malformed event, a federated user, a
+ * The trigger (CR-041, WP-711 AC6; CR-091, WP-810). For MFA it fails closed: a malformed event, a federated user, a
  * sign-in that need not have used the factor, or a lookup that fails all add no claim, so such a
  * session is refused by a tenant that requires MFA, and the sign-in itself still succeeds.
- * Logs name the failure only, never the user.
+ * The provider claim fails closed the other way: identities it cannot read fail the sign-in, so
+ * a tenant provider's user never gets an unbound token. Logs name the failure only, never the user.
  */
 export function createPreTokenMfaHandler(deps: { lookup: MfaLookup; logger?: Logger }) {
   const logger = deps.logger ?? noLogs;
@@ -140,18 +198,24 @@ export function createPreTokenMfaHandler(deps: { lookup: MfaLookup; logger?: Log
       return input;
     }
     const event = parsed.data;
+    const attributes = event.request.userAttributes ?? {};
+    let provider: string | undefined;
+    try {
+      // WP-810: on every token, refreshes included, so a refreshed token stays bound.
+      provider = providerOf(attributes);
+    } catch (error) {
+      logger.warn('pre_token.identities_unreadable', {});
+      throw error;
+    }
     let mfa = false;
-    if (
-      MFA_TRIGGER_SOURCES.includes(event.triggerSource) &&
-      !federated(event.request.userAttributes ?? {})
-    ) {
+    if (MFA_TRIGGER_SOURCES.includes(event.triggerSource) && !federated(attributes)) {
       try {
         mfa = await deps.lookup.usesTotp(event.userPoolId, event.userName);
       } catch {
         logger.warn('pre_token.mfa_lookup_failed', {});
       }
     }
-    const out = withClaim(event, mfa);
+    const out = withClaims(event, mfa, provider);
     return out === event ? input : (out as E);
   };
 }

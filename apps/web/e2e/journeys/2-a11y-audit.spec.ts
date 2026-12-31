@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
-import { AXE_TAGS, axeAnalyze, isBlocking } from '../helpers.ts';
+import { AXE_TAGS, axeAnalyze, continueWithEmail, isBlocking } from '../helpers.ts';
 
 // Gate G5 accessibility audit (WP-512 AC8, REQ-WEB-007): an axe pass over every section 14 screen
 // in the light and dark themes on the local stack, written to one report,
@@ -56,6 +56,7 @@ const SCREENS: Screen[] = [
   { screen: 'Audit log', path: 'admin/audit' },
   { screen: 'Alert rules', path: 'admin/alert-rules' },
   { screen: 'Webhooks', path: 'admin/webhooks' },
+  { screen: 'Sign-in', path: 'admin/sign-in' },
 ];
 
 interface Finding {
@@ -76,7 +77,7 @@ interface Entry {
 
 async function signIn(page: Page) {
   await page.goto('/t/acme/');
-  await page.waitForURL(/\/spur-local\/authorize/);
+  await continueWithEmail(page, 'admin@spur.local');
   await page.locator('input[name="username"]').fill('admin@spur.local');
   // See 1-journeys.spec.ts: the seeded subject goes in the claims field.
   await page.locator('textarea[name="claims"]').fill(

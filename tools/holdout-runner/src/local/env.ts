@@ -332,6 +332,8 @@ export async function localTargetFromEnv(
     },
     // WP-608f, Q-886: the CR-065 twin tokens take the compose stack's values.
     twinValues: localTwinValues(env),
+    // WP-837: the same partner simulator receives the event webhooks.
+    webhookTwinUrl: parsed.data.SPUR_HOLDOUT_HTTP_TWIN_URL,
   });
   return {
     kind: 'local',
