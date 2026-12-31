@@ -11,13 +11,15 @@ export interface Heading {
 /**
  * A link found in a page. `page` links point at another guide page (`path` relative to the guide
  * root, with an optional anchor); `anchor` links point into the same page; `external` links are
- * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text.
+ * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text;
+ * `planned` links point at a page marked planned (WP-901b) and render as text until it is written.
  */
 export type LinkRef =
   | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
   | { kind: 'anchor'; line: number; target: string; anchor: string }
   | { kind: 'external'; line: number; target: string }
   | { kind: 'dropped'; line: number; target: string }
+  | { kind: 'planned'; line: number; target: string; path: string }
   | { kind: 'invalid'; line: number; target: string; reason: string };
 
 export interface RenderedPage {
@@ -105,7 +107,12 @@ function decodeHref(href: string): string {
 }
 
 /** Classifies one link target and, for a page link, works out the href to render. */
-function classify(source: string, target: string, line: number): { ref: LinkRef; href?: string } {
+function classify(
+  source: string,
+  target: string,
+  line: number,
+  planned: ReadonlySet<string>,
+): { ref: LinkRef; href?: string } {
   const trimmed = target.trim();
   if (trimmed.startsWith('#')) {
     const anchor = decodeHref(trimmed.slice(1));
@@ -141,6 +148,7 @@ function classify(source: string, target: string, line: number): { ref: LinkRef;
   if (path === undefined) {
     return { ref: { kind: 'invalid', line, target, reason: 'leaves the guide' } };
   }
+  if (planned.has(path)) return { ref: { kind: 'planned', line, target, path } };
   const href = `${rawPath.replace(/\.md$/, '.html')}${hashAt === -1 ? '' : trimmed.slice(hashAt)}`;
   const ref: LinkRef =
     anchor === undefined
@@ -213,8 +221,23 @@ class GuideRenderer extends Renderer {
   }
 }
 
+/**
+ * Options for rendering. `planned` holds guide pages marked planned (WP-901b): links to them render
+ * as their text. A landing page fragment (WP-1001) has no h1 of its own, and its guide links point
+ * at the built guide under `pageHrefPrefix` (such as `../docs/`).
+ */
+export interface RenderOptions {
+  planned?: ReadonlySet<string>;
+  fragment?: boolean;
+  pageHrefPrefix?: string;
+}
+
 /** Renders one guide page and collects its headings and links. */
-export function renderPage(source: string, markdown: string): RenderedPage {
+export function renderPage(
+  source: string,
+  markdown: string,
+  options: RenderOptions = {},
+): RenderedPage {
   const tokens = new Lexer({ gfm: true }).lex(markdown);
   const slugger = new Slugger();
   const slugs = new WeakMap<Token, string>();
@@ -248,16 +271,17 @@ export function renderPage(source: string, markdown: string): RenderedPage {
         slugs.set(token, slug);
         headings.push({ depth: heading.depth, text, slug });
         anchors.push(slug);
-        if (heading.depth === 1 && headings.length > 1) {
+        if (heading.depth === 1 && headings.length > 1 && options.fragment !== true) {
           problems.push(`${source}:${line}: a page has one h1, as its first heading`);
         }
       }
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line);
+        const { ref, href } = classify(source, link.href, line, options.planned ?? new Set());
         links.push(ref);
-        hrefs.set(token, href);
+        const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
+        hrefs.set(token, href === undefined ? undefined : prefix + href);
       }
       visitChildren(token);
     }
@@ -292,7 +316,7 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   visit(tokens);
 
   const first = headings[0];
-  if (first === undefined || first.depth !== 1) {
+  if (options.fragment !== true && (first === undefined || first.depth !== 1)) {
     problems.push(`${source}:1: a page starts with one h1 heading`);
   }
   const renderer = new GuideRenderer(slugs, hrefs, cellAnchors);

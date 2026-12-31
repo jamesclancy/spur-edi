@@ -84,10 +84,12 @@ function schemasUnderTest(): Record<string, Json> {
 
 /**
  * SHA-256 of each JSON Schema with descriptions removed, taken on main before WP-902 added any
- * description. A change here is a change in validation, which WP-902 must not make.
+ * description. A change here is a change in validation, which WP-902 must not make. Later
+ * validation changes update the hash and say so: `envelope:x12` changed in WP-909a, where
+ * `functionalIds` takes any three-character set id and a GS01 with digits (Q-1193).
  */
 const BEFORE_WP_902: Record<string, string> = {
-  'envelope:x12': '867f2f39e7eb2587cc42e102aa233c39b91a043d3ad7f716fc07f33cf7dbecb9',
+  'envelope:x12': '1b9055d7c4cc5d93609c3496a158694ec71845fa7c30c695c560e371eff7d273',
   'envelope:edifact': 'a714997a3b02b37339f869e24858c431a34ded73f52a7e224de17c25df79a6fa',
   'envelope:idoc': 'f3408a72254176bac80e78706e183bababc2ad570bca3af4e6679be977181a29',
   'envelope:tradacoms': 'fd6bc5a238f9970a8e5071463adeba3810c16170f42f54903f07817c239e2e5c',

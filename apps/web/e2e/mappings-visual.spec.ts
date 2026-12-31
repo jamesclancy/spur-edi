@@ -164,7 +164,8 @@ test('WP-836 AC1 the canvas by keyboard: arrows in step order, Space, Space and 
   await page.locator('.react-flow__node[tabindex="0"]').focus();
   await page.keyboard.press('?');
   const help = page.getByRole('dialog', { name: 'Canvas keyboard shortcuts' });
-  await expect(help.getByRole('row')).toHaveCount(12);
+  // A header row and one per shortcut (WP-921 added T, "Move to").
+  await expect(help.getByRole('row')).toHaveCount(13);
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
 

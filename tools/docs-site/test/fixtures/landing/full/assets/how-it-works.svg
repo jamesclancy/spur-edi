@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" width="320" height="120" role="img">
+<title>How Spur works</title>
+<desc>A partner sends a file over a channel; a route runs a mapping and delivers the result.</desc>
+<defs><linearGradient id="g"><stop offset="0" stop-color="#0b57d0"/><stop offset="1" stop-color="#8ab4f8"/></linearGradient></defs>
+<rect x="10" y="40" width="80" height="40" fill="url(#g)"/>
+<rect x="120" y="40" width="80" height="40" fill="#0b57d0"/>
+<rect x="230" y="40" width="80" height="40" fill="#0b57d0"/>
+<use href="#g"/>
+</svg>

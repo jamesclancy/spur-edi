@@ -60,6 +60,41 @@ In the cookbook, [dates, times and decimals](recipes/dates-and-decimals/index.md
 loop and a typed binding. On the canvas those steps are code nodes, and its other steps are
 editable.
 
+## Reordering steps
+
+Order is behaviour, so the canvas moves a step only to places where the mapping still does the
+same thing. There are three ways to move a step, and each offers the same places:
+
+- **Drag it.** On the canvas, drag the step number at the top of any of its nodes. In the
+  **Step order** list, drag the grip at the start of its row. While you drag, the places the step
+  may go are highlighted and the rest are dimmed. In the list, a line shows where the step will
+  land. Drop on a highlighted step to move there. Drop anywhere else, or press Escape, and nothing
+  changes.
+- **Move to.** Each row of the step list has a **Move to** button. Its menu lists only the allowed
+  places, such as "Before step 3: …" or "After step 7: …". Pick one with a click or a tap, or with
+  the arrow keys and Enter. Clicking a step number on the canvas opens the same menu, and so does
+  `T` on a focused node.
+- **Up and Down.** The row buttons, or Alt+Up and Alt+Down on a node, move the step one place.
+
+A step moves only within its own body: steps in a loop stay in that loop, and steps outside it
+stay outside. A place is not offered when the move would change what a run does:
+
+- a variable stays before every step that uses it;
+- a `return` or `continue` step does not move, and no step moves past one;
+- a step does not swap places with an order-bound step it depends on, such as two counter calls,
+  a state write and a later read, or a guard and a step that may fail.
+
+Point at a dimmed row while dragging and it says why the step cannot go there. Each step you start
+to drag, each place you point at, and each move or refusal is announced in the canvas's status
+line for screen readers. After a move, focus follows the step.
+
+When a script has code steps, or names or calls the canvas can't check, moves are off for the whole
+script: the step list says so, the grips start no drag, and **Move to** is disabled. Reorder those
+steps in the code view (the Code tab). Users with the Viewer role see no grips and no **Move to**.
+
+Moving a step changes only where its text is in the script: the step keeps its text and comments,
+and every other line stays as it was. Saving runs the test cases, as any other edit does.
+
 ## Keyboard
 
 Everything the canvas does with a mouse can be done from the keyboard. Tab to the canvas, then use
@@ -77,6 +112,7 @@ these keys on a node. The **Keyboard shortcuts** button, or `?`, lists them in t
 | Delete or Backspace | Remove the node's step |
 | Alt+Up arrow | Move the node's step up |
 | Alt+Down arrow | Move the node's step down |
+| T | Open the "Move to" menu of the node's step |
 | ? | Show these shortcuts |
 
 Ctrl and Cmd combinations are left to the browser and the screen reader. Each node has an

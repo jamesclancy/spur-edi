@@ -1,0 +1,66 @@
+# Invented EDIFACT message for the envelope examples of the user guide (WP-906, Q-1125).
+# Only the service segments UNH and UNT follow the EDIFACT syntax (ISO 9735). The message kind
+# ZZDEMO, its version, release and agency, and the segments ZHD, ZLN and ZTT with their elements
+# are invented. Nothing here comes from a UNECE directory (Q-1095).
+grammar: 1
+editype: edifact
+messageType: ZZDEMO
+version: 1
+extends: null
+title: Demo order (invented EDIFACT message)
+description: Invented message for the guide's envelope examples. It is not a UN/EDIFACT message.
+syntax:
+  charset: UNOC
+  separators: { segment: "'", element: "+", component: ":", release: "?" }
+  decimalMark: "."
+  strictness: { unknownRecord: error, length: error, mandatory: error, codes: warn }
+envelope: { kind: edifact, documentStart: UNH, documentEnd: UNT }
+structure:
+  - { record: UNH, min: 1, max: 1 }
+  - { record: ZHD, min: 1, max: 1 }
+  - group: LINES
+    title: Demo lines
+    min: 1
+    max: 99
+    children:
+      - { record: ZLN, min: 1, max: 1 }
+  - { record: ZTT, min: 1, max: 1 }
+  - { record: UNT, min: 1, max: 1 }
+records:
+  UNH:
+    title: Message start
+    fields:
+      - { id: "0062", title: Message reference, type: AN, max: 14, req: true }
+      - id: S009
+        title: Message identifier
+        req: true
+        composite:
+          - { id: "0065", title: Message kind, type: AN, max: 6, req: true }
+          - { id: "0052", title: Version, type: AN, max: 3, req: true }
+          - { id: "0054", title: Release, type: AN, max: 3, req: true }
+          - { id: "0051", title: Agency, type: AN, max: 2, req: true }
+  ZHD:
+    title: Demo order header (invented)
+    fields:
+      - { id: ZHD01, title: Demo order number, type: AN, max: 22, req: true }
+      - { id: ZHD02, title: Demo order date, type: AN, min: 8, max: 8, req: true }
+  ZLN:
+    title: Demo order line (invented)
+    fields:
+      - { id: ZLN01, title: Demo line number, type: N, max: 6, req: true }
+      - id: ZLN02
+        title: Demo product reference
+        req: true
+        composite:
+          - { id: ZLN02-01, title: Demo reference kind, type: AN, max: 3, req: true }
+          - { id: ZLN02-02, title: Demo reference, type: AN, max: 35, req: true }
+      - { id: ZLN03, title: Demo quantity, type: N, max: 15, req: true }
+  ZTT:
+    title: Demo order totals (invented)
+    fields:
+      - { id: ZTT01, title: Demo line count, type: N, max: 6, req: true }
+  UNT:
+    title: Message end
+    fields:
+      - { id: "0074", title: Segment count, type: N, max: 10, req: true }
+      - { id: "0062", title: Message reference, type: AN, max: 14, req: true }

@@ -1,0 +1,3 @@
+# Allowed exceptions to the landing wording check (WP-1001 deliverable 7, Q-1092): each entry names
+# the exact text, optionally the file, and the reason it is allowed.
+exceptions: []

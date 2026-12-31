@@ -5,7 +5,8 @@ import { type GrammarDocument, grammarSource, loadGrammar, parseGrammar } from '
 import { describe, expect, it } from 'vitest';
 import {
   buildPack,
-  directoryTexts,
+  discoverSources,
+  discoveryTexts,
   generatePack,
   IMPORTER_VERSION,
   importPack,
@@ -13,12 +14,11 @@ import {
   manifestSchema,
   parseDirectory,
   RELEASES,
-  type ReleaseConfig,
   readManifest,
   readSourceFiles,
   regenerateAndCompare,
   regenerateAndFingerprint,
-  releaseConfig,
+  releaseMetadata,
   type SourceFile,
   sha256,
   toJson,
@@ -32,7 +32,7 @@ const GOLDEN = new URL('./golden/ZZTEST_D96A.json', import.meta.url);
 const sourcesFrom = (edit?: (member: string, text: string) => string): SourceFile[] =>
   [...fixtureSourceBytes(edit)].map(([name, bytes]) => ({ name, bytes, sha256: sha256(bytes) }));
 
-const pack = buildPack(sourcesFrom(), config);
+const pack = buildPack(sourcesFrom());
 const grammar = (type: string): GrammarDocument =>
   parseGrammar(
     pack.get(type.endsWith('_D96A') ? `${type}.json` : `${type}_D96A.json`) ?? '',
@@ -182,7 +182,7 @@ describe('AC3 code lists', () => {
   it('WP-111 REQ-GRM-011 keeps the first definition of a repeated code and lays JSON out as Biome does', () => {
     const generated = generatePack(
       {
-        ...parseDirectory(directoryTexts(sourcesFrom(), config)),
+        ...parseDirectory(discoveryTexts(discoverSources(sourcesFrom()))),
         messages: [],
         codeLists: new Map([
           [
@@ -238,7 +238,6 @@ describe('AC7 description limit in generated output', () => {
           ? text.replace('Desc: Number of widgets.', `Desc: Number of widgets. ${long}`)
           : text,
       ),
-      config,
     );
     const doc = parseGrammar(edited.get('ZZTEST_D96A.json') as string, 'json');
     const count = doc.records?.WGT?.fields?.[1]?.description ?? '';
@@ -272,37 +271,44 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
       expect(file.sha256).toBe(sha256(Buffer.from(pack.get(file.path) as string)));
   });
 
+  it('WP-920 AC7 Q-1144 the D96A fixture manifest is byte-identical to the one before discovery', () => {
+    // SHA-256 of this manifest as the release-table importer generated it (main before WP-920):
+    // the same files, flags, sentence and order, so a real D.96A pack keeps its fingerprint.
+    expect(sha256(Buffer.from(pack.get(MANIFEST) as string, 'utf8'))).toBe(
+      '1ae6614eff25f4c22d9b176c9dbcf238f5ccb653b97ea4a7fc0b861aef5838a3',
+    );
+    expect(manifest.source.serviceSegments).toBe(RELEASES.D96A?.serviceSegments);
+  });
+
   it('WP-111 AC4 REQ-GRM-011 importing twice gives byte-identical output and the checks pass', () => {
     const sources = writeFixtureSources();
     const out = tempDir('out');
-    importPack({ config, sourceDir: sources, outDir: out });
+    importPack({ sourceDir: sources, outDir: out });
     const first = new Map([...pack.keys()].map((p) => [p, readFileSync(join(out, p))]));
-    importPack({ config, sourceDir: sources, outDir: out });
+    importPack({ sourceDir: sources, outDir: out });
     for (const [path, bytes] of first)
       expect(readFileSync(join(out, path)).equals(bytes)).toBe(true);
     expect(verifyPack(out)).toEqual([]);
-    expect(regenerateAndCompare(out, sources, config)).toEqual({
+    expect(regenerateAndCompare(out, sources)).toEqual({
       status: 'compared',
       differences: [],
     });
-    expect(regenerateAndCompare(out, join(sources, 'absent'), config)).toEqual({
+    expect(regenerateAndCompare(out, join(sources, 'absent'))).toEqual({
       status: 'skipped',
       reason: `no cached sources at ${join(sources, 'absent')}`,
     });
     const empty = tempDir('empty');
-    expect(regenerateAndCompare(out, empty, config).status).toBe('skipped');
-    expect(() => regenerateAndCompare(out, empty, config, { requireSources: true })).toThrow(
-      /source folder .* holds none of the D96A files/,
+    expect(regenerateAndCompare(out, empty).status).toBe('skipped');
+    expect(() => regenerateAndCompare(out, empty, { requireSources: true })).toThrow(
+      /source folder .* holds no source files/,
     );
-    expect(regenerateAndCompare(out, sources, config, { requireSources: true }).status).toBe(
-      'compared',
-    );
+    expect(regenerateAndCompare(out, sources, { requireSources: true }).status).toBe('compared');
   });
 
   it('WP-111 AC4 the checks report changed, missing, unlisted and stale files', () => {
     const sources = writeFixtureSources();
     const out = tempDir('out');
-    importPack({ config, sourceDir: sources, outDir: out });
+    importPack({ sourceDir: sources, outDir: out });
     writeFileSync(join(out, 'ZZMINI_D96A.json'), '{}\n');
     rmSync(join(out, 'codes/edifact_9004.json'));
     writeFileSync(join(out, 'codes/extra.json'), '{}\n');
@@ -311,7 +317,7 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
       'codes/edifact_9004.json is missing',
       'codes/extra.json is not in the manifest',
     ]);
-    expect(regenerateAndCompare(out, sources, config)).toEqual({
+    expect(regenerateAndCompare(out, sources)).toEqual({
       status: 'compared',
       differences: [
         'ZZMINI_D96A.json differs from the regenerated file',
@@ -319,12 +325,12 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
         'codes/extra.json is committed but not generated',
       ],
     });
-    importPack({ config, sourceDir: sources, outDir: out });
+    importPack({ sourceDir: sources, outDir: out });
     expect(existsSync(join(out, 'codes/extra.json'))).toBe(false);
     expect(verifyPack(out)).toEqual([]);
     rmSync(join(out, MANIFEST));
     expect(verifyPack(out)).toEqual([`${join(out, MANIFEST)} is missing`]);
-    expect(regenerateAndCompare(out, sources, config)).toEqual({
+    expect(regenerateAndCompare(out, sources)).toEqual({
       status: 'compared',
       differences: [`${MANIFEST} is missing`],
     });
@@ -332,32 +338,34 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
 
   it('WP-111 AC4 an import refuses sources whose checksums differ from the manifest unless accepted', () => {
     const out = tempDir('out');
-    importPack({ config, sourceDir: writeFixtureSources(), outDir: out });
+    importPack({ sourceDir: writeFixtureSources(), outDir: out });
     const changed = writeFixtureSources((member, text) =>
       member === 'TRED.96A' ? text.replace('Number of widgets.', 'Count of widgets.') : text,
     );
-    expect(() => importPack({ config, sourceDir: changed, outDir: out })).toThrow(
+    expect(() => importPack({ sourceDir: changed, outDir: out })).toThrow(
       /TRED.ZIP has SHA-256 [0-9a-f]{64}, the manifest expects/,
     );
-    importPack({ config, sourceDir: changed, outDir: out, acceptSources: true });
+    importPack({ sourceDir: changed, outDir: out, acceptSources: true });
     expect(readManifest(out)?.source.files.find((f) => f.name === 'TRED.ZIP')?.sha256).toBe(
       sha256(readFileSync(join(changed, 'TRED.ZIP'))),
     );
   });
 
-  it('Q-1095 a first import is checked against the release checksums unless accepted', () => {
-    const real = RELEASES.D96A as ReleaseConfig;
-    expect(real.sources?.map((f) => f.name)).toEqual([...real.required, ...real.optional].sort());
+  it('WP-920 AC8 Q-1095 a first import reports differences from the published checksums and imports', () => {
     const sources = writeFixtureSources();
     const out = tempDir('out');
-    expect(() => importPack({ config: real, sourceDir: sources, outDir: out })).toThrow(
-      /PART4_D.ZIP has SHA-256 [0-9a-f]{64}, the manifest expects 2cf7d135/,
-    );
-    expect(existsSync(join(out, MANIFEST))).toBe(false);
-    importPack({ config: real, sourceDir: sources, outDir: out, acceptSources: true });
+    const result = importPack({ sourceDir: sources, outDir: out });
     expect(verifyPack(out)).toEqual([]);
-    // Once the pack exists, its own manifest is the reference.
-    expect(() => importPack({ config: real, sourceDir: sources, outDir: out })).not.toThrow();
+    // The invented fixture is not the published download: reported, not refused.
+    const part4 = result.checksums?.find((c) => c.name === 'PART4_D.ZIP');
+    expect(part4).toMatchObject({
+      status: 'differs',
+      expected: expect.stringMatching(/^2cf7d135/),
+    });
+    expect(result.checksums?.map((c) => c.status)).not.toContain('matches');
+    // Once the pack exists, its own manifest is the reference, and nothing is reported.
+    const again = importPack({ sourceDir: sources, outDir: out });
+    expect(again.checksums).toBeUndefined();
   });
 
   it('Q-1095 regeneration compares the manifest with the release fingerprint', () => {
@@ -385,22 +393,25 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
       reason: `no cached sources at ${empty}`,
     });
     expect(() => regenerateAndFingerprint(empty, config, { requireSources: true })).toThrow(
-      /holds none of the D96A files/,
+      /holds no source files/,
     );
     // The real release refuses sources that are not the published download.
-    expect(() => regenerateAndFingerprint(sources, RELEASES.D96A as ReleaseConfig)).toThrow(
+    expect(() => regenerateAndFingerprint(sources, 'D96A')).toThrow(
       /source files do not match the manifest/,
     );
+    expect(regenerateAndFingerprint(sources, 'D01B')).toEqual({
+      status: 'skipped',
+      reason: 'D01B has no known manifest checksum',
+    });
   });
 
   it('WP-111 REQ-GRM-011 reports bad manifests, folders, releases and unexpected sources', () => {
     const out = tempDir('out');
     writeFileSync(join(out, MANIFEST), '{"format":2}');
     expect(() => readManifest(out)).toThrow(/not a valid pack manifest/);
-    expect(() => readSourceFiles(join(out, 'none'), config)).toThrow(/cannot be read/);
-    expect(() => readSourceFiles(out, config)).toThrow(/lacks PART4_D.ZIP/);
-    expect(() => releaseConfig('D03A')).toThrow(/unknown release "D03A"; known: D96A, D01B/);
-    expect(releaseConfig('d96a').id).toBe('D96A');
+    expect(() => readSourceFiles(join(out, 'none'))).toThrow(/cannot be read/);
+    expect(releaseMetadata('D03A')).toMatchObject({ known: false, downloads: [] });
+    expect(releaseMetadata('d96a').id).toBe('D96A');
     const files = sourcesFrom();
     expect(() => verifySources(files, [])).toThrow(/PART4_D.ZIP is not in the manifest/);
     expect(() =>
@@ -411,26 +422,28 @@ describe('AC4 and AC5 reproducible pack with a manifest', () => {
     ).not.toThrow();
   });
 
-  it('WP-111 REQ-GRM-011 fails on a message of another release or a segment nobody defines', () => {
+  it('WP-111 WP-920 REQ-GRM-011 refuses a message of another release; skips a segment nobody defines', () => {
     const otherRelease = sourcesFrom((member, text) =>
       member === 'ZZMINI_D.96A' ? text.replace('Release      : 96A', 'Release      : 01B') : text,
     );
-    expect(() => buildPack(otherRelease, config)).toThrow(/ZZMINI is version D01B, not D96A/);
+    expect(() => buildPack(otherRelease)).toThrow(/ZZMINI_D\.96A says version D release 01B/);
     const unknown = sourcesFrom((member, text) =>
       member === 'ZZMINI_D.96A' ? text.replace('WGT Widget details', 'QQQ Unknown segment') : text,
     );
-    expect(() => buildPack(unknown, config)).toThrow(/segment QQQ is in a message but in neither/);
+    const skipped = manifestSchema.parse(JSON.parse(buildPack(unknown).get(MANIFEST) as string));
+    expect(skipped.messages).toEqual(['ZZTEST_D96A']);
+    expect(skipped.skipped).toEqual([{ message: 'ZZMINI_D96A', segments: ['QQQ'] }]);
     const twice = sourcesFrom((member, text) =>
       member === 'UNSL.96A' ? text.replace('0081', '9001') : text,
     );
-    expect(() => buildPack(twice, config)).toThrow(/code list 9001 is defined twice/);
+    expect(() => buildPack(twice)).toThrow(/code list 9001 is defined twice/);
   });
 
-  it('WP-111 REQ-GRM-011 needs message files, code lists and every directory part', () => {
+  it('WP-111 WP-920 REQ-GRM-011 needs message files, code lists and every directory part', () => {
     const files = sourcesFrom();
     const without = (name: string) => files.filter((f) => f.name !== name);
-    expect(() => directoryTexts(without('TRMD.ZIP'), config)).toThrow(/no message files/);
-    expect(() => directoryTexts(without('UNCL.ZIP'), config)).toThrow(/no UNCL.96A/);
-    expect(() => directoryTexts(without('TRSD.ZIP'), config)).toThrow(/no TRSD.96A/);
+    expect(() => buildPack(without('TRMD.ZIP'))).toThrow(/has no message files/);
+    expect(() => buildPack(without('UNCL.ZIP'))).toThrow(/has no code lists/);
+    expect(() => buildPack(without('TRSD.ZIP'))).toThrow(/has no segment directory/);
   });
 });

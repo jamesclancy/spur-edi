@@ -1,5 +1,6 @@
 export * from './describe.ts';
 export * from './directory.ts';
+export * from './discover.ts';
 export * from './generate.ts';
 export * from './members.ts';
 export * from './message.ts';

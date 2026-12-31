@@ -1,4 +1,4 @@
-import { partnerAttributesSchema } from '@spur/domain';
+import { envelopeProfileSettingsSchema, partnerAttributesSchema } from '@spur/domain';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildFormSchemas, partnerFormZod, toFormJsonSchema } from '../src/index.ts';
@@ -52,6 +52,17 @@ describe('REQ-WEB-009 build-time schema conversion', () => {
     expect(Object.keys(out.envelope)).toEqual(['X12', 'EDIFACT']);
     expect(out.envelope.EDIFACT?.properties?.b).toEqual({ type: 'number' });
     expect(toFormJsonSchema(z.string().pipe(z.string().min(2)))).toEqual({ type: 'string' });
+  });
+
+  it('WP-909a AC8 REQ-WEB-009 the X12 profile form shows functionalIds, keyed by any set id', () => {
+    const out = buildFormSchemas(
+      { types: () => [], get: () => ({ settings: z.object({}) }), secretFields: () => [] },
+      { envelopeProfileSettings: envelopeProfileSettingsSchema, partnerAttributes: z.object({}) },
+    );
+    const field = out.envelope.X12?.properties?.functionalIds;
+    expect(field?.description).toContain('ZZ1');
+    expect(field?.propertyNames).toMatchObject({ pattern: '^[A-Z0-9]{3}$' });
+    expect(field?.additionalProperties).toMatchObject({ pattern: '^[A-Z0-9]{2}$' });
   });
 
   it('REQ-WEB-009 the partner form requires code and name', () => {

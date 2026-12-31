@@ -313,6 +313,34 @@ describe('X12', () => {
     });
     expect(await counter(world, `ctl:x12:isa:${BUYER}`)).toBeNull();
   });
+  it('WP-909a AC4 REQ-ENV-001 Q-1181 an invented ZZ1 set takes GS01 from functionalIds', async () => {
+    const world = await outboundWorld(
+      [x12Order('PO-1', 'ZZ1')],
+      x12Profiles({ functionalIds: { ZZ1: 'ZZ' } }),
+    );
+    const { documents, contents } = await send(world);
+    expect(documents.map((d) => d.status)).toEqual(['ok']);
+    const segments = (contents[0] ?? '').split('~').map((s) => s.split('*'));
+    expect(segments.find((s) => s[0] === 'GS')?.[1]).toBe('ZZ');
+    expect(segments.find((s) => s[0] === 'ST')?.[1]).toBe('ZZ1');
+  });
+
+  it('WP-909a AC5 REQ-ENV-001 without an entry an outbound ZZ1 is still CONFIG_INVALID', async () => {
+    const world = await outboundWorld(
+      [x12Order('PO-1', 'ZZ1')],
+      x12Profiles({ functionalIds: { '855': 'PR' } }),
+    );
+    const { documents } = await send(world);
+    expect(documents[0]).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'CONFIG_INVALID',
+        message: 'No functional id (GS01) is known for the transaction set',
+        details: { transactionSet: 'ZZ1' },
+      },
+    });
+    expect(await counter(world, `ctl:x12:isa:${BUYER}`)).toBeNull();
+  });
 });
 
 describe('EDIFACT', () => {
