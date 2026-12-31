@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { type AwsTargetConfig, loadTargetConfig } from './aws/config.ts';
-import { cannotRun } from './capabilities.ts';
+import { cannotRun, refuseHostedMcp } from './capabilities.ts';
 import { loadScenarios, SETS, type SetId, UsageError } from './manifest.ts';
 import { scenarioRoot } from './paths.ts';
 import { buildReport, formatReport } from './report.ts';
@@ -126,14 +126,19 @@ async function run(
       ? undefined
       : await loadTargetConfig(values['target-config'], deps.env);
   const scenarios = await loadScenarios(root, values.set as SetId | undefined);
-  if (command === 'check') {
-    if (values.report !== undefined || values.concurrency !== undefined) {
-      throw new UsageError('--report and --concurrency apply to run only');
-    }
-    return check(scenarios, targetName, await deps.target(targetName, deps.env, config), deps);
+  if (command === 'check' && (values.report !== undefined || values.concurrency !== undefined)) {
+    throw new UsageError('--report and --concurrency apply to run only');
   }
-
   const target = await deps.target(targetName, deps.env, config);
+  try {
+    // WP-837b AC4: refused at load, before any scenario runs.
+    refuseHostedMcp(scenarios, { kind: targetName, profile: target.profile });
+  } catch (error) {
+    await target.close();
+    throw error;
+  }
+  if (command === 'check') return check(scenarios, targetName, target, deps);
+
   let report: ReturnType<typeof buildReport>;
   try {
     // Q-867 point 3: console journeys need the local target's own API instance.

@@ -359,8 +359,41 @@ Set E (format 2 only, Gate G7: 100% critical, 95% overall) adds three things:
   and the outputs with the format 1 compare rules. Symptoms name the step, endpoint, status and
   codes only.
 
-The `mcp` step and `tenantSettings` load and validate, and wait for WP-837b (`step mcp is not
-supported by this runner yet`).
+## Set E: `mcp` steps and `tenantSettings` (CR-093 section 5, WP-837b)
+
+An `mcp` step makes the runner a scripted MCP client, with no assistant. For each step it starts
+the stdio server `spur-mcp` (`node apps/mcp/src/bin.ts`, so run `pnpm turbo run codegen
+--filter=@spur/mcp` once after a checkout) with only `SPUR_API_URL` (the scenario's API) and
+`SPUR_API_KEY` in its environment. The key is one of the step's role (default `operator`), made as
+the scenario's admin with `createApiKey` the first time a step needs that role and revoked when
+the scenario ends, pass, fail or server crash (a revoke that fails is listed as clean-up). The
+scenario's API loads the server's persisted-document manifest (`SPUR_MCP_PERSISTED_DOCUMENTS`,
+default `apps/mcp/persisted-documents.json`).
+
+The client initialises with protocol version 2025-11-25, declares form elicitation only when
+`elicitation` is `accept` or `decline` (default `unsupported`), lists the tools and calls the
+step's tool once with `arguments` (capture tokens replaced in every string). An accepted
+elicitation ticks every box of the form and keeps the other fields' defaults; a declined one is
+declined. Then:
+
+- the error code: a tool the server does not list for the key's role or tenant is the role
+  refusal, `FORBIDDEN`, and is not called; a tool error's code is the first word of its text; a
+  JSON-RPC error is named by its code (`INVALID_PARAMS`, ...) (Q-1106). An error fails the step
+  unless `expect.error` names it or `expect` holds `noPayload` only;
+- `expect.fields`: each path is a node path with an optional `:<key>` into the JSON of the result's
+  data block (`runId`, `run:status`, `documents[1]:id`); the value must be the one scalar there,
+  numbers, booleans and null as text, after capture substitution;
+- `expect.noPayload`: no `tree`, `content`, `downloadUrl` or other payload key anywhere in the data;
+- the audit: the `mcp.tool_call` entries written during the step, read through `auditEvents`,
+  continuation rows aside (Q-977). A successful call has exactly one, for the step's tool; a call
+  that ended in an error at most one, since the server refuses some calls before any API request
+  (Q-1107).
+
+`tenantSettings.mcpPayloadAccess` is set with `setTenantMcpPayloadAccess` before the first step.
+`transport: "http"` needs the hosted MCP server, which no target turns on yet: such a scenario
+fails at load with exit 2, for `run` and `check` (Q-1105). Symptoms name the step, the tool, codes,
+the manifest's own field paths and counts: never a result, an argument, an error message or audit
+content; the server's stderr is dropped.
 
 ## Console journeys (`console` steps)
 

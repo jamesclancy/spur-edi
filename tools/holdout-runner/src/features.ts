@@ -46,8 +46,8 @@ export const FEATURES = {
   'expect.webhooks': true,
   'step sync': true,
   /** WP-837b (CR-093 section 5) */
-  'step mcp': false,
-  tenantSettings: false,
+  'step mcp': true,
+  tenantSettings: true,
 } satisfies Record<string, boolean>;
 export type Feature = keyof typeof FEATURES;
 

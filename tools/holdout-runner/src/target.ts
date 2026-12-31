@@ -157,6 +157,17 @@ export interface SyncAnswer {
   body: unknown;
 }
 
+/**
+ * How to start the stdio MCP server (`apps/mcp`) against the scenario's API with one key
+ * (CR-093 section 5, WP-837b). The environment is the whole environment of the process: the key
+ * and the API URL only, never the runner's own.
+ */
+export interface McpLaunch {
+  command: string;
+  args: readonly string[];
+  env: Readonly<Record<string, string>>;
+}
+
 /** One scenario's fresh tenant on a stack, with its twins. */
 export interface Session {
   readonly tenantId: string;
@@ -221,6 +232,11 @@ export interface Session {
   /** The webhook twin (CR-093 section 2); absent on a target without one. */
   readonly webhooks?: WebhookTwin;
   /**
+   * How to start the stdio MCP server for this scenario's API with `apiKey` (CR-093 section 5).
+   * Absent on a target that cannot run it.
+   */
+  mcpStdio?(apiKey: string): McpLaunch;
+  /**
    * Starts or clears a fault (CR-037 section 11, WP-314n) in this scenario only. Absent on a target
    * without faults. Every fault ends when the session closes.
    */
@@ -254,6 +270,11 @@ export interface TargetProfile {
   values: Readonly<Record<string, TwinValues>>;
   /** True when the target has a webhook twin for `webhooks` (CR-093 section 2, WP-837). */
   webhooks?: boolean;
+  /**
+   * True when the target deployment turns the hosted MCP server on, for `mcp` steps with
+   * `transport: "http"` (CR-093 section 5). No target does yet (SPEC-Q-1105).
+   */
+  mcpHosted?: boolean;
   /** Observations this target cannot read with its config (`aws` without `archives`, WP-608g). */
   unreadable?: readonly ('runs' | 'channels' | 'archives')[];
 }

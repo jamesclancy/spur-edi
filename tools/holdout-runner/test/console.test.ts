@@ -920,11 +920,17 @@ describe('WP-314m console servers on interrupt', () => {
 describe('WP-314m scenario API environment', () => {
   it('WP-314m each scenario API loads the web build manifest unless the environment names one', () => {
     const yes = () => true;
-    expect(scenarioStackEnv({ PATH: '/bin' }, '/stub', '/web/m.json', yes)).toEqual({
+    expect(scenarioStackEnv({ PATH: '/bin' }, '/stub', '/web/m.json', yes, '/mcp/m.json')).toEqual({
       PATH: '/bin',
       SPUR_AS2_STUB_DIR: '/stub',
       SPUR_PERSISTED_DOCUMENTS: '/web/m.json',
+      // WP-837b: the MCP server's manifest too, for `mcp` steps.
+      SPUR_MCP_PERSISTED_DOCUMENTS: '/mcp/m.json',
     });
+    expect(
+      scenarioStackEnv({ SPUR_MCP_PERSISTED_DOCUMENTS: '/m.json' }, '/s', '/w.json', yes)
+        .SPUR_MCP_PERSISTED_DOCUMENTS,
+    ).toBe('/m.json');
     expect(
       scenarioStackEnv({ SPUR_PERSISTED_DOCUMENTS: '/mine.json' }, '/stub', '/web/m.json', yes)
         .SPUR_PERSISTED_DOCUMENTS,

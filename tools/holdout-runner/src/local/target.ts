@@ -55,6 +55,7 @@ import {
 import { scopedArchiveStore } from './archives.ts';
 import { faultControl } from './fault-control.ts';
 import { type FaultProxy, startFaultProxy } from './fault-proxy.ts';
+import { spurMcpServer } from './mcp-server.ts';
 import { resolveS3Keys } from './s3-keys.ts';
 import { type ScenarioStack, type StackOpener, scenarioToken } from './stack.ts';
 import {
@@ -195,6 +196,11 @@ export interface LocalTargetOptions {
   webhookTwinUrl?: string;
   /** The `aws` rules for a resolved `{twin.accessKeyId}` (CR-065 Amendment 1); none on local. */
   checkS3AccessKeyId?: (accessKeyId: string) => string | undefined;
+  /**
+   * The command that starts the stdio MCP server for `mcp` steps (CR-093 section 5, WP-837b).
+   * Default `apps/mcp`'s `spur-mcp` run by this Node.
+   */
+  mcpServer?: { command: string; args: readonly string[] };
 }
 
 const channelsSchema = z.object({
@@ -843,6 +849,16 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
             return { status: response.status, body: await response.json().catch(() => undefined) };
           },
         );
+      },
+      // WP-837b: the stdio MCP server, pointed at the scenario's API with one scenario key.
+      mcpStdio(key) {
+        scrubber.add(key);
+        const server = options.mcpServer ?? spurMcpServer();
+        return {
+          command: server.command,
+          args: server.args,
+          env: { SPUR_API_URL: stack.apiUrl, SPUR_API_KEY: key },
+        };
       },
       async graphql(role, query, variables) {
         const key = await keyOf(role);
