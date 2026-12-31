@@ -26,9 +26,9 @@ import {
   UpsertPartnerMutation,
 } from '../../lib/config-documents';
 import { formErrors } from '../../lib/config-forms';
-import { configItemHref } from '../../lib/config-paths';
+import { configItemHref, newFromModelHref } from '../../lib/config-paths';
 import type { ChecklistItem } from '../../lib/go-live';
-import { useTenant } from '../providers';
+import { useScoped, useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { CloneAction } from './clone-action';
@@ -76,6 +76,7 @@ export function PartnersScreen(props: PartnersScreenProps) {
   const { partners, pageInfo, groups } = props;
   const tenant = useTenant();
   const canEdit = useCan('editConfig');
+  const scoped = useScoped();
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
   return (
@@ -106,6 +107,15 @@ export function PartnersScreen(props: PartnersScreenProps) {
             <RoleGate capability="editConfig">
               <Button onClick={() => setDialog({ kind: 'partner' })}>New partner</Button>
             </RoleGate>
+            {/* WP-828: a partner-scoped member cannot create config (REQ-SEC-015). */}
+            {canEdit && !scoped && (
+              <Link
+                className={cn('self-center underline', focusRing)}
+                href={newFromModelHref(tenant)}
+              >
+                New partner from a model
+              </Link>
+            )}
             <ShowArchivedToggle />
           </>
         }
@@ -341,6 +351,9 @@ export function PartnerItem({
   /** WP-829: the go-live checklist; left out for a partner-scoped member (SPEC-Q-1089). */
   goLive?: ChecklistItem[] | 'unavailable' | undefined;
 }) {
+  const tenant = useTenant();
+  const canEdit = useCan('editConfig');
+  const scoped = useScoped();
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">
@@ -370,6 +383,14 @@ export function PartnerItem({
             />
           )}
         </CloneAction>
+        {canEdit && !scoped && props.partner.archivedAt == null && (
+          <Link
+            className={cn('underline', focusRing)}
+            href={newFromModelHref(tenant, props.partner.id)}
+          >
+            New partner from this model
+          </Link>
+        )}
       </div>
       {goLive !== undefined && <GoLiveChecklist checklist={goLive} />}
       <PartnerEditor {...props} />
