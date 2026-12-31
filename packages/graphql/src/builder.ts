@@ -36,6 +36,12 @@ export interface Principal {
    * tenant; never empty. An API key carries its creator's current scope (Q-1037).
    */
   partnerScope?: string[];
+  /**
+   * Users only (CR-091, WP-810): the provider the verified token says the user signed in
+   * through; absent for the platform sign-in. A tenant provider binds the user to that tenant
+   * (`boundTenantOf`, REQ-SEC-016).
+   */
+  identityProvider?: string;
 }
 
 /** How the API recognised an MCP request (CR-094); each rule is enough on its own. */
