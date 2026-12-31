@@ -2039,6 +2039,9 @@ importers:
       '@spur/mapping-sdk':
         specifier: workspace:*
         version: link:../../packages/mapping-sdk
+      '@spur/mcp':
+        specifier: workspace:*
+        version: link:../../apps/mcp
       '@spur/script-runtime':
         specifier: workspace:*
         version: link:../../packages/script-runtime
