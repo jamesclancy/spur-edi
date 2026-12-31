@@ -42,6 +42,19 @@ export const HOLDOUT_RUNNER_DOCUMENTS = {
   to: 'persisted/holdout-runner.json',
 } as const;
 
+/**
+ * The MCP server's manifest (WP-816, WP-820 deliverable 5), in every environment whether or not
+ * the hosted server is on, so the stdio server works against a deployed stack and the API marks
+ * its requests as MCP requests (REQ-MCP-004, CR-094).
+ */
+export const MCP_DOCUMENTS = {
+  from: 'apps/mcp/persisted-documents.json',
+  to: 'persisted/mcp.json',
+} as const;
+
+/** `SPUR_MCP_PERSISTED_DOCUMENTS` of the API in every environment. */
+export const AWS_MCP_PERSISTED_DOCUMENTS = `/var/task/${MCP_DOCUMENTS.to}`;
+
 /** True for every environment but prod: holdout set D runs on staging (Q-867). */
 const trustsHoldoutRunner = (env: EnvironmentName): boolean => env !== 'prod';
 
@@ -65,6 +78,8 @@ export const API_FUNCTION_ENTRIES = {
       // committed (WP-607).
       { from: 'apps/web/src/gql/persisted-documents.json', to: 'persisted/web.json' },
       { from: 'apps/cli/persisted-documents.json', to: 'persisted/cli.json' },
+      // WP-820: the MCP server's (WP-816), as `SPUR_MCP_PERSISTED_DOCUMENTS`.
+      MCP_DOCUMENTS,
       // P6 note 2: the CA bundle RDS Proxy's certificate is verified against.
       DATABASE_CA_FILE,
     ],
@@ -217,6 +232,8 @@ export class ApiStack extends SpurStack {
         ),
         // Q-867: the holdout runner's manifest too, outside prod.
         SPUR_PERSISTED_DOCUMENTS: persistedDocumentsFor(config.envName),
+        // WP-820 (REQ-MCP-004, CR-094): the MCP manifest, hosted server on or off.
+        SPUR_MCP_PERSISTED_DOCUMENTS: AWS_MCP_PERSISTED_DOCUMENTS,
         // P6 note 4, CR-039: the API reads verified emails from the pool's userinfo endpoint.
         SPUR_OIDC_USERINFO_URI: props.auth.userinfoUri,
         // Q-725, Q-726: connection tests run in the channel subnets, not here.

@@ -24,6 +24,7 @@ addresses with `observability.alarmEmails` in `infra/cdk/src/config/<env>.ts`. T
 | `aurora-capacity-max` | Aurora at its maximum ACU | [aurora-capacity-max.md](aurora-capacity-max.md) |
 | `queued-resent` | any `QueuedResent` above zero (CR-035) | [queued-resent.md](queued-resent.md) |
 | `eventbridge-delivery-failed` | a rule or schedule delivery given up | [eventbridge-delivery-failed.md](eventbridge-delivery-failed.md) |
+| `mcp-server` | hosted MCP server errors over 5%, route 5xx, throttles; only with `mcp.enabled` (WP-820) | [mcp-server.md](mcp-server.md) |
 
 Alarms on DLQs, job queue age, OpenSearch health and Aurora capacity treat a missing metric as
 missing, and their math fills no gaps (a test checks it): they show INSUFFICIENT_DATA rather than

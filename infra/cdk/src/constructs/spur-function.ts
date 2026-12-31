@@ -68,6 +68,19 @@ export interface PreTokenFunctionEnvironment {
   readonly SPUR_AWS_REGION: string;
 }
 
+/**
+ * The hosted MCP server's environment (WP-820): the API it calls with each caller's token, its
+ * resource URL and the identity provider that issues the tokens it accepts. No AWS resource.
+ */
+export interface McpFunctionEnvironment {
+  readonly SPUR_RUNTIME: 'aws';
+  readonly SPUR_API_URL: string;
+  readonly SPUR_MCP_RESOURCE_URL: string;
+  readonly SPUR_OIDC_ISSUER: string;
+  readonly SPUR_MCP_OIDC_AUDIENCE: string;
+  readonly SPUR_MCP_OIDC_SCOPES: string;
+}
+
 /** Size of one function, from the environment config. */
 export interface FunctionSize {
   readonly memoryMiB: number;
@@ -84,13 +97,14 @@ export interface SpurFunctionProps {
   readonly size: FunctionSize;
   /**
    * The `aws` adapter environment, plus the function's own variables (the API's, WP-602b), or
-   * the `migrate`, `analytics` or `pre-token-generation` environment.
+   * the `migrate`, `analytics`, `pre-token-generation` or `mcp` environment.
    */
   readonly environment: (
     | SpurFunctionEnvironment
     | MigrateFunctionEnvironment
     | AnalyticsFunctionEnvironment
     | PreTokenFunctionEnvironment
+    | McpFunctionEnvironment
   ) & {
     readonly [name: string]: string;
   };

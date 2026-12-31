@@ -11,6 +11,7 @@ import { DataStack } from './stacks/data-stack.ts';
 import { EdgeStack } from './stacks/edge-stack.ts';
 import { InboundStack } from './stacks/inbound-stack.ts';
 import { KeysStack } from './stacks/keys-stack.ts';
+import { McpStack } from './stacks/mcp-stack.ts';
 import { MigrateStack } from './stacks/migrate-stack.ts';
 import { NetworkStack } from './stacks/network-stack.ts';
 import { ObservabilityStack } from './stacks/observability-stack.ts';
@@ -44,6 +45,8 @@ export interface SpurStacks {
   readonly edge: EdgeStack;
   readonly web: WebStack;
   readonly observability: ObservabilityStack;
+  /** WP-820: the hosted MCP server, only when `mcp.enabled` is true (Q-956). */
+  readonly mcp?: McpStack;
 }
 
 export interface SpurAppOptions {
@@ -185,6 +188,20 @@ export function buildSpurApp(
     description: `spur ${config.envName}: pushed-file edge (job-ingest, Transfer Family, SES)`,
   });
 
+  // WP-820 (Q-956): off by default; on, its function joins the dashboard and its alarms below.
+  // The schema refuses `mcp.enabled` without the MCP app client, the server's audience.
+  const mcpClientId = auth.mcpClientId;
+  const mcp =
+    config.mcp.enabled && mcpClientId !== undefined
+      ? new McpStack(app, name('mcp'), {
+          ...common,
+          issuer: auth.issuer,
+          mcpClientId,
+          functionCode: options.functionCode,
+          description: `spur ${config.envName}: hosted MCP server, its route, WAF and domain`,
+        })
+      : undefined;
+
   workers.addDependency(migrate, 'migrate runs before new worker code goes live');
   api.addDependency(migrate, 'migrate runs before new api code goes live');
   inbound.addDependency(migrate, 'migrate runs before new job-ingest code goes live');
@@ -222,6 +239,7 @@ export function buildSpurApp(
     edge,
     web,
     observability,
+    ...(mcp === undefined ? {} : { mcp }),
   };
   for (const [component, stack] of Object.entries(stacks)) {
     Tags.of(stack).add('spur:env', config.envName);

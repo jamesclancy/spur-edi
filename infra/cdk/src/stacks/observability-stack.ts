@@ -20,6 +20,7 @@ import { Topic, TopicPolicy } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import type { Construct } from 'constructs';
 import { alarmTopicName, inboundEventsDlqName, SpurStack, type SpurStackProps } from './common.ts';
+import { MCP_STAGE } from './mcp-stack.ts';
 import { JOB_QUEUES } from './workers-stack.ts';
 
 /** The section 16 alarms, by the `spur:alarm-id` tag that names their runbook. */
@@ -35,6 +36,8 @@ export const ALARM_IDS = [
   'aurora-capacity-max',
   'queued-resent',
   'eventbridge-delivery-failed',
+  // WP-820: the hosted MCP server's alarms, only when it is on; one runbook, a section each.
+  'mcp-server',
 ] as const;
 export type AlarmId = (typeof ALARM_IDS)[number];
 
@@ -50,6 +53,15 @@ export const ERROR_RATE_PERCENT = 5;
 export const ERROR_RATE_WINDOW = Duration.minutes(15);
 /** REQ-CH-011: three failed polls. */
 export const CHANNEL_POLL_FAILURES = 3;
+
+/** Alarm ids whose runbook has a section per alarm, headed by the alarm's name without `spur-<env>-`. */
+export const SECTIONED_RUNBOOKS: ReadonlySet<AlarmId> = new Set<AlarmId>(['mcp-server']);
+
+/** WP-820: API Gateway 5xx answers of the MCP route in one period that raise its alarm. */
+export const MCP_5XX_THRESHOLD = 5;
+
+/** WP-820: the hosted MCP server's alarms, by the suffix that names their runbook section. */
+export const MCP_ALARM_SUFFIXES = ['error-rate', '5xx', 'throttles'] as const;
 
 type Dims = Record<string, string>;
 
@@ -170,6 +182,7 @@ export class ObservabilityStack extends SpurStack {
 
     if (budget !== undefined) this.createBudget(budget);
     this.createAlarms(config.database.maxCapacity, config.observability.channelPollWindowSeconds);
+    if (config.mcp.enabled) this.createMcpAlarms();
     this.createDashboard();
   }
 
@@ -229,7 +242,10 @@ export class ObservabilityStack extends SpurStack {
     const alarmName = this.name(suffix === undefined ? alarmId : `${alarmId}-${suffix}`);
     const alarm = new Alarm(this, `Alarm-${alarmName}`, {
       alarmName,
-      alarmDescription: `${what}. Runbook: docs/runbooks/${alarmId}.md`,
+      alarmDescription: `${what}. Runbook: docs/runbooks/${alarmId}.md${
+        // WP-820: one runbook with a section per alarm, linked by its heading's anchor.
+        SECTIONED_RUNBOOKS.has(alarmId) ? `#${alarmName.slice(`spur-${this.envName}-`.length)}` : ''
+      }`,
       metric,
       threshold,
       comparisonOperator: operator,
@@ -394,6 +410,41 @@ export class ObservabilityStack extends SpurStack {
       other: group('default'),
     });
     this.alarm('eventbridge-delivery-failed', undefined, failed, 0, GT, 'EventBridge gave up');
+  }
+
+  /**
+   * WP-820 deliverable 3: the hosted MCP server's function error rate, its route's 5xx answers and
+   * the function's throttles, each with a section in `docs/runbooks/mcp-server.md`. Named by the
+   * MCP stack's fixed names (`spur-<env>-mcp` for the function and the REST API).
+   */
+  private createMcpAlarms(): void {
+    const GT = ComparisonOperator.GREATER_THAN_THRESHOLD;
+    const GTE = ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD;
+    const fn = { FunctionName: this.name('mcp') };
+    const lambda = (metricName: string, period: Duration) =>
+      new Metric({
+        namespace: 'AWS/Lambda',
+        metricName,
+        dimensionsMap: fn,
+        statistic: 'Sum',
+        period,
+      });
+    const errorRate = new MathExpression({
+      expression: 'IF(invocations > 0, 100 * FILL(errors, 0) / invocations, 0)',
+      usingMetrics: {
+        errors: lambda('Errors', ERROR_RATE_WINDOW),
+        invocations: lambda('Invocations', ERROR_RATE_WINDOW),
+      },
+      period: ERROR_RATE_WINDOW,
+      label: 'MCP server error rate (%)',
+    });
+    const [rate, fivexx, throttles] = MCP_ALARM_SUFFIXES;
+    this.alarm('mcp-server', rate, errorRate, ERROR_RATE_PERCENT, GT, 'MCP server errors over 5%');
+    const route = { ApiName: this.name('mcp'), Stage: MCP_STAGE };
+    const errors5xx = this.sum('AWS/ApiGateway', '5XXError', route);
+    this.alarm('mcp-server', fivexx, errors5xx, MCP_5XX_THRESHOLD, GTE, 'MCP route 5xx answers');
+    const throttled = this.sum('AWS/Lambda', 'Throttles', fn);
+    this.alarm('mcp-server', throttles, throttled, 0, GT, 'MCP server throttled');
   }
 
   /** AC6: the section 16 metrics and the health of every service the pipeline runs on. */
