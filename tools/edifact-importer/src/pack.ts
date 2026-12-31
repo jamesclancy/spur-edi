@@ -78,8 +78,7 @@ export function buildPack(
       label: config.label,
       page: config.page,
       downloads: config.downloads,
-      serviceSegments:
-        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
+      serviceSegments: config.layout.serviceSegments,
       files: [...sources]
         .sort((a, b) => (a.name < b.name ? -1 : 1))
         .map((s) => ({

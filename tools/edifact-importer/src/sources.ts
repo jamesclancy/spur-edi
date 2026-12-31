@@ -1,13 +1,32 @@
 // Source files of one directory release: where they come from, how they are checked, and how
 // the directory texts are found inside them. The D.96A directory is a set of PKZIP archives
 // (TRMD.ZIP holds one file per message, TRSD.ZIP the segments, and so on) plus a few plain
-// files; `--source <dir>` points at a folder holding those files as UNECE publishes them.
+// files; `--source <dir>` points at a folder holding those files as UNECE publishes them. Later
+// releases such as D.01B name the batch directory files ED.. instead of TR.. (`layout`).
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SpurError } from '@spur/domain';
 import { decodeCp437 } from './text.ts';
 import { readZip } from './zip.ts';
+
+/**
+ * Names of the directory files inside a release's archives, without the `.<release>` suffix,
+ * and how the manifest describes the service segments' source.
+ */
+export interface DirectoryLayout {
+  /** Segment directory, e.g. `TRSD` (D.96A) or `EDSD` (D.01B). */
+  segments: string;
+  composites: string;
+  elements: string;
+  /** Code lists: `<codes>.<release>` or `<codes>-<n>.<release>`. */
+  codes: string;
+  serviceCodes: string;
+  /** Syntax rules holding UNH, UNT and UNS (ISO 9735 annex B), e.g. `D422_D`. */
+  syntaxRules: string;
+  /** Manifest text naming where UNH, UNT and UNS come from. */
+  serviceSegments: string;
+}
 
 export interface ReleaseConfig {
   /** Release id used in paths and message types, e.g. `D96A`. */
@@ -24,6 +43,7 @@ export interface ReleaseConfig {
   required: string[];
   /** Other files UNECE ships with the release; checked when present, never needed. */
   optional: string[];
+  layout: DirectoryLayout;
   /**
    * SHA-256 of each source file of the published release (Q-1095). A first import checks a
    * download against these; the generated pack's own manifest takes over once it exists.
@@ -63,6 +83,16 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       'PART3_D.ZIP',
       'README.TXT',
     ],
+    layout: {
+      segments: 'TRSD',
+      composites: 'TRCD',
+      elements: 'TRED',
+      codes: 'UNCL',
+      serviceCodes: 'UNSL',
+      syntaxRules: 'D422_D',
+      serviceSegments:
+        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
+    },
     // Taken from the manifest of the pack that was committed until Q-1095 (WP-111, PR #80).
     sources: [
       {
@@ -132,6 +162,40 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       },
     ],
     manifestSha256: 'cfe8f168f61fed9cdd98bef767578cead15f1162eb8ee88dd7d4716c4b40b763',
+  },
+  // Q-969: D.01B, generated locally from the operator's own download and never committed
+  // (Q-1095). SPEC-Q-1117: the archive and member names follow UNECE's later batch directory
+  // naming (EDMD, EDSD, EDCD, EDED) and are not yet confirmed against a real download; an import
+  // of a download laid out otherwise fails naming the missing file. No checksums of the published
+  // files are recorded, so a first import is not checked against them and fetch-import refuses
+  // (no verifiable download); the generated pack's manifest records them from then on.
+  D01B: {
+    id: 'D01B',
+    label: 'UN/EDIFACT D.01B directory',
+    version: 'D',
+    release: '01B',
+    page: 'https://service.unece.org/trade/untdid/d01b/',
+    downloads: [{ url: 'https://service.unece.org/trade/untdid/d01b/d01b.zip', name: 'd01b.zip' }],
+    required: [
+      'EDCD.ZIP',
+      'EDED.ZIP',
+      'EDMD.ZIP',
+      'EDSD.ZIP',
+      'PART4_D.ZIP',
+      'UNCL.ZIP',
+      'UNSL.ZIP',
+    ],
+    optional: ['IDCD.ZIP', 'IDMD.ZIP', 'IDSD.ZIP', 'README.TXT'],
+    layout: {
+      segments: 'EDSD',
+      composites: 'EDCD',
+      elements: 'EDED',
+      codes: 'UNCL',
+      serviceCodes: 'UNSL',
+      syntaxRules: 'D422_D',
+      serviceSegments:
+        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3',
+    },
   },
 };
 
@@ -245,13 +309,14 @@ export function directoryTexts(
     }
   }
   const suffix = `.${config.release}`;
+  const { layout } = config;
   const take = (name: string): string => {
     const bytes = members.get(name);
     if (bytes === undefined) throw new SpurError('NOT_FOUND', `the directory has no ${name}`);
     return decodeCp437(bytes);
   };
   const message = new RegExp(`^([A-Z]{6})_${config.version}\\.${config.release}$`);
-  const codeFile = new RegExp(`^UNCL(?:-\\d+)?\\.${config.release}$`);
+  const codeFile = new RegExp(`^${layout.codes}(?:-\\d+)?\\.${config.release}$`);
   const messages = new Map<string, string>();
   const codes: string[] = [];
   for (const name of [...members.keys()].sort()) {
@@ -260,14 +325,15 @@ export function directoryTexts(
     if (codeFile.test(name)) codes.push(take(name));
   }
   if (messages.size === 0) throw new SpurError('NOT_FOUND', 'the directory has no message files');
-  if (codes.length === 0) throw new SpurError('NOT_FOUND', `the directory has no UNCL${suffix}`);
+  if (codes.length === 0)
+    throw new SpurError('NOT_FOUND', `the directory has no ${layout.codes}${suffix}`);
   return {
     messages,
-    segments: take(`TRSD${suffix}`),
-    composites: take(`TRCD${suffix}`),
-    elements: take(`TRED${suffix}`),
+    segments: take(`${layout.segments}${suffix}`),
+    composites: take(`${layout.composites}${suffix}`),
+    elements: take(`${layout.elements}${suffix}`),
     codes,
-    serviceCodes: take(`UNSL${suffix}`),
-    syntaxRules: take(`D422_${config.version}${suffix}`),
+    serviceCodes: take(`${layout.serviceCodes}${suffix}`),
+    syntaxRules: take(`${layout.syntaxRules}${suffix}`),
   };
 }

@@ -1,0 +1,239 @@
+{
+  "interchanges": [
+    {
+      "range": {
+        "start": 0,
+        "end": 320
+      },
+      "header": {
+        "id": "UNB",
+        "fields": {
+          "S001": {
+            "0001": "UNOC",
+            "0002": "3"
+          },
+          "S002": {
+            "0004": "WIDGETSHOP",
+            "0007": "ZZ"
+          },
+          "S003": {
+            "0010": "WORKSHOP",
+            "0007": "ZZ"
+          },
+          "S004": {
+            "0017": "261231",
+            "0019": "0930"
+          },
+          "0020": "ZZREF0001"
+        },
+        "segment": 1,
+        "offset": 9
+      },
+      "groups": [],
+      "documents": [
+        {
+          "range": {
+            "start": 68,
+            "end": 304
+          },
+          "messageType": "ZZORDR",
+          "reference": "1"
+        }
+      ],
+      "edifact": {
+        "syntaxIdentifier": "UNOC",
+        "syntaxVersion": "3",
+        "sender": {
+          "id": "WIDGETSHOP",
+          "qualifier": "ZZ"
+        },
+        "recipient": {
+          "id": "WORKSHOP",
+          "qualifier": "ZZ"
+        },
+        "date": "261231",
+        "time": "0930",
+        "reference": "ZZREF0001",
+        "testIndicator": false,
+        "una": true,
+        "separators": {
+          "component": ":",
+          "element": "+",
+          "decimal": ".",
+          "segment": "'",
+          "release": "?"
+        },
+        "groups": []
+      },
+      "trailer": {
+        "id": "UNZ",
+        "fields": {
+          "0036": "1",
+          "0020": "ZZREF0001"
+        },
+        "segment": 16,
+        "offset": 304
+      }
+    }
+  ],
+  "documents": [
+    {
+      "rec": "ZZORDR_D01B",
+      "f": {},
+      "c": [
+        {
+          "rec": "UNH",
+          "f": {
+            "0062": "1",
+            "S009": {
+              "0065": "ZZORDR",
+              "0052": "D",
+              "0054": "01B",
+              "0051": "UN"
+            }
+          }
+        },
+        {
+          "rec": "ZHD",
+          "f": {
+            "9101": "NEW",
+            "9102": "SHOP-ORDER-0042"
+          }
+        },
+        {
+          "rec": "ZDT",
+          "f": {
+            "Z911": {
+              "9111": "WSH",
+              "9112": "20270115",
+              "9113": "102"
+            }
+          }
+        },
+        {
+          "rec": "SG1",
+          "f": {},
+          "c": [
+            {
+              "rec": "ZPT",
+              "f": {
+                "9121": "SHP",
+                "Z912": {
+                  "9122": "SHOP0001",
+                  "9123": "ZZ"
+                }
+              }
+            },
+            {
+              "rec": "ZRF",
+              "f": {
+                "Z913": {
+                  "9131": "ACC",
+                  "9132": "CUSTOMER-77"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "rec": "SG1",
+          "f": {},
+          "c": [
+            {
+              "rec": "ZPT",
+              "f": {
+                "9121": "WRK",
+                "Z912": {
+                  "9122": "WORK0002",
+                  "9123": "ZZ"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "rec": "SG2",
+          "f": {},
+          "c": [
+            {
+              "rec": "ZLN",
+              "f": {
+                "9141": "1",
+                "Z914": {
+                  "9142": "WIDGET-RED-S",
+                  "9143": "ZZ"
+                }
+              }
+            },
+            {
+              "rec": "ZQT",
+              "f": {
+                "Z915": {
+                  "9151": "ASK",
+                  "9152": "48",
+                  "9153": "box"
+                }
+              }
+            },
+            {
+              "rec": "ZPR",
+              "f": {
+                "Z916": {
+                  "9161": "NET",
+                  "9162": "12.5"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "rec": "SG2",
+          "f": {},
+          "c": [
+            {
+              "rec": "ZLN",
+              "f": {
+                "9141": "2",
+                "Z914": {
+                  "9142": "WIDGET-BLU-L",
+                  "9143": "ZZ"
+                }
+              }
+            },
+            {
+              "rec": "ZQT",
+              "f": {
+                "Z915": {
+                  "9151": "ASK",
+                  "9152": "6.5"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "rec": "UNS",
+          "f": {
+            "0081": "S"
+          }
+        },
+        {
+          "rec": "ZCT",
+          "f": {
+            "Z917": {
+              "9171": "LIN",
+              "9172": "2"
+            }
+          }
+        },
+        {
+          "rec": "UNT",
+          "f": {
+            "0074": "14",
+            "0062": "1"
+          }
+        }
+      ]
+    }
+  ]
+}
