@@ -1,6 +1,6 @@
 # WP-911: Documentation accuracy review, clean-room scan, G8 checklist and report
-Phase: P9 · Packages: docs/guide (corrections only), docs/runbooks (g8-verification.md), specs/gates (G8 report template), tools/docs-site (clean-room scan) · Depends on: WP-901, WP-902, WP-903, WP-904, WP-905, WP-906, WP-907, WP-908, WP-909, WP-910, WP-912, WP-913, WP-914, WP-915, WP-916, WP-917, WP-918, WP-919, WP-920, WP-838
-Requirements: section 17 Gate G8 (items 1 to 8); ADR-012; Q-1095; Q-1092; P9 backlog entry 1 ("documentation written from the spec must be checked against behaviour"); WP-838 as the pattern
+Phase: P9 · Packages: docs/guide (corrections only), docs/runbooks (g8-verification.md), specs/gates (G8 report template), tools/docs-site (clean-room scan) · Depends on: WP-901, WP-902, WP-903, WP-904, WP-905, WP-906, WP-907, WP-908, WP-909, WP-910, WP-912, WP-913, WP-914, WP-915, WP-916, WP-917, WP-918, WP-919, WP-920, WP-921, WP-922, WP-923, WP-924, WP-838
+Requirements: section 17 Gate G8 (items 1 to 9); ADR-012; Q-1095; Q-1092; P9 backlog entry 1 ("documentation written from the spec must be checked against behaviour"); WP-838 as the pattern
 
 ## Goal
 Every page of the user guide has been checked against the code and tests, not only the spec, with
