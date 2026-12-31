@@ -130,6 +130,7 @@ export function applyEdit(graph: MappingGraph, choice: EditChoice): GeneratedEdi
             scope,
             to: WRITES[choice.variant % WRITES.length] as { path: string; field: string },
             value: VALUES[choice.to % VALUES.length] as Expr,
+            mode: 'replace',
           }),
         ),
       );

@@ -8,7 +8,7 @@
 // source, so a loop keeps its head too.
 // No runtime dependency (Q-970).
 import { type Expr, type MappingGraph, type Step, WRITE_METHODS } from './model.ts';
-import { moveConflict, movesOff, namesOf } from './order.ts';
+import { moveConflict, movesOff, namesOf, type OrderUse, orderLabel, orderUses } from './order.ts';
 
 /**
  * Where a step is: its index in `map`'s body, then its index in each enclosing loop's body.
@@ -485,12 +485,186 @@ function joinWrite(
 }
 
 /**
+ * The value an object literal gives `field` (`1004`, `C507.2380` nested or as a flat key), or
+ * null when it does not name the field. A key written twice counts as its last, as JS reads it.
+ */
+function fieldValue(obj: ObjectExpr, field: string): Expr | null {
+  const last = (o: ObjectExpr, key: string) => o.fields.findLast((f) => f.key === key)?.value;
+  const flat = last(obj, field);
+  if (flat !== undefined) return flat;
+  const dot = field.indexOf('.');
+  if (dot < 0) return null;
+  const inner = last(obj, field.slice(0, dot));
+  return inner?.kind === 'object' ? (last(inner, field.slice(dot + 1)) ?? null) : null;
+}
+
+/** The current value of `field` in a write's own fields object, or null. */
+function currentValue(write: Extract<Expr, { kind: 'call' }>, field: string): Expr | null {
+  const fields = write.args[1];
+  return fields?.kind === 'object' ? fieldValue(fields, field) : null;
+}
+
+/**
+ * How a drop combines an already-mapped field's value with the new one (WP-922, Q-1171 decided
+ * 2026-12-31): `first` writes `current ?? new`, the first that is present; `join` writes
+ * `` `${current ?? ''}<separator>${new ?? ''}` `` with the separator as template text (one
+ * space by default, may be empty). Both are expression kinds the graph models, so the step stays
+ * a canvas step and moves stay on.
+ */
+export type CombineForm = { form: 'first' } | { form: 'join'; separator?: string };
+
+/** What a drop does to a field the write already sets (REQ-WEB-024). */
+export type WriteMode = 'replace' | 'combine';
+
+const orEmpty = (e: Expr): Expr =>
+  e.kind === 'binary' && e.op === '??' && e.right.kind === 'lit' && e.right.value === ''
+    ? e
+    : { kind: 'binary', op: '??', left: e, right: lit('') };
+
+/** The value Q-1171's combine form writes for `current` and `next`. */
+export function combineValue(current: Expr, next: Expr, combine: CombineForm): Expr {
+  if (combine.form === 'first') return { kind: 'binary', op: '??', left: current, right: next };
+  return {
+    kind: 'template',
+    parts: ['', templateRaw(combine.separator ?? ' '), ''],
+    values: [orEmpty(current), orEmpty(next)],
+  };
+}
+
+/**
+ * The raw text of a template literal whose value is `text`: backslash, backtick and `$` are
+ * escaped, so user text can never end the literal or start a `${…}` (probes in the tests: `}`,
+ * `*\/`, backticks, `${x}`, unbalanced brackets); line breaks, other control characters and lone
+ * surrogates are escaped, so the text stays on one line and survives UTF-8.
+ */
+export function templateRaw(text: string): string {
+  return text.replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are escaped here
+    /[\\`$\u0000-\u001f\u007f\u2028\u2029]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+    (c) => {
+      if (c === '\\' || c === '`' || c === '$') return `\\${c}`;
+      if (c === '\n') return '\\n';
+      if (c === '\r') return '\\r';
+      if (c === '\t') return '\\t';
+      return `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    },
+  );
+}
+
+type WriteCall = Extract<Expr, { kind: 'call' }>;
+interface Existing {
+  index: number;
+  env: Map<string, Binding>;
+  receiver: Expr | null;
+}
+interface Located {
+  body: readonly Step[];
+  at: Scope;
+  existing: Existing | undefined;
+}
+
+/**
+ * The write of `to`'s record a drop joins in `scope` (Q-1011): the step `target` when given (the
+ * node dropped on, review round 3), else the one write of the record in the scope, if any.
+ */
+function locateWrite(
+  graph: MappingGraph,
+  scope: StepPath,
+  to: FieldAddress,
+  target: StepPath | undefined,
+): Located | EditFailure {
+  if (to.path === '' || to.field === '') return fail('An output path and field are needed');
+  if (badKey(to.field)) return fail('A field named __proto__ cannot be written from the canvas');
+  if (!FIELD.test(to.field)) return fail(`"${to.field}" is not a field address`);
+  const body = stepsIn(graph, scope);
+  if (!body) return fail('That scope is not a loop of this mapping');
+  const end = insertAt(body);
+  const at = scopeAt(graph, scope, 0) as Scope;
+  const ctx = graph.params[1];
+  const writes: Existing[] = [];
+  for (let i = 0; i < end; i++) {
+    const s = body[i] as Step;
+    const write = writeOf(s);
+    if (write && outputPath(write, at.env, ctx) === to.path) {
+      const t = write.target as Expr;
+      const docSet =
+        write.method === 'set' && t.kind === 'ref' && outputPath(t, at.env, ctx) === '';
+      writes.push({ index: i, env: new Map(at.env), receiver: docSet ? t : null });
+    }
+    bindStep(s, at.env, ctx);
+  }
+  if (target !== undefined) {
+    const i = target.at(-1);
+    const inScope = target.length === scope.length + 1 && scope.every((k, n) => target[n] === k);
+    const existing = inScope ? writes.find((w) => w.index === i) : undefined;
+    if (!existing) return fail(`That step is not a write of ${to.path} in this scope`);
+    return { body, at, existing };
+  }
+  if (writes.length > 1) {
+    return fail(
+      `${writes.length} steps write ${to.path} here: drop the field on the one to change`,
+    );
+  }
+  return { body, at, existing: writes[0] };
+}
+
+/** Whether a drop's target field is mapped in the write it joins (WP-922, REQ-WEB-024). */
+export type WriteState =
+  | { mapped: false }
+  | {
+      mapped: true;
+      /** The field's value in that write now. */
+      current: Expr;
+      /** The write's step, and its number as the step list counts. */
+      write: StepPath;
+      number: number;
+      /** The order-bound calls in the current value (counter, state read …), which replace removes. */
+      removes: OrderUse[];
+      /** A short name for them (`counter k`), or null. */
+      removesLabel: string | null;
+    };
+
+/**
+ * Whether the output field `to` is already set by the write a drop in `scope` would join (the
+ * step `write` when given, as `addWrite` chooses it), and its current value. A field no step of
+ * the scope sets, or that the write sets only inside an expression (SPEC-Q-1196), is not mapped.
+ */
+export function writeState(
+  graph: MappingGraph,
+  edit: { scope: StepPath; to: FieldAddress; write?: StepPath },
+): WriteState | EditFailure {
+  const located = locateWrite(graph, edit.scope, edit.to, edit.write);
+  if (isEditFailure(located as EditResult)) return located as EditFailure;
+  const { body, existing } = located as Located;
+  if (!existing) return { mapped: false };
+  const step = body[existing.index] as Step;
+  const current = currentValue(writeOf(step) as WriteCall, edit.to.field);
+  if (current === null) return { mapped: false };
+  const write = [...edit.scope, existing.index];
+  const number = listSteps(graph).find((s) => s.at.join('.') === write.join('.'))?.number ?? 0;
+  const lost: Step = { kind: 'effect', expr: current };
+  return {
+    mapped: true,
+    current,
+    write,
+    number,
+    removes: orderUses(lost, graph.params[1]),
+    removesLabel: orderLabel(lost, graph.params[1]),
+  };
+}
+
+/**
  * Adds a mapping line: a write of `value` to the output field `to` in `scope` (Q-1011, decided
  * 2026-12-29). When a step of that scope already writes the field's record, the field joins that
- * write's object (replacing the field if it is there). Otherwise a new step goes at the end of the
- * scope, before a final `return` or `continue`: `out.set(path, {...})` in `map`'s body, which
- * updates the first match, and `out.add(path, {...})` inside a loop, one output record per item.
- * `out` is the output document (`ctx.newDoc()`) visible there.
+ * write's object. Otherwise a new step goes at the end of the scope, before a final `return` or
+ * `continue`: `out.set(path, {...})` in `map`'s body, which updates the first match, and
+ * `out.add(path, {...})` inside a loop, one output record per item. `out` is the output document
+ * (`ctx.newDoc()`) visible there.
+ *
+ * WP-922 (REQ-WEB-024, Q-1171): when that write already sets the field, `mode` says what to do,
+ * and without it the edit is refused, so no caller replaces a value silently. `replace` sets the
+ * field to `value`, as Q-1011's join always did; `combine` sets it to Q-1171's `combine` form of
+ * the current value and `value` (`first` by default). A field no write sets ignores `mode`.
  *
  * `write` is the step of the write to join: the step of the canvas node the field was dropped on
  * (review round 3). A scope often writes one record several times (DTM+137 and DTM+2), so the
@@ -516,44 +690,39 @@ function joinWrite(
  */
 export function addWrite(
   graph: MappingGraph,
-  edit: { scope: StepPath; to: FieldAddress; value: Expr; write?: StepPath; repeat?: string },
+  edit: {
+    scope: StepPath;
+    to: FieldAddress;
+    value: Expr;
+    write?: StepPath;
+    repeat?: string;
+    mode?: WriteMode;
+    combine?: CombineForm;
+  },
 ): EditResult {
-  const { scope, to, value, write: target, repeat } = edit;
-  if (to.path === '' || to.field === '') return fail('An output path and field are needed');
+  const { scope, to, write: target, repeat } = edit;
   if (repeat !== undefined && repeat !== to.path && !to.path.startsWith(`${repeat}/`)) {
     return fail(`${repeat} is not ${to.path} or a group above it`);
   }
-  if (badKey(to.field)) return fail('A field named __proto__ cannot be written from the canvas');
-  if (!FIELD.test(to.field)) return fail(`"${to.field}" is not a field address`);
-  const body = stepsIn(graph, scope);
-  if (!body) return fail('That scope is not a loop of this mapping');
-  const end = insertAt(body);
-  const at = scopeAt(graph, scope, 0) as Scope;
+  const located = locateWrite(graph, scope, to, target);
+  if (isEditFailure(located as EditResult)) return located as EditFailure;
+  const { body, at, existing } = located as Located;
   const ctx = graph.params[1];
-  type Existing = { index: number; env: Map<string, Binding>; receiver: Expr | null };
-  const writes: Existing[] = [];
-  for (let i = 0; i < end; i++) {
-    const s = body[i] as Step;
-    const write = writeOf(s);
-    if (write && outputPath(write, at.env, ctx) === to.path) {
-      const t = write.target as Expr;
-      const docSet =
-        write.method === 'set' && t.kind === 'ref' && outputPath(t, at.env, ctx) === '';
-      writes.push({ index: i, env: new Map(at.env), receiver: docSet ? t : null });
+  let value = edit.value;
+  // Every other refusal comes first, so a caller shows it before asking replace or combine.
+  let unchosen: EditFailure | null = null;
+  const state = existing
+    ? writeState(graph, { scope, to, write: [...scope, existing.index] })
+    : null;
+  if (state && 'mapped' in state && state.mapped) {
+    if (edit.mode === undefined) {
+      unchosen = fail(
+        `${to.path} · ${to.field} is already mapped in step ${state.number}: choose replace or combine`,
+      );
+    } else if (edit.mode === 'combine') {
+      value = combineValue(state.current, value, edit.combine ?? { form: 'first' });
     }
-    bindStep(s, at.env, ctx);
   }
-  let existing: Existing | undefined;
-  if (target !== undefined) {
-    const i = target.at(-1);
-    const inScope = target.length === scope.length + 1 && scope.every((k, n) => target[n] === k);
-    existing = inScope ? writes.find((w) => w.index === i) : undefined;
-    if (!existing) return fail(`That step is not a write of ${to.path} in this scope`);
-  } else if (writes.length > 1) {
-    return fail(
-      `${writes.length} steps write ${to.path} here: drop the field on the one to change`,
-    );
-  } else existing = writes[0];
   const hiddenIn = (env: Map<string, Binding>) =>
     [...boundNames(graph)].find((n) => !env.has(n) && exprUses(value, n));
   let receiver: Expr | undefined;
@@ -563,9 +732,10 @@ export function addWrite(
     if (!isConflict(merged)) {
       const hidden = hiddenIn(existing.env);
       if (hidden !== undefined) return fail(`"${hidden}" is not visible where the write goes`);
+      if (unchosen) return unchosen;
       return withBody(graph, scope, (b) => {
         const { span: _span, ...step } = b[index] as Step;
-        const old = writeOf(step as Step) as Extract<Expr, { kind: 'call' }>;
+        const old = writeOf(step as Step) as WriteCall;
         const call = { ...old, args: [old.args[0] as Expr, merged, ...old.args.slice(2)] };
         b[index] =
           step.kind === 'bind' ? { ...step, value: call } : ({ ...step, expr: call } as Step);
@@ -604,6 +774,7 @@ export function addWrite(
       ])
     : call(receiver, method, [lit(to.path), fields]);
   const step: Step = { kind: 'effect', expr };
+  if (unchosen) return unchosen;
   return insert(graph, scope, step, existing ? existing.index + 1 : undefined);
 }
 

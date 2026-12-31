@@ -15,6 +15,7 @@ import {
   type MappingGraph,
   moveStep,
   movesOff,
+  orderUses,
   printMapping,
   printStep,
   readField,
@@ -22,6 +23,7 @@ import {
   type Step,
   type StepPath,
   stepsIn,
+  writeState,
 } from '../src/index.ts';
 import { parseMapping } from '../src/parse.ts';
 import {
@@ -91,7 +93,7 @@ describe('WP-833 AC2 a field dragged onto an output field adds a write', () => {
   it('WP-833 AC2 REQ-WEB-015 Q-1011 BGM 1004 onto header orderNumber joins the existing header write', async () => {
     const before = section10();
     const value = read(before, [], 'BGM', '1004');
-    const after = ok(addWrite(before, { scope: [], to, value }));
+    const after = ok(addWrite(before, { scope: [], to, value, mode: 'replace' }));
     expect(listSteps(after)).toHaveLength(listSteps(before).length);
     const header = printStep(after.body[3] as never);
     expect(header).toContain("  orderNumber: inn.value('BGM', '1004'),\n  orderDate:");
@@ -118,7 +120,12 @@ describe('WP-833 AC2 a field dragged onto an output field adds a write', () => {
   it('WP-833 AC2 a composite output field writes a nested object, merged into one already there', () => {
     const lit = { kind: 'lit' as const, value: 'X' };
     const merged = ok(
-      addWrite(section10(), { scope: [], to: { path: 'header', field: 'buyer.id' }, value: lit }),
+      addWrite(section10(), {
+        scope: [],
+        to: { path: 'header', field: 'buyer.id' },
+        value: lit,
+        mode: 'replace',
+      }),
     );
     expect(printStep(merged.body[3] as never)).toContain("buyer: {\n    id: 'X',\n  },\n});");
     const added = ok(
@@ -326,7 +333,12 @@ describe('WP-833 Q-1011 joining an existing write never drops a field the user d
     // change nothing.
     const twice = headerWith("'1', orderNumber: '2'");
     const top = ok(
-      addWrite(twice, { scope: [], to: { path: 'header', field: 'orderNumber' }, value: NEW }),
+      addWrite(twice, {
+        scope: [],
+        to: { path: 'header', field: 'orderNumber' },
+        value: NEW,
+        mode: 'replace',
+      }),
     );
     expect(withoutSpans(top).body[2]).toEqual(withoutSpans(twice).body[2]);
     expect(printStep(top.body[3] as never)).toBe("out.set('header', {\n  orderNumber: 'NEW',\n});");
@@ -379,7 +391,12 @@ describe('WP-833 Q-1011 joining an existing write never drops a field the user d
       printMapping(flat).replace("buyer: 'ignored'", "'buyer.code': 'OLD', buyer: { id: 'A' }"),
     );
     const after = ok(
-      addWrite(g, { scope: [], to: { path: 'header', field: 'buyer.code' }, value: NEW }),
+      addWrite(g, {
+        scope: [],
+        to: { path: 'header', field: 'buyer.code' },
+        value: NEW,
+        mode: 'replace',
+      }),
     );
     const printed = printStep(after.body[2] as never);
     expect(printed).toContain("'buyer.code': 'NEW',");
@@ -484,7 +501,14 @@ describe('WP-833 Q-1011 joining an existing write never drops a field the user d
               : (headers[pick % headers.length] as number);
           const write = chosen === undefined ? undefined : [...scope, chosen];
           const to = { path: 'header', field };
-          const result = addWrite(before, { scope, to, value: NEW, ...(write ? { write } : {}) });
+          // WP-922: replace is Q-1011's join, so the drop behaves as before the choice existed.
+          const result = addWrite(before, {
+            scope,
+            to,
+            value: NEW,
+            mode: 'replace',
+            ...(write ? { write } : {}),
+          });
           if (write === undefined && headers.length > 1) {
             expect(isEditFailure(result)).toBe(true);
             seen.keyboardRefused += 1;
@@ -567,13 +591,17 @@ describe('WP-833 Q-1011 a drop joins the write of the node it lands on, never an
       [1, 2],
       [2, 1],
     ] as const) {
-      const after = ok(addWrite(before, { scope: [], to: date, value: NEW, write: [write] }));
+      const after = ok(
+        addWrite(before, { scope: [], to: date, value: NEW, write: [write], mode: 'replace' }),
+      );
       expect(printStep(after.body[write] as never)).toContain("'2380': 'NEW'");
       expect(steps(after, [])[other]).toEqual(steps(before, [])[other]);
       expect(after.body).toHaveLength(before.body.length);
     }
     // Run in the sandbox: the order date record gets the new date, the delivery date keeps its own.
-    const after = ok(addWrite(before, { scope: [], to: date, value: NEW, write: [1] }));
+    const after = ok(
+      addWrite(before, { scope: [], to: date, value: NEW, write: [1], mode: 'replace' }),
+    );
     const result = await behaviour(printMapping(after));
     const tree = JSON.parse(JSON.stringify((result as { outputs: unknown }).outputs));
     const dtms = tree[0].tree.c.filter((n: { rec: string }) => n.rec === 'DTM');
@@ -626,7 +654,7 @@ describe('WP-833 Q-1011 a drop joins the write of the node it lands on, never an
     }
     // One write is not ambiguous.
     const one = ok(removeStep(twoDates(), [2]));
-    const joined = ok(addWrite(one, { scope: [], to: date, value: NEW }));
+    const joined = ok(addWrite(one, { scope: [], to: date, value: NEW, mode: 'replace' }));
     expect(printStep(joined.body[1] as never)).toContain("'2380': 'NEW'");
   });
 
@@ -701,7 +729,7 @@ describe('WP-833 AC3 inside a loop scope a write reads relative to the loop item
     expect(listSteps(graph).find((s) => s.step.kind === 'loop')?.at).toEqual([4]);
     const value = read(graph, [4], 'SG25/LIN', '1082');
     const to = { path: 'lines/line', field: 'lineNumber' };
-    const after = ok(addWrite(graph, { scope: [4], to, value }));
+    const after = ok(addWrite(graph, { scope: [4], to, value, mode: 'replace' }));
     const loop = after.body[4];
     if (loop?.kind !== 'loop') throw new Error('no loop');
     expect(loop.body).toHaveLength(4);
@@ -1182,4 +1210,238 @@ describe('WP-833 AC5 every edit operation is property-tested', () => {
       { numRuns: runs },
     );
   }, 120_000);
+});
+
+// WP-922 (REQ-WEB-024, Q-1171 decided 2026-12-31): a drop on a field the write already sets asks
+// replace or combine; addWrite refuses it without a mode, so no caller replaces it silently.
+describe('WP-922 a drop on a mapped field: writeState, replace and combine', () => {
+  const orderNumber = { path: 'header', field: 'orderNumber' };
+  const bgm = (g: MappingGraph) => read(g, [], 'BGM', '1004');
+  const mapped = (g: MappingGraph, edit: Parameters<typeof writeState>[1]) => {
+    const state = writeState(g, edit);
+    if (isEditFailure(state as EditResult) || !('mapped' in state) || !state.mapped) {
+      throw new Error(`not mapped: ${JSON.stringify(state)}`);
+    }
+    return state;
+  };
+
+  it('WP-922 deliverable 1 REQ-WEB-024 writeState says whether the field is mapped in that write, with its value', () => {
+    const g = section10();
+    const state = mapped(g, { scope: [], to: orderNumber });
+    expect(state.current).toEqual({ kind: 'ref', path: ['po'] });
+    expect(state.write).toEqual([3]);
+    expect(state.number).toBe(4);
+    expect(state.removes).toEqual([]);
+    expect(state.removesLabel).toBeNull();
+    expect(mapped(g, { scope: [], to: orderNumber, write: [3] }).write).toEqual([3]);
+    expect(mapped(g, { scope: [], to: { path: 'header', field: 'buyer.id' } }).current).toEqual({
+      kind: 'ref',
+      path: ['ctx', 'partners', 'from', 'code'],
+    });
+    const loop = mapped(g, { scope: [4], to: { path: 'lines/line', field: 'item' } });
+    expect(loop.write).toEqual([4, 3]);
+    expect(loop.number).toBe(9);
+    // A field the write does not set, a record no step writes: not mapped.
+    expect(writeState(g, { scope: [], to: { path: 'header', field: 'note' } })).toEqual({
+      mapped: false,
+    });
+    expect(writeState(g, { scope: [], to: { path: 'footer', field: 'x' } })).toEqual({
+      mapped: false,
+    });
+    // The refusals of locating the write stay refusals.
+    for (const edit of [
+      { scope: [9], to: orderNumber },
+      { scope: [], to: { path: 'header', field: '__proto__' } },
+      { scope: [], to: orderNumber, write: [4] },
+    ]) {
+      expect(isEditFailure(writeState(g, edit) as EditResult), JSON.stringify(edit)).toBe(true);
+    }
+    // SPEC-Q-1196 a field passed inside an expression has no value the canvas can show.
+    const expr = graphOf(
+      mapping(
+        "    const b = { id: 'A' };\n    const out = ctx.newDoc();\n    out.set('header', { buyer: b });\n    return out;",
+      ),
+    );
+    expect(writeState(expr, { scope: [], to: { path: 'header', field: 'buyer.id' } })).toEqual({
+      mapped: false,
+    });
+    expect(before(g)).toEqual(withoutSpans(section10()));
+  });
+  const before = (g: MappingGraph) => withoutSpans(g);
+
+  it('WP-922 AC3 REQ-WEB-024 addWrite without a mode refuses a mapped field with the reason, and changes nothing', () => {
+    const g = section10();
+    const refused = addWrite(g, { scope: [], to: orderNumber, value: bgm(g) });
+    expect(isEditFailure(refused) && refused.reason).toBe(
+      'header · orderNumber is already mapped in step 4: choose replace or combine',
+    );
+    const dropped = addWrite(g, { scope: [], to: orderNumber, value: bgm(g), write: [3] });
+    expect(isEditFailure(dropped)).toBe(true);
+    expect(g).toEqual(section10());
+    // A field no step sets yet needs no mode (AC6).
+    ok(addWrite(g, { scope: [], to: { path: 'header', field: 'note' }, value: bgm(g) }));
+  });
+
+  it('WP-922 deliverable 3 REQ-WEB-024 every other refusal comes before the choice', () => {
+    const g = graphOf(
+      mapping(
+        "    const out = ctx.newDoc();\n    out.set('header', { buyer: { id: 'A' }, orderNumber: 'X' });\n    for (const sg of inn.all('SG25')) {\n      const lin = sg.one('LIN');\n    }\n    return out;",
+      ),
+    );
+    const own = addWrite(g, { scope: [], to: { path: 'header', field: 'buyer' }, value: lit('N') });
+    expect(isEditFailure(own) && own.reason).toMatch(/holds other fields/);
+    const hidden = addWrite(g, {
+      scope: [],
+      to: orderNumber,
+      value: { kind: 'ref', path: ['lin'] },
+    });
+    expect(isEditFailure(hidden) && hidden.reason).toMatch(/"lin" is not visible/);
+  });
+  const lit = (value: string): Expr => ({ kind: 'lit', value });
+
+  it('WP-922 AC2 REQ-WEB-024 replace prints the line the Q-1011 join printed', async () => {
+    const g = section10();
+    const after = ok(addWrite(g, { scope: [], to: orderNumber, value: bgm(g), mode: 'replace' }));
+    expect(printStep(after.body[3] as never)).toContain(
+      "  orderNumber: inn.value('BGM', '1004'),\n  orderDate:",
+    );
+    await compiles(after);
+    await passesSection10Cases(after);
+  });
+
+  it('WP-922 AC2 REQ-WEB-024 Q-1171 combine "first that is present" prints current ?? new', async () => {
+    const g = section10();
+    for (const combine of [undefined, { form: 'first' as const }]) {
+      const after = ok(
+        addWrite(g, {
+          scope: [],
+          to: orderNumber,
+          value: bgm(g),
+          mode: 'combine',
+          ...(combine ? { combine } : {}),
+        }),
+      );
+      expect(printStep(after.body[3] as never)).toContain(
+        "  orderNumber: po ?? inn.value('BGM', '1004'),\n  orderDate:",
+      );
+      expect(listSteps(after)).toHaveLength(listSteps(g).length);
+      expect(movesOff(after)).toBe(movesOff(g));
+      roundTrips(after);
+      await compiles(after);
+      await passesSection10Cases(after);
+    }
+  });
+
+  it('WP-922 AC2 REQ-WEB-024 Q-1171 combine "join as text" prints a template with the typed separator', async () => {
+    const g = section10();
+    const joined = (separator?: string) =>
+      printStep(
+        ok(
+          addWrite(g, {
+            scope: [],
+            to: orderNumber,
+            value: bgm(g),
+            mode: 'combine',
+            combine: separator === undefined ? { form: 'join' } : { form: 'join', separator },
+          }),
+        ).body[3] as never,
+      ).split('\n')[1];
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+    expect(joined()).toBe("  orderNumber: `${po ?? ''} ${inn.value('BGM', '1004') ?? ''}`,");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+    expect(joined('')).toBe("  orderNumber: `${po ?? ''}${inn.value('BGM', '1004') ?? ''}`,");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+    expect(joined(' / ')).toBe("  orderNumber: `${po ?? ''} / ${inn.value('BGM', '1004') ?? ''}`,");
+    // Typed text is template text, never code.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+    expect(joined('`${x}\\\n')).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+      "  orderNumber: `${po ?? ''}\\`\\${x}\\\\\\n${inn.value('BGM', '1004') ?? ''}`,",
+    );
+    // A value that already falls back to '' is not wrapped twice.
+    const empty = ok(
+      addWrite(g, {
+        scope: [],
+        to: { path: 'header', field: 'buyer.id' },
+        value: { kind: 'binary', op: '??', left: bgm(g), right: lit('') },
+        mode: 'combine',
+        combine: { form: 'join', separator: '-' },
+      }),
+    );
+    expect(printStep(empty.body[3] as never)).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+      "id: `${ctx.partners.from.code ?? ''}-${inn.value('BGM', '1004') ?? ''}`,",
+    );
+    const after = ok(
+      addWrite(g, {
+        scope: [4],
+        to: { path: 'lines/line', field: 'item' },
+        value: read(g, [4], 'SG25/LIN', '1082'),
+        mode: 'combine',
+        combine: { form: 'join', separator: ':' },
+      }),
+    );
+    roundTrips(after);
+    await compiles(after);
+    const result = await behaviour(printMapping(after));
+    expect(JSON.stringify(result)).toContain(':');
+  });
+
+  it('WP-922 AC4 REQ-WEB-024 writeState names an order-bound call replace would remove; other calls keep their order', () => {
+    const g = graphOf(
+      mapping(
+        "    const out = ctx.newDoc();\n    ctx.counters.next('a');\n    out.set('header', { ref: ctx.counters.next('k'), seen: ctx.state.get('ns', 'x') });\n    ctx.counters.next('b');\n    return out;",
+      ),
+    );
+    const ref = mapped(g, { scope: [], to: { path: 'header', field: 'ref' } });
+    expect(ref.removes).toEqual([{ kind: 'counter', key: 'k', write: true }]);
+    expect(ref.removesLabel).toBe('counter k');
+    const seen = mapped(g, { scope: [], to: { path: 'header', field: 'seen' } });
+    expect(seen.removes.map((u) => u.kind)).toEqual(['state']);
+    expect(seen.removesLabel).toBe('state ns x');
+    const uses = (graph: MappingGraph) =>
+      listSteps(graph).flatMap(({ step }) => orderUses(step, 'ctx'));
+    const replaced = ok(
+      addWrite(g, {
+        scope: [],
+        to: { path: 'header', field: 'ref' },
+        value: lit('R'),
+        mode: 'replace',
+      }),
+    );
+    expect(uses(replaced)).toEqual(uses(g).filter((u) => u.key !== 'k'));
+    // Combine keeps the current value, so it keeps the call where it was.
+    const combined = ok(
+      addWrite(g, {
+        scope: [],
+        to: { path: 'header', field: 'ref' },
+        value: lit('R'),
+        mode: 'combine',
+      }),
+    );
+    expect(uses(combined)).toEqual(uses(g));
+  });
+
+  it('WP-922 AC6 REQ-WEB-024 a mode on a field no step sets changes nothing about the drop', () => {
+    const g = ok(removeStep(section10(), [3]));
+    const plain = ok(addWrite(g, { scope: [], to: orderNumber, value: bgm(g) }));
+    for (const mode of ['replace', 'combine'] as const) {
+      expect(
+        withoutSpans(ok(addWrite(g, { scope: [], to: orderNumber, value: bgm(g), mode }))),
+      ).toEqual(withoutSpans(plain));
+    }
+  });
+
+  it('WP-922 REQ-WEB-024 a field written twice combines with the value that wins (the last)', () => {
+    const g = graphOf(
+      mapping(
+        "    const out = ctx.newDoc();\n    out.set('header', { orderNumber: '1', orderNumber: '2' });\n    return out;",
+      ),
+    );
+    expect(mapped(g, { scope: [], to: orderNumber }).current).toEqual(lit('2'));
+    const after = ok(addWrite(g, { scope: [], to: orderNumber, value: lit('N'), mode: 'combine' }));
+    expect(printStep(after.body[2] as never)).toBe(
+      "out.set('header', {\n  orderNumber: '2' ?? 'N',\n});",
+    );
+  });
 });

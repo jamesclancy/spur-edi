@@ -5,8 +5,10 @@ export {
   addLoop,
   addVariable,
   addWrite,
+  type CombineForm,
   canMoveStep,
   canRemoveStep,
+  combineValue,
   type EditFailure,
   type EditResult,
   type FieldAddress,
@@ -22,6 +24,9 @@ export {
   stepAt,
   stepsIn,
   subExprs,
+  type WriteMode,
+  type WriteState,
+  writeState,
 } from './edit.ts';
 export {
   type BinaryOp,

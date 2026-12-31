@@ -3,6 +3,11 @@ import { scriptInput } from '@spur/ports/contract';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  addWrite,
+  buildValue,
+  type CombineForm,
+  type ContextValue,
+  type Expr,
   isEditFailure,
   isParseFailure,
   type ListedStep,
@@ -12,7 +17,10 @@ import {
   moveTargets,
   printMapping,
   type Step,
+  type StepPath,
   stepAt,
+  type WriteMode,
+  writeState,
 } from '../src/index.ts';
 import { parseMapping } from '../src/parse.ts';
 import { applyEdit, type EditChoice, editChoice, type GeneratedEdit } from './edits.ts';
@@ -406,6 +414,137 @@ describe('WP-921 AC4 a drag to any offered place changes no text but the order, 
         { numRuns: dragRuns, ...replay },
       );
       expect(tally.dragged).toBe(dragRuns);
+    },
+    Math.max(300_000, dragRuns * 300),
+  );
+});
+
+// WP-922 AC5 (REQ-WEB-024, Q-1171): a drop of a field, a variable or a context value onto a field a
+// write already sets, with either choice, over the same generated scripts of canvas steps. The
+// printed script compiles, every step but the target write prints byte for byte in its place,
+// and runs on the generated inputs differ from the original's only in the target field. Their
+// values are literals, so no replace here removes an order-bound call (AC4 covers that). Runs as
+// many cases as the WP-921 drag property: 60 in the shared test shard, SPUR_PROPERTY_RUNS else.
+
+/** The writes of a graph that set at least one field in an object literal, with those fields. */
+function mappedFields(graph: MappingGraph): Array<{ at: StepPath; path: string; field: string }> {
+  const out: Array<{ at: StepPath; path: string; field: string }> = [];
+  for (const { at, step } of listSteps(graph)) {
+    if (step.kind !== 'effect' || step.expr.kind !== 'call') continue;
+    const [path, fields] = step.expr.args;
+    if (path?.kind !== 'lit' || typeof path.value !== 'string' || fields?.kind !== 'object') {
+      continue;
+    }
+    for (const f of fields.fields) out.push({ at, path: path.value, field: f.key });
+  }
+  return out;
+}
+
+/** A run with the target field taken out of every record the target path names. */
+function withoutField(result: unknown, record: string, field: string): unknown {
+  if (Array.isArray(result)) return result.map((r) => withoutField(r, record, field));
+  if (result === null || typeof result !== 'object') return result;
+  const o = result as Record<string, unknown>;
+  const copy: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) copy[k] = withoutField(v, record, field);
+  if (o.rec === record && copy.f && typeof copy.f === 'object') {
+    const { [field]: _gone, ...rest } = copy.f as Record<string, unknown>;
+    copy.f = rest;
+  }
+  return copy;
+}
+
+const CHOICES: Array<{ mode: WriteMode; combine?: CombineForm }> = [
+  { mode: 'replace' },
+  { mode: 'combine', combine: { form: 'first' } },
+  { mode: 'combine', combine: { form: 'join' } },
+  { mode: 'combine', combine: { form: 'join', separator: '' } },
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: printed mapping text
+  { mode: 'combine', combine: { form: 'join', separator: ' `${x}\\ - ' } },
+];
+const DROPS: Array<
+  | { kind: 'field'; path: string; field: string }
+  | { kind: 'variable'; name: string }
+  | { kind: 'context'; name: ContextValue }
+> = [
+  { kind: 'field', path: 'BGM', field: '1004' },
+  { kind: 'field', path: 'BGM', field: '1225' },
+  { kind: 'field', path: 'DTM', field: 'C507.2380' },
+  { kind: 'variable', name: 'p' },
+  { kind: 'variable', name: 'q' },
+  { kind: 'context', name: 'partners.from.code' },
+  { kind: 'context', name: 'messageType' },
+];
+
+describe('WP-922 AC5 a drop on a mapped field changes only the target field', () => {
+  it(
+    `WP-922 AC5 REQ-WEB-024 Q-1171 replace or combine prints a script that compiles and differs only in the target field (${dragRuns} cases)`,
+    async () => {
+      const tally = { dropped: 0, inLoop: 0, combined: 0, variables: 0 };
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...MENU_ITEMS), { minLength: 1, maxLength: 6 }),
+          fc.nat(),
+          fc.nat(DROPS.length - 1),
+          fc.nat(CHOICES.length - 1),
+          async (picks, pickTarget, pickDrop, pickChoice) => {
+            const source = script(picks.map((i) => MENU[i] as string[]));
+            const graph = parseMapping(source);
+            if (isParseFailure(graph)) throw new Error(graph.reason);
+            // Every script writes e2's h record, so a mapped field is always there.
+            const targets = mappedFields(graph);
+            const target = targets[pickTarget % targets.length] as (typeof targets)[number];
+            const scope = target.at.slice(0, -1);
+            const to = { path: target.path, field: target.field };
+            const state = writeState(graph, { scope, to, write: target.at });
+            if (isEditFailure(state as never) || !('mapped' in state) || !state.mapped) {
+              throw new Error(`a written field is not mapped: ${JSON.stringify(state)}`);
+            }
+            // A variable is offered only where it is visible: e2's write comes before p and q.
+            const before = target.at.at(-1) as number;
+            const picked = DROPS[pickDrop] as (typeof DROPS)[number];
+            const tried = buildValue(graph, { scope, value: picked, before });
+            const visible = !(isEditFailure(tried as never) && picked.kind === 'variable');
+            const drop = visible ? picked : (DROPS[0] as (typeof DROPS)[number]);
+            const value = visible ? tried : buildValue(graph, { scope, value: drop, before });
+            if (isEditFailure(value as never))
+              throw new Error((value as { reason: string }).reason);
+            if (drop.kind === 'variable') tally.variables += 1;
+            const choice = CHOICES[pickChoice] as (typeof CHOICES)[number];
+            const edited = addWrite(graph, {
+              scope,
+              to,
+              value: value as Expr,
+              write: target.at,
+              ...choice,
+            });
+            if (isEditFailure(edited)) throw new Error(`the drop was refused: ${edited.reason}`);
+            const printed = printMapping(edited, { original: source });
+            const again = parseMapping(printed);
+            if (isParseFailure(again)) {
+              throw new Error(`the printed script does not parse: ${again.reason}`);
+            }
+            // Every other step prints byte for byte, in the same order; only the target changed.
+            expect(cut(printed, stepAt(again, target.at))).toBe(
+              cut(source, stepAt(graph, target.at)),
+            );
+            expect(listSteps(again)).toHaveLength(listSteps(graph).length);
+            const record = target.path.split('/').at(-1) as string;
+            // runsOf expects the first input to compile.
+            expect(withoutField(await runsOf(printed), record, target.field), printed).toEqual(
+              withoutField(await runsOf(source), record, target.field),
+            );
+            tally.dropped += 1;
+            if (scope.length > 0) tally.inLoop += 1;
+            if (choice.mode === 'combine') tally.combined += 1;
+          },
+        ),
+        { numRuns: dragRuns, ...replay },
+      );
+      expect(tally.dropped).toBe(dragRuns);
+      expect(tally.inLoop).toBeGreaterThan(0);
+      expect(tally.combined).toBeGreaterThan(0);
+      expect(tally.variables).toBeGreaterThan(0);
     },
     Math.max(300_000, dragRuns * 300),
   );
