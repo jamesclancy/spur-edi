@@ -168,7 +168,7 @@ export const commonOutboundShape = {
   filenameHook: hookReferenceSchema
     .optional()
     .describe(
-      'A hook script that names the outbound file, in place of the filename template of the route leg (REQ-CH-001).',
+      "A hook script that names the outbound file, in place of the channel's filename template (REQ-CH-001).",
     ),
 };
 

@@ -124,7 +124,7 @@ export const httpOutSettingsSchema = z
       .nonnegative()
       .max(300)
       .default(2)
-      .describe('Seconds to wait before the first retry. Default 2, at most 300.'),
+      .describe('Seconds to wait before each retry. Default 2, at most 300.'),
     auth: httpOutAuthSchema
       .default({ kind: 'none' })
       .describe(
