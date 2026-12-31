@@ -224,11 +224,11 @@ describe.each(ENVIRONMENT_NAMES)('migrate stack (%s)', (env) => {
       }
     }
     // The app's invoke grants: the API's on the connection test function (Q-726) and on the
-    // import function (WP-720), and the scheduler's on housekeeping (section 16). A new one has
-    // to be added here on purpose.
+    // import function (WP-720), and the schedulers' on housekeeping (section 16) and the
+    // identity provider reconcile (WP-810b). A new one has to be added here on purpose.
     for (const target of invokeGrants) {
       expect(target).toMatch(
-        /(ChannelTestFunction|ImportFunction|HousekeepingFunction)[A-Za-z0-9]*"/,
+        /(ChannelTestFunction|ImportFunction|HousekeepingFunction|ProviderReconcileFunction)[A-Za-z0-9]*"/,
       );
     }
     expect(invokeGrants.length).toBeGreaterThan(0);
