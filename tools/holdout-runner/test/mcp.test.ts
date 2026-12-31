@@ -85,7 +85,10 @@ async function fakeApi(options: { failOn?: string } = {}) {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      if (req.url === '/put') return res.writeHead(200).end();
+      if (req.url === '/put') {
+        res.writeHead(200).end();
+        return;
+      }
       const { query, variables } = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
         query: string;
         variables?: Record<string, unknown>;
@@ -106,7 +109,8 @@ async function fakeApi(options: { failOn?: string } = {}) {
       }
       res.setHeader('content-type', 'application/json');
       if (op === options.failOn) {
-        return res.end(JSON.stringify({ errors: [{ extensions: { code: 'X' } }] }));
+        res.end(JSON.stringify({ errors: [{ extensions: { code: 'X' } }] }));
+        return;
       }
       res.end(JSON.stringify({ data: handlers[op]?.(variables ?? {}, key) ?? {} }));
     });
