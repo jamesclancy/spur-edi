@@ -21,8 +21,9 @@ export interface DirectoryLayout {
   elements: string;
   /** Code lists: `<codes>.<release>` or `<codes>-<n>.<release>`. */
   codes: string;
+  /** Service code list, full member name, e.g. `UNSL.96A`. */
   serviceCodes: string;
-  /** Syntax rules holding UNH, UNT and UNS (ISO 9735 annex B), e.g. `D422_D`. */
+  /** Syntax rules holding UNH, UNT and UNS (ISO 9735 annex B), full member name. */
   syntaxRules: string;
   /** Manifest text naming where UNH, UNT and UNS come from. */
   serviceSegments: string;
@@ -54,6 +55,12 @@ export interface ReleaseConfig {
    * every generated file's checksum, so a match proves a byte-identical pack (Q-1095).
    */
   manifestSha256?: string;
+  /**
+   * Segments that neither the segment directory nor the syntax rules define and that the
+   * release's messages may use (D.01B: the syntax version 4 group segments UGH and UGT). A
+   * message using one is left out of the pack and listed in the manifest's `skipped`.
+   */
+  undefinedSegments?: string[];
 }
 
 export const RELEASES: Record<string, ReleaseConfig> = {
@@ -88,8 +95,8 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       composites: 'TRCD',
       elements: 'TRED',
       codes: 'UNCL',
-      serviceCodes: 'UNSL',
-      syntaxRules: 'D422_D',
+      serviceCodes: 'UNSL.96A',
+      syntaxRules: 'D422_D.96A',
       serviceSegments:
         'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
     },
@@ -164,18 +171,24 @@ export const RELEASES: Record<string, ReleaseConfig> = {
     manifestSha256: 'cfe8f168f61fed9cdd98bef767578cead15f1162eb8ee88dd7d4716c4b40b763',
   },
   // Q-969: D.01B, generated locally from the operator's own download and never committed
-  // (Q-1095). SPEC-Q-1117: the archive and member names follow UNECE's later batch directory
-  // naming (EDMD, EDSD, EDCD, EDED) and are not yet confirmed against a real download; an import
-  // of a download laid out otherwise fails naming the missing file. No checksums of the published
-  // files are recorded, so a first import is not checked against them and fetch-import refuses
-  // (no verifiable download); the generated pack's manifest records them from then on.
+  // (Q-1095). Q-1117 (checked against a real D.01B download): the batch directory files are
+  // EDMD, EDSD, EDCD and EDED, with UNCL for the code lists. D.01B ships its syntax rules (D422)
+  // only as PDF and has no service code list, so UNH, UNT and UNS and the service codes come
+  // from the D.96A download's PART4_D.ZIP and UNSL.ZIP (the same syntax version 3 service
+  // segments as the D96A pack): put those two files next to the D.01B files. The interactive
+  // directory (IDMD, IDSD, IDCD) is not read.
   D01B: {
     id: 'D01B',
     label: 'UN/EDIFACT D.01B directory',
     version: 'D',
     release: '01B',
     page: 'https://service.unece.org/trade/untdid/d01b/',
-    downloads: [{ url: 'https://service.unece.org/trade/untdid/d01b/d01b.zip', name: 'd01b.zip' }],
+    // SPEC-Q-211: the archive URLs follow UNECE's published layout; fetch-import takes
+    // PART4_D.ZIP and UNSL.ZIP from the D.96A archive.
+    downloads: [
+      { url: 'https://service.unece.org/trade/untdid/d01b/d01b.zip', name: 'd01b.zip' },
+      { url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip', name: 'd96a.zip' },
+    ],
     required: [
       'EDCD.ZIP',
       'EDED.ZIP',
@@ -185,17 +198,99 @@ export const RELEASES: Record<string, ReleaseConfig> = {
       'UNCL.ZIP',
       'UNSL.ZIP',
     ],
-    optional: ['IDCD.ZIP', 'IDMD.ZIP', 'IDSD.ZIP', 'README.TXT'],
+    optional: [
+      'AUDIT01B.TXT',
+      'CONTENT.TXT',
+      'D100.TXT',
+      'LICENAGR.TXT',
+      'PART2.ZIP',
+      'PART3.ZIP',
+      'PART4.ZIP',
+    ],
     layout: {
       segments: 'EDSD',
       composites: 'EDCD',
       elements: 'EDED',
       codes: 'UNCL',
-      serviceCodes: 'UNSL',
-      syntaxRules: 'D422_D',
+      serviceCodes: 'UNSL.96A',
+      syntaxRules: 'D422_D.96A',
       serviceSegments:
-        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3',
+        'UNH, UNT and UNS from the D.96A PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3',
     },
+    undefinedSegments: ['UGH', 'UGT'],
+    // Checksums of the published D.01B files (Q-1117) and of the D.96A PART4_D.ZIP and UNSL.ZIP.
+    sources: [
+      {
+        name: 'AUDIT01B.TXT',
+        sha256: '1b275357e606f2c89e0d1aeb20216db185c665676d02235384f23ed1cf5e8d53',
+        required: false,
+      },
+      {
+        name: 'CONTENT.TXT',
+        sha256: 'd33fde65eb05e2324ce624923b1ee5c13ccdd479e72c43c8654399db5ecc1692',
+        required: false,
+      },
+      {
+        name: 'D100.TXT',
+        sha256: '9135b60e8225793bc94816aceb21678bf2f3ace160ef005c94f35d6e71a0bd77',
+        required: false,
+      },
+      {
+        name: 'EDCD.ZIP',
+        sha256: '284a41e734e7f9f119f791bd3a453234960a41abaadd2cf84b033c941b4ad0fe',
+        required: true,
+      },
+      {
+        name: 'EDED.ZIP',
+        sha256: '38488448ac6f7efb582b8dab008ffaee57754e4be62c7585c3b5f8e20a9bf24a',
+        required: true,
+      },
+      {
+        name: 'EDMD.ZIP',
+        sha256: '1802abe9d3137b046a3300dfa00e7937a9c7ee181e6bdc52180b13ded20fe3fa',
+        required: true,
+      },
+      {
+        name: 'EDSD.ZIP',
+        sha256: '03de27f3966f70fb4c8c864e824716d4b60a9f471095449a21bd239f2c9cec8a',
+        required: true,
+      },
+      {
+        name: 'LICENAGR.TXT',
+        sha256: 'd8c6cef489f0598220ebd9741cabb71ed8057483bc04de988121b30b26b3bac6',
+        required: false,
+      },
+      {
+        name: 'PART2.ZIP',
+        sha256: '24c47312737b351eb8f46ce8c9b0b499430a21be2aa2c6522d76f6dfcf70d5a6',
+        required: false,
+      },
+      {
+        name: 'PART3.ZIP',
+        sha256: '27d7eb5512a2050cbf9b4325b2ee5134534108eea94cc068c4d16664c8eb7fc2',
+        required: false,
+      },
+      {
+        name: 'PART4.ZIP',
+        sha256: 'd812994e8b9709c885044088a03e4333790793d6739982532927705896027cab',
+        required: false,
+      },
+      {
+        name: 'PART4_D.ZIP',
+        sha256: '2cf7d135f2c19d5c6b09cf0c061d3c1edad6069f3bc5dbf70141f9552fc6db71',
+        required: true,
+      },
+      {
+        name: 'UNCL.ZIP',
+        sha256: '29d69103188395b7042ea6a7e0b25107ece7ce7c3add8c080c8b91d94fcfc54a',
+        required: true,
+      },
+      {
+        name: 'UNSL.ZIP',
+        sha256: '98a16775b87896bf2a5f0e23aaf7b8716ab1c840134375b446f3f391bdb30dd4',
+        required: true,
+      },
+    ],
   },
 };
 
@@ -333,7 +428,7 @@ export function directoryTexts(
     composites: take(`${layout.composites}${suffix}`),
     elements: take(`${layout.elements}${suffix}`),
     codes,
-    serviceCodes: take(`${layout.serviceCodes}${suffix}`),
-    syntaxRules: take(`${layout.syntaxRules}${suffix}`),
+    serviceCodes: take(layout.serviceCodes),
+    syntaxRules: take(layout.syntaxRules),
   };
 }

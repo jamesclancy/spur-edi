@@ -42,24 +42,29 @@ recorded in `src/sources.ts`. For a download whose checksums legitimately differ
 
 ## Generating the D01B pack
 
-D.01B (Q-969) is generated the same way, from your own browser download of the UNECE D.01B
-directory page:
+D.01B (Q-969) is generated from your own browser download of the UNECE D.01B directory page,
+plus two files of the D.96A download: D.01B ships its syntax rules (D422) only as PDF and has no
+service code list, so UNH, UNT and UNS and the service codes come from the D.96A `PART4_D.ZIP`
+and `UNSL.ZIP` (the same syntax version 3 service segments as the D96A pack). Put those two files
+in the folder with the D.01B files, then:
 
 ```sh
 pnpm --filter @spur/edifact-importer run import -- --release D01B --source ~/Downloads/d01b
 ```
 
-This writes `packages/grammar-packs/edifact/D01B/` with its own `manifest.json`. D.01B names its
-batch directory files `ED..` instead of `TR..`: the import reads `EDMD.ZIP` (messages), `EDSD.ZIP`
-(segments), `EDCD.ZIP` (composites), `EDED.ZIP` (data elements), `UNCL.ZIP` and `UNSL.ZIP` (code
-lists) and `PART4_D.ZIP` (syntax rules, `D422_D.01B`, for UNH, UNT and UNS); `IDCD.ZIP`,
-`IDMD.ZIP`, `IDSD.ZIP` and `README.TXT` are checked when present. These names are not yet
-confirmed against a real download (SPEC-Q-1117): if the import says the folder lacks a file,
-report the file names your download holds.
+This writes `packages/grammar-packs/edifact/D01B/` with its own `manifest.json`. The import reads
+`EDMD.ZIP` (messages), `EDSD.ZIP` (segments), `EDCD.ZIP` (composites), `EDED.ZIP` (data
+elements) and `UNCL.ZIP` (code lists) as the D.01B download names them (checked against a real
+download, Q-1117); `AUDIT01B.TXT`, `CONTENT.TXT`, `D100.TXT`, `LICENAGR.TXT` and `PART2.ZIP` to
+`PART4.ZIP` are checked when present. The interactive directory (`IDMD.ZIP`, `IDSD.ZIP`,
+`IDCD.ZIP`) and `PKUNZIP.EXE` are never read; do not run the `.EXE`. Compared with D.96A, the
+D.01B segment directory adds a repeat count after each status (carried into a field's `repeat`
+when above 1) and may close an entry with a `Note:` block (carried into `notes`).
 
-Spur records no checksums of the published D.01B files, so the first import is not checked
-against them and `fetch-import --release D01B` refuses (it cannot verify a download); from then on
-the pack's `manifest.json` holds the checksums and later imports are checked against it.
+Two D.01B messages use the syntax version 4 group segments UGH and UGT, which no file of the
+download defines in text; the import leaves them out and lists them in the manifest's `skipped`.
+Every source file is checked against the checksums of the published files recorded in
+`src/sources.ts` (`--accept-sources` for a download that differs).
 
 ## Where Spur looks for a generated pack
 
@@ -85,9 +90,9 @@ nothing to cold start.
 
 `packages/grammar-packs/test/d96a.test.ts` and the D96A typegen test in `typegen.test.ts` check
 real directory content, and `d01b.test.ts` checks that every message of a D01B pack validates
-(`SPUR_EDIFACT_SOURCE_D01B` for its sources). They run on a generated pack (either location above), or on a pack they
-generate into a temporary folder from the sources (`SPUR_EDIFACT_SOURCE_D96A=<folder>`, or the
-fetch cache); otherwise they are skipped and say why. Run them directly, so that a cached turbo
+(`SPUR_EDIFACT_SOURCE_D01B` for its sources). They run on a generated pack (either location
+above), or on a pack they generate into a temporary folder from the sources
+(`SPUR_EDIFACT_SOURCE_D96A=<folder>`, or the fetch cache); otherwise they are skipped and say why. Run them directly, so that a cached turbo
 result from before the pack existed is not reused:
 
 ```sh

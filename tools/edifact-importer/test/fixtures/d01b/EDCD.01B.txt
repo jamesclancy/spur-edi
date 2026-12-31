@@ -8,7 +8,7 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-       Z911  DATE DETAILS
+       Z911 DATE DETAILS
 
        Desc: A date of the order, its kind and how it is written.
 
@@ -18,7 +18,7 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-       Z912  PARTY NUMBER DETAILS
+       Z912 PARTY NUMBER DETAILS
 
        Desc: A party's number and the scheme it comes from.
 
@@ -27,7 +27,7 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-     + Z913  LINK DETAILS
+     + Z913 LINK DETAILS
 
        Desc: A reference and what kind it is.
 
@@ -36,7 +36,7 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-       Z914  WIDGET NUMBER DETAILS
+       Z914 WIDGET NUMBER DETAILS
 
        Desc: The widget a line is about.
 
@@ -45,7 +45,7 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-       Z915  COUNT DETAILS
+       Z915 COUNT DETAILS
 
        Desc: How many widgets, of which kind of count.
 
@@ -55,16 +55,20 @@
 
 ──────────────────────────────────────────────────────────────────────
 
-       Z916  ASKING PRICE DETAILS
+       Z916 ASKING PRICE DETAILS
 
        Desc: A price for one widget.
 
 010    9161   Price kind, coded                           M  an..3
 020    9162   Price value                                 C  n..15
 
+       Note:
+            Leave the value out when the price is still to be
+            agreed.
+
 ──────────────────────────────────────────────────────────────────────
 
-       Z917  CHECK FIGURE DETAILS
+       Z917 CHECK FIGURE DETAILS
 
        Desc: A checkable total of the order.
 

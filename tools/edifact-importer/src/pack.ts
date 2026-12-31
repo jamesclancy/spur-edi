@@ -45,6 +45,10 @@ export const manifestSchema = z.object({
   messages: z.array(z.string()),
   codeLists: z.array(z.string()),
   cut: z.array(z.object({ kind: z.string(), id: z.string(), length: z.number().int().positive() })),
+  /** Messages left out of the pack, only when there are any (WP-826, D.01B). */
+  skipped: z
+    .array(z.object({ message: z.string().min(1), segments: z.array(z.string().min(1)) }))
+    .optional(),
   files: z.array(z.object({ path: z.string().min(1), sha256: sha })),
 });
 
@@ -91,6 +95,7 @@ export function buildPack(
     messages: generated.messages,
     codeLists: generated.codeLists,
     cut: generated.cut,
+    ...(generated.skipped.length === 0 ? {} : { skipped: generated.skipped }),
     files: [...generated.files].map(([path, text]) => ({
       path,
       sha256: sha256(Buffer.from(text, 'utf8')),

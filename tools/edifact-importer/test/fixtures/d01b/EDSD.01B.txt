@@ -13,8 +13,8 @@
        Function: To say which widget order this is and what kind
                  of order it is.
 
-010    9101  ORDER KIND, CODED                            M  an..3
-020    9102  ORDER NUMBER                                 M  an..35
+010    9101 ORDER KIND, CODED                         M    1 an..3
+020    9102 ORDER NUMBER                              M    1 an..35
 
 ──────────────────────────────────────────────────────────────────────
 
@@ -22,7 +22,7 @@
 
        Function: To give one date that matters to the order.
 
-010    Z911  DATE DETAILS                                 M
+010    Z911 DATE DETAILS                              M    1
        9111   Date kind, coded                            M  an..3
        9112   Date value                                  M  an..35
        9113   Date layout, coded                          C  an..3
@@ -33,8 +33,8 @@
 
        Function: To name one party taking part in the order.
 
-010    9121  PARTY ROLE, CODED                            M  an..3
-020    Z912  PARTY NUMBER DETAILS                         C
+010    9121 PARTY ROLE, CODED                         M    1 an..3
+020    Z912 PARTY NUMBER DETAILS                      C    1
        9122   Party number                                M  an..35
        9123   Numbering scheme, coded                     C  an..3
 
@@ -44,9 +44,13 @@
 
        Function: To give a reference that goes with a party.
 
-010    Z913  LINK DETAILS                                 M
+010    Z913 LINK DETAILS                              M    2
        9131   Reference kind, coded                       M  an..3
        9132   Reference value                             C  an..70
+
+       Note:
+            Two links may be given when one party has two
+            reference numbers.
 
 ──────────────────────────────────────────────────────────────────────
 
@@ -54,8 +58,8 @@
 
        Function: To start one line of the order.
 
-010    9141  LINE COUNTER                                 C  n..6
-020    Z914  WIDGET NUMBER DETAILS                        C
+010    9141 LINE COUNTER                              C    1 n..6
+020    Z914 WIDGET NUMBER DETAILS                     C    1
        9142   Widget number                               M  an..35
        9143   Widget numbering scheme, coded                C  an..3
 
@@ -65,7 +69,7 @@
 
        Function: To give how many widgets a line asks for.
 
-010    Z915  COUNT DETAILS                                M
+010    Z915 COUNT DETAILS                             M    1
        9151   Quantity kind, coded                        M  an..3
        9152   Quantity value                              M  n..15
        9153   Unit of count                               C  an..8
@@ -76,7 +80,7 @@
 
        Function: To give the price agreed for one widget.
 
-010    Z916  ASKING PRICE DETAILS                         M
+010    Z916 ASKING PRICE DETAILS                      M    1
        9161   Price kind, coded                           M  an..3
        9162   Price value                                 C  n..15
 
@@ -86,7 +90,7 @@
 
        Function: To give a total the receiver can check.
 
-010    Z917  CHECK FIGURE DETAILS                         M
+010    Z917 CHECK FIGURE DETAILS                      M    1
        9171   Total kind, coded                           M  an..3
        9172   Total value                                 M  n..18
 

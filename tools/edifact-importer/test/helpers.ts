@@ -96,9 +96,9 @@ export const FIXTURE_ARCHIVES: Record<FixtureRelease, Record<string, string[]>> 
     'EDED.ZIP': ['EDED.01B'],
     'EDMD.ZIP': ['ZZORDR_D.01B'],
     'EDSD.ZIP': ['EDSD.01B'],
-    'PART4_D.ZIP': ['D422_D.01B'],
+    'PART4_D.ZIP': ['D422_D.96A'],
     'UNCL.ZIP': ['UNCL.01B'],
-    'UNSL.ZIP': ['UNSL.01B'],
+    'UNSL.ZIP': ['UNSL.96A'],
   },
 };
 
@@ -135,7 +135,8 @@ export function fixtureSourceBytes(
       ),
     );
   }
-  files.set('README.TXT', encodeCp437('Invented fixture release.\n'));
+  // D.96A ships a README.TXT; D.01B does not.
+  if (release === 'D96A') files.set('README.TXT', encodeCp437('Invented fixture release.\n'));
   return files;
 }
 
