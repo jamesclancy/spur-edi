@@ -143,7 +143,7 @@ export function buildSite(guideDir: string): SiteBuild {
 
   const rendered = new Map<string, RenderedPage>();
   for (const [source, markdown] of sources) {
-    const page = renderPage(source, markdown, planned);
+    const page = renderPage(source, markdown, { planned });
     rendered.set(source, page);
     problems.push(...page.problems);
   }
