@@ -116,6 +116,13 @@ problems; after it merges, the go-live block on tenant SSO can be lifted by the 
   `BUNDLED_ENTRIES` (esbuild guard).
 - [ ] AC10 The handler ignores an event of another source or stack, or another status, with no port
   call (unit test).
+- [ ] AC11 Go-live check, manual (WP-810 review, PR #457): browsers may apply the CSP `form-action`
+  rule to the whole redirect chain after the sign-in form posts, from Cognito on to a tenant's
+  external identity provider. The `/sign-in` page allows only `'self'` and the Cognito issuer origin,
+  and the local mock provider cannot show whether a browser blocks the next hop. Before tenant SSO is
+  turned on in a real environment, sign in through `/sign-in` with a real external provider (OIDC
+  and SAML) in current Chrome, Firefox and Safari, and record the result in the go-live notes. If a
+  browser blocks it, raise a question before go-live.
 
 ## Test plan
 - `packages/db/test`: listing function int test (AC8).

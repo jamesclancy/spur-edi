@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type FormEvent, useId, useState } from 'react';
 import type { DryRunRouteMutation as DryRunResult } from '../../gql/graphql';
+import { archivedLegCount, copyRoute, type RouteCopy } from '../../lib/config/copy';
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
 import {
@@ -24,6 +25,7 @@ import {
 import { stageUpload } from '../../lib/uploads';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -143,22 +145,26 @@ const routeTitle = (route: RouteRow | undefined, canEdit: boolean) =>
 /** The route form of the list dialog and the item page; read-only below Developer. */
 export function RouteForm({
   route,
+  copy,
   choices: listed,
   onSaved,
 }: {
   route?: RouteRow;
+  /** A clone's starting values (WP-827): same legs, no ids; saving creates a new route. */
+  copy?: RouteCopy;
   choices: RoutingChoices;
-  onSaved?: () => void;
+  onSaved?: (id?: string) => void;
 }) {
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
   // Stored references the choices cannot list stay selectable, so a save never drops them.
-  const choices = route ? withRouteReferences(listed, route) : listed;
+  const source = route ?? copy;
+  const choices = source ? withRouteReferences(listed, source) : listed;
   return (
     <SchemaForm
       schema={routeFormSchema(choices)}
       label={routeTitle(route, canEdit)}
-      value={route ? routeFormValues(route, choices) : undefined}
+      value={source ? routeFormValues(source, choices) : undefined}
       readOnly={!canEdit}
       onSubmit={async (values) => {
         const input = routeInput(values, choices, route?.id);
@@ -166,7 +172,7 @@ export function RouteForm({
         const errors = formErrors(result.upsertRoute.errors);
         if (errors.length === 0) {
           done();
-          onSaved?.();
+          onSaved?.(result.upsertRoute.route?.id);
         }
         return errors;
       }}
@@ -305,12 +311,29 @@ function DryRunReport({ result }: { result: DryRun }) {
   );
 }
 
+const cloneRouteText = (archived: number) =>
+  [
+    'Code and name are left for you to enter. The legs keep the same channels and partners until you change them.',
+    archived === 0
+      ? ''
+      : `${archived} ${archived === 1 ? 'leg on an archived channel or partner is' : 'legs on archived channels or partners are'} left out.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
 /** The route item page (Q-140): the route form, and the dry run for Developer and above. */
 export function RouteItem({ route, choices }: { route: RouteRow; choices: RoutingChoices }) {
   const canEdit = useCan('editConfig');
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">Route {route.code}</h1>
+      <CloneAction
+        kind="route"
+        code={route.code}
+        description={cloneRouteText(archivedLegCount(route))}
+      >
+        {(onCreated) => <RouteForm copy={copyRoute(route)} choices={choices} onSaved={onCreated} />}
+      </CloneAction>
       <RouteForm route={route} choices={choices} />
       {canEdit && (
         <section className="flex flex-col gap-2">

@@ -109,6 +109,9 @@ describe('AC2 Q-072 inviteUser and setRole', () => {
 
   it('Q-072 inviteUser for a user who signed in adds the membership and audits it', async () => {
     const world = createMockWorld();
+    // WP-810: the fixture's acme.example is acme's provider domain, which globex never matches at
+    // once (identity-provider-binding.test.ts); without that provider the email matches.
+    world.identityProviders = {};
     // Otto has an app_user row but no globex membership.
     const r = await run(INVITE, { email: 'OTTO@acme.example' }, as('admin', world, globex));
     expect(r.errors).toBeUndefined();

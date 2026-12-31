@@ -63,6 +63,7 @@
     "@types/react-dom": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "axe-core": "catalog:",
+    "fast-check": "catalog:",
     "graphql": "catalog:",
     "happy-dom": "catalog:",
     "tailwindcss": "catalog:",

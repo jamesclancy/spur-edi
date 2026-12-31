@@ -12,13 +12,24 @@ export async function signIn(
   user = 'admin@spur.local',
 ): Promise<URL> {
   await page.goto(path);
-  await page.waitForURL(/\/spur-local\/authorize/);
+  await continueWithEmail(page, user);
   const authorize = new URL(page.url());
   await page.locator('input[name="username"]').fill(user);
   await page.locator('input[type="submit"], button[type="submit"]').first().click();
   const want = new URL(path, 'http://x').pathname.replace(/\/$/, '');
   await page.waitForURL((url) => url.pathname.replace(/\/$/, '') === want);
   return authorize;
+}
+
+/**
+ * WP-810: the email step of the console's sign-in page, then the identity provider's page.
+ * Shared by the mock and stack journeys.
+ */
+export async function continueWithEmail(page: Page, email: string) {
+  await page.waitForURL(/\/sign-in\?/);
+  await page.getByLabel('Work email').fill(email);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL(/\/spur-local\/authorize/);
 }
 
 /** What the API has received so far (see recorder.ts). */

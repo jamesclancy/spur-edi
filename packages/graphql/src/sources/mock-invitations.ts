@@ -38,10 +38,13 @@ export function mockInvitationsSource(
         i.id === id && i.tenantId === tenantId && i.acceptedAt === null && i.revokedAt === null,
     );
   const expiry = () => new Date(clock.now().getTime() + INVITATION_TTL_MS).toISOString();
-  const byToken = (token: string, email: string) =>
+  // WP-810: `only` is the tenant whose provider the caller signed in through.
+  const byToken = (token: string, email: string, only?: string) =>
     all().find(
       (i) =>
-        invitationTokenMatches(token, i.tokenHash) && invitationUsableBy(i, email, clock.now()),
+        invitationTokenMatches(token, i.tokenHash) &&
+        invitationUsableBy(i, email, clock.now()) &&
+        (only === undefined || i.tenantId === only),
     );
   return {
     list: async () =>
@@ -101,14 +104,14 @@ export function mockInvitationsSource(
       await record(invitationRevokedAudit(toRec(row)));
       return toRec(row);
     },
-    async preview(token, email) {
-      const row = byToken(token, email);
+    async preview(token, email, onlyTenantId) {
+      const row = byToken(token, email, onlyTenantId);
       const tenant = world.tenants.find((t) => t.id === row?.tenantId);
       if (row === undefined || tenant === undefined) return null;
       return { tenantName: tenant.name, role: row.role, expiresAt: row.expiresAt };
     },
     async accept(token, user, record) {
-      const row = byToken(token, user.email);
+      const row = byToken(token, user.email, user.onlyTenantId);
       const tenant = world.tenants.find((t) => t.id === row?.tenantId);
       if (row === undefined || tenant === undefined) return null;
       let membership = world.memberships.find(

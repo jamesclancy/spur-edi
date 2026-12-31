@@ -10,6 +10,7 @@ import {
 import {
   createAuditRepository,
   createDbClient,
+  createIdentityProvidersRepository,
   createIdentityRepository,
   createMembersRepository,
   type DbClient,
@@ -21,12 +22,14 @@ import {
 } from '@spur/db';
 import { membership } from '@spur/db/schema';
 import { identityProviderName } from '@spur/graphql';
+import type { IdentityProviderAdmin } from '@spur/ports';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
 import { createApiServer } from '../src/server.ts';
+import { databaseIdentityProvidersSource } from '../src/sources/identity-providers.ts';
 import { realSources } from '../src/sources/index.ts';
 import { databaseMfaPolicy } from '../src/sources/tenant-settings.ts';
 import { captureLogger, channelDeps, FakeUserinfo, gql, NOW, sign, verifier } from './fakes.ts';
@@ -41,6 +44,7 @@ const SECRET = `oidc-secret-${randomBytes(8).toString('hex')}`;
 const clock = { now: () => NOW };
 const logger = captureLogger();
 const service = new MemoryIdentityProviderAdmin();
+const mailer = new MemoryMailer();
 /** TXT records the resolver answers, by name; any other name has none. */
 const dns = new Map<string, string[][]>();
 
@@ -80,6 +84,8 @@ beforeAll(async () => {
       userinfo: new FakeUserinfo(),
       profiles: createMembersRepository(app.db),
       mfaPolicy: databaseMfaPolicy(app.db),
+      providerForDomain: (domain) =>
+        createIdentityProvidersRepository(app.db).providerForDomain(domain),
     }),
     clock,
     production: false,
@@ -87,7 +93,7 @@ beforeAll(async () => {
     auditWriter: dbAuditWriter(createAuditRepository(app.db)),
     sources: realSources({
       ...channelDeps(),
-      mailer: new MemoryMailer(),
+      mailer,
       db: app.db,
       tracking: clockTracking,
       blobs: new MemoryBlobStore({ clock }),
@@ -265,6 +271,42 @@ describe('WP-809 tenant identity providers over Postgres and the port', () => {
     expect(globex.domains.map((d: { domain: string }) => d.domain)).not.toContain('Acme');
   });
 
+  it('WP-810 AC1 AC2 REQ-SEC-016 a user of acme provider is bound to acme, and globex cannot invite them', async () => {
+    // acme.example is acme's verified domain and its provider is on (the AC3 AC4 test above).
+    const sso = async (tenant?: string) => ({
+      authorization: `Bearer ${await sign({
+        sub: 'sub-sso-ann',
+        email: 'ann@acme.example',
+        spur_idp: identityProviderName(T.acme),
+        exp: Math.floor(NOW.getTime() / 1000) + 3600,
+      })}`,
+      ...(tenant === undefined ? {} : { 'x-spur-tenant': tenant }),
+    });
+    const ME = '{ me { user { email } memberships { tenant { slug } } } }';
+    const first = (await gql(yoga, ME, await sso())).body.data.me;
+    expect(first).toEqual({ user: { email: 'ann@acme.example' }, memberships: [] });
+    // Globex's admin: the email's domain is acme's, so no match at once, only an invitation.
+    const INVITE = `mutation ($email: String!) {
+      inviteUser(email: $email, role: VIEWER) { invitation { id } membership { role } errors { code } }
+    }`;
+    mailer.clear();
+    const fromGlobex = await run(INVITE, { email: 'ann@acme.example' }, 'globex');
+    expect(fromGlobex.data.inviteUser.membership).toBeNull();
+    expect(fromGlobex.data.inviteUser.invitation).not.toBeNull();
+    const token = /\/invite\/([A-Za-z0-9_-]{43})/.exec(mailer.sent.at(-1)?.text ?? '')?.[1];
+    const ACCEPT =
+      'mutation ($token: String!) { acceptInvitation(token: $token) { errors { code } } }';
+    const refused = await gql(yoga, ACCEPT, await sso(), { token });
+    expect(refused.body.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
+    // Acme's admin matches the same user at once; the user then sees acme only.
+    const fromAcme = await run(INVITE, { email: 'ann@acme.example' });
+    expect(fromAcme.data.inviteUser.membership).toEqual({ role: 'VIEWER' });
+    const me = (await gql(yoga, ME, await sso())).body.data.me;
+    expect(me.memberships).toEqual([{ tenant: { slug: 'acme' } }]);
+    const globex = await gql(yoga, READ, await sso('globex'));
+    expect(globex.body.errors?.[0]?.extensions.code).toBe('FORBIDDEN');
+  });
+
   it('WP-809 REQ-SEC-016 removing the provider takes it off the service and ends discovery', async () => {
     expect((await run(REMOVE, {})).data.removeTenantIdentityProvider).toEqual({
       provider: null,
@@ -275,6 +317,43 @@ describe('WP-809 tenant identity providers over Postgres and the port', () => {
     expect((await run(READ, {})).data.tenantIdentityProvider).toBeNull();
     expect((await run(REMOVE, {})).data.removeTenantIdentityProvider.errors[0].code).toBe(
       'NOT_FOUND',
+    );
+  });
+});
+
+describe('WP-810 Q-1067c the shared app-client list', () => {
+  it('WP-810 Q-1067c REQ-SEC-016 two tenants enabling at once keep both providers on the client', async () => {
+    // A service whose list update is a slow read-modify-write, as Cognito's is (WP-809 note 1).
+    let offered: string[] = [];
+    const slow: IdentityProviderAdmin = {
+      upsert: async () => {},
+      remove: async () => {},
+      setEnabled: async (name, enabled) => {
+        const read = [...offered];
+        await new Promise((r) => setTimeout(r, 100));
+        offered = enabled
+          ? [...read.filter((p) => p !== name), name]
+          : read.filter((p) => p !== name);
+      },
+    };
+    const deps = {
+      db: app.db,
+      repo: createIdentityProvidersRepository(app.db),
+      admin: slow,
+      resolveTxt: async () => [],
+      clock,
+    };
+    const noAudit = async () => {};
+    const [a, b] = [T.acme, T.globex].map((t) => databaseIdentityProvidersSource(deps, t));
+    for (const source of [a, b]) {
+      await source?.set(
+        { type: 'saml', url: 'https://idp.example/m', clientId: null, clientSecret: null },
+        noAudit,
+      );
+    }
+    await Promise.all([a?.setEnabled(true, noAudit), b?.setEnabled(true, noAudit)]);
+    expect(offered.sort()).toEqual(
+      [identityProviderName(T.acme), identityProviderName(T.globex)].sort(),
     );
   });
 });
