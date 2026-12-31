@@ -49,11 +49,11 @@ const names = (id: string, ...refs: ({ id: string } | null | undefined)[]) =>
 
 /**
  * The model's profiles, routes, channels and rules. Archived items are never copied (WP-822).
- * SPEC-Q-1121: a route that names the model is copied whole, as a new route, with all its legs'
+ * Q-1121: a route that names the model is copied whole, as a new route, with all its legs'
  * channels; rules that reach the model only through a group are not copied, since the new partner
  * is not a member of the group and a copy naming the same group would tie with the original.
  */
-// SPEC-Q-1121
+// Q-1121
 export function discover(
   model: ModelPartner,
   all: {
@@ -91,7 +91,7 @@ export function discover(
  * Envelope settings that name the receiving partner, by path: cleared for the user to enter.
  * The sender is the tenant, and qualifiers usually stay, so they are kept.
  */
-// SPEC-Q-1121
+// Q-1121
 export const PROFILE_CLEARED_PATHS: readonly string[] = [
   'receiverId',
   'applicationReceiverCode',

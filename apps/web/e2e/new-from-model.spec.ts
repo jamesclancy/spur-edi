@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { axeBlocking, signIn } from './helpers.ts';
 
 // WP-828 (REQ-WEB-012, REQ-PRT-010, REQ-WEB-007): "New partner from a model" from the seeded demo
-// partner GLOBEX of the WP-008 mock API (SPEC-Q-1120), whose in-memory world lasts for the run, so
+// partner GLOBEX of the WP-008 mock API (Q-1120), whose in-memory world lasts for the run, so
 // codes carry a per-run suffix. The first channel save is failed on the wire to show Retry.
 const RUN = Date.now().toString(36).slice(-5).toUpperCase();
 

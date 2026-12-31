@@ -7,7 +7,7 @@ import { signIn } from './stack-helpers.ts';
 // REQ-WEB-007); Viewers and Operators get no entry and no flow (REQ-WEB-004). The stack seed has
 // no route, channel or rule that names RETAILCO, so the flow is the partner and its identifiers;
 // the full copy from the demo partner GLOBEX runs against the mock API (e2e/new-from-model.spec.ts,
-// SPEC-Q-1120). Codes are new in every run. Tagged e2e-stack and new-partner-journey.
+// Q-1120). Codes are new in every run. Tagged e2e-stack and new-partner-journey.
 
 const RUN = Date.now().toString(36).toUpperCase();
 const PAGE_TIMEOUT = 60_000;
