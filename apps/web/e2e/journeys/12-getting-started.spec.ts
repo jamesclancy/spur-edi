@@ -87,12 +87,24 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * marker, or a select wrapped in its label (whose name then includes the chosen option).
  */
 async function controlFor(scope: Locator, field: string): Promise<Locator> {
-  const control = scope
-    .getByLabel(field, { exact: true })
-    .or(scope.getByLabel(new RegExp(`^${escapeRe(field)} \\*$`)))
-    .or(scope.getByLabel(new RegExp(`^${escapeRe(field)}\\s`)).and(scope.locator('select')));
-  await expect(control, `the console has one field labelled ${field}`).toHaveCount(1);
-  return control;
+  // A wrapped select's label text runs straight on into its options ("EditypeEDIFACT…").
+  const candidates = [
+    scope.getByLabel(field, { exact: true }),
+    scope.getByLabel(new RegExp(`^${escapeRe(field)} \\*$`)),
+    scope.getByLabel(new RegExp(`^${escapeRe(field)}`)).and(scope.locator('select')),
+    scope
+      .locator('label')
+      .filter({ hasText: new RegExp(`^\\s*${escapeRe(field)}`) })
+      .locator('select'),
+  ];
+  const [a, b, c, d] = candidates as [Locator, Locator, Locator, Locator];
+  await expect(a.or(b).or(c).or(d), `the console has a field labelled ${field}`).not.toHaveCount(0);
+  for (const control of candidates) {
+    if ((await control.count()) === 0) continue;
+    await expect(control, `the console has one field labelled ${field}`).toHaveCount(1);
+    return control;
+  }
+  throw new Error(`no field labelled ${field}`);
 }
 
 /** Sets one field from the page: a radio of a group, a select, a file input or a text field. */
