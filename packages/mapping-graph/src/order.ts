@@ -52,7 +52,8 @@ interface Effects {
 }
 
 /** What a value is, as far as moves need to know. `root` is a Doc, `doc` a DocNode. */
-type Kind = 'str' | 'str?' | 'num' | 'bool' | 'null' | 'dec?' | 'root' | 'doc' | 'doc?' | 'list';
+export type Kind =
+  'str' | 'str?' | 'num' | 'bool' | 'null' | 'dec?' | 'root' | 'doc' | 'doc?' | 'list';
 
 /** The names of a mapping: their kinds and the output document each belongs to. */
 export interface Names {
@@ -205,6 +206,20 @@ function kindOf(e: Expr, n: Names): Kind | null {
     default:
       return null;
   }
+}
+
+/**
+ * What a value of `graph` is, as far as the function palette needs to know (WP-923): `str`, `str?`
+ * (may be null), `num`, `dec?`, `bool`, `null`, a document node or list, or null when not known.
+ * `ctx.fmt.date` and `ctx.fmt.decimal` may give null, which a move does not need to know.
+ */
+export function valueKind(graph: MappingGraph, e: Expr): Kind | null {
+  const ctx = graph.params[1];
+  const t = e.kind === 'call' ? e.target : null;
+  if (t?.kind === 'ref' && t.path.join('.') === `${ctx}.fmt` && e.kind === 'call') {
+    if (e.method === 'date' || e.method === 'decimal') return 'str?';
+  }
+  return kindOf(e, namesOf(graph));
 }
 
 /** The output document a value belongs to ('' the input, null unknown), or 'new' for newDoc. */
