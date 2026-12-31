@@ -289,12 +289,14 @@ describe('staleness and determinism', () => {
     expect(keys.indexOf('reference/channels/demo.md')).toBeLessThan(
       keys.indexOf('reference/channels/zeta.md'),
     );
+    // WP-901c: one CLI run in its own process against one in-process run with freshly loaded
+    // inputs. Two CLI runs cost two cold Node starts, which hit the 20 s timeout on slow CI
+    // runners; a separate process still gives the runs nothing in common to hide an unstable sort.
     const first = tempDir();
     const second = tempDir();
-    for (const dir of [first, second]) {
-      cpSync(guideDir, dir, { recursive: true });
-      execFileSync(process.execPath, [genCli, '--guide', dir]);
-    }
+    for (const dir of [first, second]) cpSync(guideDir, dir, { recursive: true });
+    execFileSync(process.execPath, [genCli, '--guide', first]);
+    writeReference(second, generateReference(loadReferenceInput()));
     const tree = (dir: string) =>
       readdirSync(join(dir, 'reference'), { recursive: true, withFileTypes: true })
         .filter((e) => e.isFile())

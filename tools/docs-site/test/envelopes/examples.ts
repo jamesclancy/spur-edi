@@ -16,6 +16,7 @@ import {
   completeEnvelopeSettingsSchema,
   envelopeProfileSettingsSchema,
   resolveEnvelopeSettings,
+  x12FunctionalId,
 } from '@spur/domain';
 import {
   createCodecRegistry,
@@ -80,8 +81,6 @@ const runSchema = z.strictObject({
   test: z.boolean(),
   /** The control numbers as the counters give them, already in their written width. */
   numbers,
-  /** GS01, which the engine derives from the transaction set (X12 only). */
-  functionalId: z.string().optional(),
 });
 export type RunValues = z.infer<typeof runSchema>;
 
@@ -158,13 +157,16 @@ export const edifactGrammar: EffectiveGrammar = loadGrammar(
   grammarSource([edifactDoc]),
 ).compiled;
 
+/** ST01 of the invented demo order. */
+export const X12_DEMO_SET = 'ZZ1';
+
 /** The invented demo order of the X12 example: one ZZ_DEMO_ORDER transaction set (Q-007). */
 export function x12DemoOrder(st02: string): Node {
   return {
     rec: 'TRANSACTION_SET',
     f: {},
     c: [
-      { rec: 'ST', f: { ST01: 'ZZ1', ST02: st02 } },
+      { rec: 'ST', f: { ST01: X12_DEMO_SET, ST02: st02 } },
       { rec: 'ZHD', f: { ZHD01: 'DEMO-1', ZHD02: '20261221' } },
       {
         rec: 'ZLN_LOOP',
@@ -211,6 +213,9 @@ export function writeX12Example(example: Example): Written {
     if (value === undefined) throw new Error(`No ${level} number`);
     return value;
   };
+  // GS01 as the envelope stage resolves it, from the demo set's ST01 and the merged settings.
+  const functionalId = x12FunctionalId(X12_DEMO_SET, settings.functionalIds);
+  if (functionalId === undefined) throw new Error(`No GS01 for ${X12_DEMO_SET}`);
   const written = writeX12Interchange(
     {
       settings,
@@ -220,7 +225,7 @@ export function writeX12Example(example: Example): Written {
       time,
       groups: [
         {
-          functionalId: run.functionalId ?? '',
+          functionalId,
           controlNumber: n('gs'),
           documents: [{ tree: x12DemoOrder(n('st')), controlNumber: n('st') }],
         },

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<acme:Order xmlns:acme="urn:example:acme:order:v1">
+  <acme:Header id="KN-2001"><acme:Date>2026-12-21</acme:Date><acme:Buyer><acme:Name>Kit North Buyer</acme:Name></acme:Buyer></acme:Header>
+  <acme:Line number="1"><acme:Item>KIT-0100</acme:Item><acme:Quantity>4.00</acme:Quantity></acme:Line>
+  <acme:Line number="2"><acme:Item>KIT-0200</acme:Item><acme:Quantity>2.50</acme:Quantity></acme:Line>
+</acme:Order>
