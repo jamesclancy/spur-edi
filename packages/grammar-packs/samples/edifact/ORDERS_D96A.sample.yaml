@@ -234,6 +234,7 @@ records:
   UNS:
     title: Section split
     description: Marks where the lines end and the summary starts.
+    usage: required
     example: "UNS+S'"
     fields:
       - {
@@ -243,6 +244,7 @@ records:
           min: 1,
           max: 1,
           req: true,
+          usage: required,
           codes: edifact_0081,
           example: S,
         }
