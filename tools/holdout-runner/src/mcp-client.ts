@@ -7,7 +7,6 @@
 // of the stdio framing (one JSON message per line). Nothing it reads is printed: the server's
 // stderr is dropped, and errors name what failed and codes only.
 import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
 import { type McpLaunch, SetupError } from './target.ts';
 
 export const MCP_PROTOCOL_VERSION = '2025-11-25';
@@ -15,6 +14,11 @@ export const MCP_PROTOCOL_VERSION = '2025-11-25';
 export const MCP_CALL_TIMEOUT_MS = 60_000;
 /** How long the server has to exit after its input closes, before it is killed. */
 const EXIT_GRACE_MS = 2_000;
+/**
+ * Longest line (one JSON-RPC message) read from the server: a payload tool's result holds at most
+ * 256 KiB of text (CR-094), so this leaves room for escaping; a longer line fails the step.
+ */
+export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 /** Most pages of `tools/list` read. */
 const MAX_TOOL_PAGES = 20;
 
@@ -62,7 +66,12 @@ export async function callTool(
   launch: McpLaunch,
   tool: string,
   args: Record<string, unknown>,
-  options: { elicitation: Elicitation; timeoutMs?: number; signal?: AbortSignal | undefined },
+  options: {
+    elicitation: Elicitation;
+    timeoutMs?: number;
+    signal?: AbortSignal | undefined;
+    maxLineBytes?: number;
+  },
 ): Promise<McpOutcome> {
   const child = spawn(launch.command, [...launch.args], {
     env: { ...launch.env },
@@ -108,7 +117,7 @@ export async function callTool(
       write({ id, error: { code: -32601, message: 'Method not found' } });
     }
   };
-  createInterface({ input: child.stdout }).on('line', (line) => {
+  const onLine = (line: string): void => {
     let message: RpcMessage;
     try {
       message = JSON.parse(line) as RpcMessage;
@@ -124,6 +133,29 @@ export async function callTool(
     if (typeof message.id === 'number') {
       pending.get(message.id)?.(message);
       pending.delete(message.id);
+    }
+  };
+  // Lines split by hand, so a server that never ends a line cannot grow memory without bound.
+  const maxLine = options.maxLineBytes ?? MAX_LINE_BYTES;
+  let partial: Buffer[] = [];
+  let partialBytes = 0;
+  child.stdout.on('data', (chunk: Buffer) => {
+    if (failed !== undefined) return;
+    let rest = chunk;
+    for (let at = rest.indexOf(10); at !== -1; at = rest.indexOf(10)) {
+      const piece = rest.subarray(0, at);
+      if (partialBytes + piece.length > maxLine) break;
+      onLine(Buffer.concat([...partial, piece]).toString('utf8'));
+      partial = [];
+      partialBytes = 0;
+      rest = rest.subarray(at + 1);
+    }
+    partial.push(rest);
+    partialBytes += rest.length;
+    if (partialBytes > maxLine) {
+      partial = [];
+      partialBytes = 0;
+      fail(new SetupError(`the MCP server wrote a message over ${maxLine} bytes`));
     }
   });
   const request = (method: string, params: Record<string, unknown>): Promise<RpcMessage> => {

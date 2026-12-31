@@ -59,6 +59,9 @@ async function tools(): Promise<string[]> {
     'leak_error',
     'double_audit',
     'no_audit',
+    'double_error',
+    'other_tool_error',
+    'long_line',
     'crash',
     'rpc_fail',
     ...(writer ? ['retry_documents'] : []),
@@ -125,6 +128,21 @@ async function call(name: string, args: Json): Promise<Json> {
     return data({ ok: true });
   }
   if (name === 'no_audit') return data({ ok: true });
+  // Q-1107: error calls with two audited calls, and with an entry naming another tool.
+  if (name === 'double_error') {
+    await post('query McpOne { artifacts }', name);
+    await post('query McpTwo { artifacts }', name);
+    return toolError('NOT_FOUND', 'No such document');
+  }
+  if (name === 'other_tool_error') {
+    await post('query McpOther { artifacts }', 'get_document');
+    return toolError('NOT_FOUND', 'No such document');
+  }
+  if (name === 'long_line') {
+    // One message of 70 000 bytes, sent without its newline (the client caps lines in the test).
+    process.stdout.write(`{"jsonrpc":"2.0","x":"${MARKER.repeat(3000)}`);
+    return new Promise<Json>(() => {});
+  }
   if (name === 'crash') process.exit(3);
   return toolError('INTERNAL', 'Unexpected error');
 }

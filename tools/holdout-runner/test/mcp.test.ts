@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { main } from '../src/cli.ts';
@@ -196,6 +198,56 @@ describe('WP-837b mcp steps on a fake MCP server', () => {
       ]);
     }
   }, 20_000);
+
+  it('WP-837b Q-1107 a call that ends in an error and leaves one audit entry passes', async () => {
+    const { target, state } = await stack();
+    const { result } = await run(target, {
+      steps: [mcp({ tool: 'leak_error', expect: { error: 'BAD_USER_INPUT' } })],
+    });
+    expect(result).toMatchObject({ passed: true, symptoms: [] });
+    expect(state.audit.map((a) => a.after.tool)).toEqual(['leak_error']);
+  });
+
+  it('WP-837b Q-1107 a call that ends in an error and leaves entries for two calls fails', async () => {
+    const { target } = await stack();
+    const { result } = await run(target, {
+      steps: [mcp({ tool: 'double_error', expect: { error: 'NOT_FOUND' } })],
+    });
+    expect(result.symptoms).toEqual([
+      'step 1 (mcp): tool double_error left 2 mcp.tool_call audit entries, expected at most 1',
+    ]);
+  });
+
+  it('WP-837b Q-1107 a call whose audit entry names another tool fails', async () => {
+    const { target } = await stack();
+    const { result } = await run(target, {
+      steps: [mcp({ tool: 'other_tool_error', expect: { error: 'NOT_FOUND' } })],
+    });
+    expect(result.symptoms).toEqual([
+      'step 1 (mcp): tool other_tool_error left an mcp.tool_call audit entry for another tool',
+    ]);
+  });
+
+  it('WP-837b the key reaches the MCP server through its environment only, never its arguments', async () => {
+    const out = join(await tempRoot(), 'launch.json');
+    const spy =
+      'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ argv: process.argv, ' +
+      'env: process.env })); process.exit(2)';
+    const { target, state } = await stack({ mcpServer: ['-e', spy, out] });
+    await run(target, { steps: [mcp({ tool: 'search_documents', expect: {} })] });
+    const seen = JSON.parse(await readFile(out, 'utf8')) as {
+      argv: string[];
+      env: Record<string, string>;
+    };
+    const [key] = [...state.keys.keys()];
+    expect(key).toMatch(/^spur_operator_/);
+    expect(seen.env.SPUR_API_KEY).toBe(key);
+    // The runner's own environment does not reach the server (Node may add its own entries).
+    expect(seen.env.SPUR_API_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/graphql$/);
+    expect(seen.env.PATH).toBeUndefined();
+    expect(seen.env.HOME).toBeUndefined();
+    expect(JSON.stringify(seen.argv)).not.toContain(key as string);
+  });
 
   it('WP-837b AC2 REQ-MCP-007 retry_documents: refused for a viewer and for an operator without elicitation, a run id with accept', async () => {
     const { target, state } = await stack();
@@ -557,6 +609,32 @@ describe('WP-837b the scripted client and result reading', () => {
       }),
     ).toEqual({ confirm: true, note: 'n' });
     expect(acceptContent(undefined)).toEqual({});
+  });
+
+  it('WP-837b a server line longer than the cap fails the call without its content', async () => {
+    const api = await stack();
+    const key = 'spur_operator_0123456789abcdef0123';
+    api.state.keys.set(key, { id: 'k', role: 'operator' });
+    const launch = {
+      command: process.execPath,
+      args: [FAKE],
+      env: { SPUR_API_URL: `${api.base}/graphql`, SPUR_API_KEY: key },
+    };
+    const error = await callTool(
+      launch,
+      'long_line',
+      {},
+      {
+        elicitation: 'unsupported',
+        maxLineBytes: 64 * 1024,
+      },
+    ).catch((e: unknown) => e);
+    expect((error as Error).message).toBe('the MCP server wrote a message over 65536 bytes');
+    expect((error as Error).message).not.toContain(MARKER);
+    // Within the cap, the same server's lines are read as usual.
+    const ok = await callTool(launch, 'search_documents', {}, { elicitation: 'unsupported' });
+    expect(ok).toMatchObject({ kind: 'result', isError: false });
+    await api.target.close();
   });
 
   it('WP-837b a server that does not answer in time is stopped and named TIMEOUT', async () => {
