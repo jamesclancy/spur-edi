@@ -5,15 +5,105 @@
 // What a tool needs is then observed, not copied: the lowest role it is listed for, whether it is
 // listed only with payload access on, whether it is offered by the hosted server, and whether a
 // call asks the human first (MCP elicitation).
+// ADR-013: only apps/mcp may depend on or import the MCP SDK, so the client side here is a small
+// JSON-RPC peer of its own over an in-process transport, typed from the server's own API.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createSpurApiClient, type Fetch, MCP_TOOL_HEADER } from '@spur/mcp/src/client.ts';
 import { createSpurMcpServer, pinProtocolVersion } from '@spur/mcp/src/server.ts';
 import type { Role } from './access-sources.ts';
+
+/** The transport the server connects to, as `pinProtocolVersion` takes it. */
+type ServerTransport = Parameters<typeof pinProtocolVersion>[0];
+type Message = Parameters<ServerTransport['send']>[0];
+type Rpc = { id?: string | number; method?: string; result?: unknown; error?: { message: string } };
+
+/** The protocol version the probe asks for; the server refuses any other. */
+const PROTOCOL_VERSION = '2025-11-25';
+
+/**
+ * A minimal MCP client: requests out, answers matched by id, and an answer to each elicitation
+ * the server sends (`onElicit`). Messages are delivered on a later microtask, as over a pipe.
+ */
+export class ProbeClient {
+  private next = 1;
+  private readonly pending = new Map<number, (message: Rpc) => void>();
+  readonly transport: ServerTransport;
+  private readonly onElicit: () => unknown;
+
+  constructor(onElicit: () => unknown) {
+    this.onElicit = onElicit;
+    const deliver = (message: Rpc) => queueMicrotask(() => this.receive(message));
+    this.transport = {
+      start: async () => {},
+      close: async () => {
+        this.transport.onclose?.();
+      },
+      send: async (message: Message) => deliver(message as Rpc),
+    };
+  }
+
+  private toServer(message: Rpc & { jsonrpc: '2.0' }) {
+    queueMicrotask(() => this.transport.onmessage?.(message as Message));
+  }
+
+  private receive(message: Rpc) {
+    if (message.method !== undefined) {
+      // A request from the server: answer an elicitation, refuse anything else.
+      if (message.id === undefined) return;
+      const answer =
+        message.method === 'elicitation/create'
+          ? { result: this.onElicit() }
+          : message.method === 'ping'
+            ? { result: {} }
+            : { error: { code: -32601, message: 'Method not found' } };
+      this.toServer({ jsonrpc: '2.0', id: message.id, ...answer });
+      return;
+    }
+    if (typeof message.id === 'number') this.pending.get(message.id)?.(message);
+  }
+
+  async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const id = this.next++;
+    const answer = await new Promise<Rpc>((resolve) => {
+      this.pending.set(id, resolve);
+      this.toServer({ jsonrpc: '2.0', id, method, params } as Rpc & { jsonrpc: '2.0' });
+    });
+    this.pending.delete(id);
+    if (answer.error !== undefined) throw new Error(`${method}: ${answer.error.message}`);
+    return answer.result as T;
+  }
+
+  async initialize(): Promise<void> {
+    await this.request('initialize', {
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: { elicitation: { form: {} } },
+      clientInfo: { name: 'spur-docs-probe', version: '1.0.0' },
+    });
+    this.toServer({ jsonrpc: '2.0', method: 'notifications/initialized' } as Rpc & {
+      jsonrpc: '2.0';
+    });
+  }
+
+  listTools() {
+    return this.request<{ tools: { name: string; inputSchema: unknown }[] }>('tools/list');
+  }
+
+  listResources() {
+    return this.request<{ resources: { uri: string }[] }>('resources/list');
+  }
+
+  listResourceTemplates() {
+    return this.request<{ resourceTemplates: { uriTemplate: string }[] }>(
+      'resources/templates/list',
+    );
+  }
+
+  callTool(name: string, args: Record<string, unknown>) {
+    return this.request<{ content: unknown }>('tools/call', { name, arguments: args });
+  }
+}
 
 const API_URL = new URL('https://api.example.com/graphql');
 const EXAMPLE_KEY = 'spur_EXAMPLE_not_a_real_key';
@@ -27,7 +117,7 @@ export interface ProbeOptions {
 }
 
 export interface Probe {
-  client: Client;
+  client: ProbeClient;
   /** The tool header of every request a tool call sent to the API. */
   toolRequests: string[];
   /** The tools whose call asked the human to confirm. */
@@ -68,25 +158,20 @@ export async function probe(options: ProbeOptions): Promise<Probe> {
     root,
     log: () => {},
   });
-  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await server.connect(pinProtocolVersion(serverSide));
-  const client = new Client(
-    { name: 'spur-docs-probe', version: '1.0.0' },
-    { capabilities: { elicitation: { form: {} } } },
-  );
   const current = { tool: '' };
-  client.setRequestHandler(ElicitRequestSchema, async () => {
+  const client = new ProbeClient(() => {
     confirmations.push(current.tool);
     return { action: 'decline' };
   });
-  await client.connect(clientSide);
+  await server.connect(pinProtocolVersion(client.transport));
+  await client.initialize();
   return {
     client,
     toolRequests,
     confirmations,
     current,
     close: async () => {
-      await client.close();
+      await server.close();
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -167,10 +252,10 @@ export async function callEveryTool(): Promise<Map<string, CallOutcome>> {
     for (const tool of (await p.client.listTools()).tools) {
       p.current.tool = tool.name;
       const sentBefore = p.toolRequests.length;
-      const result = await p.client.callTool({
-        name: tool.name,
-        arguments: minimalValue(tool.inputSchema as JsonSchema) as Record<string, unknown>,
-      });
+      const result = await p.client.callTool(
+        tool.name,
+        minimalValue(tool.inputSchema as JsonSchema) as Record<string, unknown>,
+      );
       const text = JSON.stringify(result.content);
       const confirmed = p.confirmations.includes(tool.name);
       const sent = p.toolRequests.slice(sentBefore).includes(tool.name);
