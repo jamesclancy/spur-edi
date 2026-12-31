@@ -8,6 +8,7 @@ import {
   CAPTURE_PREFIX,
   CAPTURES_API,
   CaptureStore,
+  EVENT_WEBHOOK_PREFIX,
   MAX_BEHAVIOUR_DELAY_MS,
 } from './capture.ts';
 import { PERSONA_NAMES, type PersonaConfig } from './config.ts';
@@ -127,7 +128,8 @@ const send = (res: ServerResponse, status: number, body: unknown): void => {
  * once and return the report. One run at a time. Any `POST` or `PUT` under `/capture/` is
  * recorded in memory and read back under `/_captures` (WP-408b, an `http-out` twin for any
  * partner URL); `/_captures/behaviour` sets how it answers under a prefix (WP-408c) or on one
- * exact path (WP-717). Nothing here logs bodies or header values.
+ * exact path (WP-717). Any `POST` under `/event-webhooks/` is recorded the same way, for signed
+ * event webhooks (WP-837). Nothing here logs bodies or header values.
  */
 export async function startSimulatorService(options: ServiceOptions): Promise<SimulatorService> {
   const now = options.now ?? systemClock.now;
@@ -211,6 +213,27 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     });
   }
 
+  /**
+   * The event webhook receiver (WP-837): records the request whole and answers `200`. A request
+   * too large for the store answers `413`, which the sender retries as a failed delivery.
+   */
+  async function eventWebhook(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if (req.method !== 'POST') {
+      res.setHeader('allow', 'POST');
+      return send(res, 405, { error: 'method not allowed' });
+    }
+    const recorded = captures.add({
+      method: 'POST',
+      path: url.pathname,
+      query: url.search.slice(1),
+      headers: headerMap(req),
+      body: await readBody(req),
+      receivedAt: now(),
+    });
+    if (!recorded) return send(res, 413, { error: 'request failed' });
+    return send(res, 200, { received: true });
+  }
+
   /** The behaviours API: set, list and end how the capture area answers (prefix or path). */
   async function behaviour(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') {
@@ -267,6 +290,7 @@ export async function startSimulatorService(options: ServiceOptions): Promise<Si
     const url = new URL(req.url ?? '/', 'http://simulator');
     const path = url.pathname;
     if (path.startsWith(CAPTURE_PREFIX)) return capture(req, res, url);
+    if (path.startsWith(EVENT_WEBHOOK_PREFIX)) return eventWebhook(req, res, url);
     if (path === BEHAVIOUR_API) return behaviour(req, res, url);
     if (path === CAPTURES_API || path.startsWith(`${CAPTURES_API}/`)) {
       return readBack(req, res, url);
