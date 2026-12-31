@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 // WP-823: archive and restore on the screens that load with React Query (the grammar editor and
 // the mapping studio). They have no server page to refresh, so the controls refetch instead of
-// calling the router; the router here has no `refresh` at all.
+// calling the router; the router here has no `refresh` at all. AC3 also checks the role gate on
+// these screens and on the grammar and mapping lists.
 import type { Role } from '@spur/ui';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GrammarEditor } from '../src/components/grammars/grammar-editor';
+import { GrammarList } from '../src/components/grammars/grammar-list';
+import { MappingList } from '../src/components/mappings/mapping-list';
 import { MappingStudio } from '../src/components/mappings/mapping-studio';
 import { TenantProviders } from '../src/components/providers';
 import {
@@ -26,8 +29,13 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }));
-// No `refresh`: a call to the router after archiving would throw.
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// No `refresh`: a call to the router after archiving would throw. The lists read `?archived=1`, so
+// they show an active and an archived row: one needs Archive, the other Restore.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/t/acme/config',
+  useSearchParams: () => new URLSearchParams('archived=1'),
+}));
 // Monaco needs a real browser; a textarea stands in for it.
 vi.mock('next/dynamic', () => ({
   default: () =>
@@ -72,6 +80,39 @@ const mapping = {
   testCases: [],
 };
 
+/** A tenant grammar and a mapping, each listed once active and once archived. */
+const grammarRow = (id: string, version: number, archivedAt: string | null) => ({
+  id,
+  editype: 'EDIFACT',
+  messageType: 'ORDERS_ACME',
+  version,
+  status: 'PUBLISHED',
+  shared: false,
+  title: null,
+  archivedAt,
+  extends: null,
+});
+const grammarRows = [
+  grammarRow('018f0000-0000-7000-8000-00000000c001', 1, null),
+  grammarRow('018f0000-0000-7000-8000-00000000c002', 2, '2026-12-29T10:00:00Z'),
+];
+const mappingRow = (id: string, code: string, archivedAt: string | null) => ({
+  id,
+  code,
+  name: code,
+  archivedAt,
+  fromEditype: 'EDIFACT',
+  fromMessageType: 'ORDERS_D96A',
+  toEditype: 'JSON',
+  toMessageType: 'acme_order_v1',
+  currentVersion: null,
+  draft: null,
+});
+const mappingRows = [
+  mappingRow('018f0000-0000-7000-8000-00000000b011', 'ACME-ACTIVE', null),
+  mappingRow('018f0000-0000-7000-8000-00000000b012', 'ACME-OLD', '2026-12-29T10:00:00Z'),
+];
+
 type Op = { operationName: string; variables: Record<string, unknown> };
 let calls: Op[] = [];
 /** Archived state per id, flipped by the archive and restore mutations. */
@@ -95,6 +136,10 @@ beforeEach(() => {
             >;
             return { grammar: { ...grammar, archivedAt: archived[id] ?? null } };
           }
+          case 'GrammarList':
+            return { grammars: grammarRows };
+          case 'MappingList':
+            return { mappings: mappingRows };
           case 'MappingStudio':
             return { mapping: { ...mapping, archivedAt: archived[id] ?? null } };
           case 'MappingGrammars':
@@ -189,4 +234,68 @@ describe('WP-823 archive controls on query screens (REQ-WEB-014)', () => {
     expect(screen.queryByRole('button', { name: /^Archive / })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Restore / })).toBeNull();
   });
+});
+
+/** The four React Query screens, each with the item labels it shows and whether they are archived. */
+const screens: {
+  name: string;
+  ui: () => ReactElement;
+  ready: () => Promise<unknown>;
+  archive: string[];
+  restore: string[];
+}[] = [
+  {
+    name: 'grammar list',
+    ui: () => <GrammarList />,
+    ready: () => screen.findAllByText('Tenant'),
+    archive: ['ORDERS_ACME v1'],
+    restore: ['ORDERS_ACME v2'],
+  },
+  {
+    name: 'grammar editor',
+    ui: () => <GrammarEditor id={OVERLAY_ID} />,
+    ready: () => screen.findByRole('heading', { level: 1 }),
+    archive: ['ORDERS_GLOBEX v2'],
+    restore: [],
+  },
+  {
+    name: 'mapping list',
+    ui: () => <MappingList />,
+    ready: () => screen.findAllByText('ACME-OLD'),
+    archive: ['ACME-ACTIVE'],
+    restore: ['ACME-OLD'],
+  },
+  {
+    name: 'mapping studio',
+    ui: () => <MappingStudio id={MAPPING_ID} />,
+    ready: () => screen.findByRole('heading', { level: 1 }),
+    archive: ['ACME-ORDER-JSON'],
+    restore: [],
+  },
+];
+
+describe('REQ-WEB-004 role gating of archive controls on query screens (AC3)', () => {
+  for (const s of screens) {
+    // The control: a Developer sees the buttons, so the checks below are not vacuous.
+    it(`REQ-WEB-004 WP-823 AC3 a DEVELOPER sees Archive and Restore on the ${s.name}`, async () => {
+      renderAs('DEVELOPER', s.ui());
+      await s.ready();
+      for (const label of s.archive) {
+        expect(await screen.findByRole('button', { name: `Archive ${label}` })).toBeTruthy();
+      }
+      for (const label of s.restore) {
+        expect(await screen.findByRole('button', { name: `Restore ${label}` })).toBeTruthy();
+      }
+    });
+
+    for (const role of ['VIEWER', 'OPERATOR'] as const) {
+      it(`REQ-WEB-004 WP-823 AC3 a ${role} sees no Archive or Restore on the ${s.name}`, async () => {
+        renderAs(role, s.ui());
+        await s.ready();
+        // The rows or the heading are on screen, rendered in the same pass as any controls.
+        expect(screen.queryByRole('button', { name: /^Archive / })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Restore / })).toBeNull();
+      });
+    }
+  }
 });
