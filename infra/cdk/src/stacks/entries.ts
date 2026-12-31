@@ -17,6 +17,7 @@ export const BUNDLED_ENTRIES: Readonly<Record<string, FunctionEntry>> = {
   'api (holdout runner)': apiEntryFor('staging'),
   'inbound-http': API_FUNCTION_ENTRIES.inboundHttp,
   import: API_FUNCTION_ENTRIES.import,
+  'provider-reconcile': API_FUNCTION_ENTRIES.providerReconcile,
   'poll-channel': FUNCTION_ENTRIES.pollChannel,
   process: FUNCTION_ENTRIES.process,
   flush: FUNCTION_ENTRIES.flush,

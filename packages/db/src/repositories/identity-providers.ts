@@ -55,6 +55,28 @@ export interface IdentityProvidersRepository {
   providerForDomain(domain: string): Promise<string | null>;
 }
 
+/** A tenant provider as the reconcile sees it (WP-810b): its name and flag, nothing else. */
+export interface ReconcileProviderRow {
+  name: string;
+  enabled: boolean;
+}
+
+const reconcileRows = z.array(z.object({ name: z.string(), enabled: z.boolean() }));
+
+/**
+ * WP-810b: every tenant's provider name and enabled flag, by name, through the security-definer
+ * function of migration 0011 (not tenant-bound, so it sees every row despite row-level security).
+ * Pass the transaction that holds the provider-list lock.
+ */
+export async function providersForReconcile(
+  db: Pick<Database, 'execute'>,
+): Promise<ReconcileProviderRow[]> {
+  const { rows } = await db.execute(
+    sql`SELECT name, enabled FROM tenant_identity_providers_for_reconcile()`,
+  );
+  return reconcileRows.parse(rows);
+}
+
 const toProvider = (r: typeof tenantIdentityProvider.$inferSelect): IdentityProviderRow => ({
   ...r,
   type: r.type === 'saml' ? 'saml' : 'oidc',

@@ -26,6 +26,8 @@ export interface CompositeDef {
   id: string;
   name: string;
   description?: string;
+  /** A `Note:` block after the components (D.01B). */
+  note?: string;
   components: ComponentRef[];
 }
 
@@ -37,12 +39,16 @@ export interface SegmentElementRef {
   repr?: string;
   /** Set for composites. */
   components?: ComponentRef[];
+  /** Repeat count, when the directory gives one above 1 (D.01B). */
+  repeat?: number;
 }
 
 export interface SegmentDef {
   tag: string;
   name: string;
   description?: string;
+  /** A `Note:` block after the data elements (D.01B). */
+  note?: string;
   elements: SegmentElementRef[];
 }
 
@@ -81,14 +87,17 @@ function entryHeader(
 }
 
 const ELEMENT_HEADER = /^\s*(?:[+*#|X-]{1,3}\s+)?(\d{4})\s{2,}(\S.*?)(?:\s+\[[A-Z]\])?$/;
-const COMPOSITE_HEADER = /^\s*(?:[+*#|X-]{1,3}\s+)?([A-Z]\d{3})\s{2,}(\S.*)$/;
+// D.01B puts a single blank between a composite's id and its name; D.96A puts two or more.
+const COMPOSITE_HEADER = /^\s*(?:[+*#|X-]{1,3}\s+)?([A-Z]\d{3})\s+(\S.*)$/;
 const SEGMENT_HEADER = /^\s*(?:[+*#|X-]{1,3}\s+)?([A-Z]{3})\s{2,}(\S.*)$/;
 
 /**
  * Splits `name  M  an..3` (or `NAME  C` for a composite) at the status column. A long name may
- * leave a single blank before the status when a representation follows.
+ * leave a single blank before the status when a representation follows. D.01B segment lines
+ * add a repeat count after the status (`NAME  M  1 an..35`, `NAME  C  1`).
  */
-const STATUS_TAIL = /^(.*?\S)(?:\s+([MC])\s+((?:an|a|n)(?:\.\.)?\d+)|\s{2,}([MC]))$/;
+const STATUS_TAIL =
+  /^(.*?\S)(?:\s+([MC])(?:\s+(\d+))?\s+((?:an|a|n)(?:\.\.)?\d+)|\s{2,}([MC])(?:\s+(\d+))?)$/;
 
 /** TRED: data element directory. */
 export function parseElementDirectory(text: string, file = 'TRED'): Map<string, ElementDef> {
@@ -114,6 +123,12 @@ export function parseElementDirectory(text: string, file = 'TRED'): Map<string, 
   return out;
 }
 
+const NOTE_LINE = /^\s*Note:/;
+
+/** The text of a `Note:` block that closes an entry, from `lines[from]` to the entry's end. */
+const trailingNote = (lines: readonly string[], from: number): string | undefined =>
+  blockText(readBlocks(lines.slice(from), () => false).blocks, 'Note');
+
 /** A wrapped name continues on a line indented at least this far, after its status line. */
 const NAME_CONTINUATION = 10;
 
@@ -128,18 +143,20 @@ function readStatusLine(
   index: number,
   first: string,
   file: string,
-): { name: string; status: Status; repr?: string; last: number } {
+): { name: string; status: Status; repr?: string; repeat?: number; last: number } {
   let text = first;
   let last = index;
   for (;;) {
     const match = STATUS_TAIL.exec(text.trimEnd());
     if (match !== null) {
-      const out = {
+      const repeat = match[3] ?? match[6];
+      return {
         name: (match[1] as string).trim(),
-        status: (match[2] ?? match[4]) as Status,
+        status: (match[2] ?? match[5]) as Status,
         last,
+        ...(match[4] === undefined ? {} : { repr: match[4] }),
+        ...(repeat === undefined ? {} : { repeat: Number(repeat) }),
       };
-      return match[3] === undefined ? out : { ...out, repr: match[3] };
     }
     const next = lines[last + 1];
     if (next === undefined || next.trim() === '' || last - index >= 2) {
@@ -169,9 +186,14 @@ export function parseCompositeDirectory(text: string, file = 'TRCD'): Map<string
     const { blocks, rest } = readBlocks(body, (l) => COMPOSITE_COMPONENT.test(l.trimStart()));
     const id = header[1] as string;
     const components: ComponentRef[] = [];
+    let note: string | undefined;
     for (let i = rest; i < body.length; i++) {
       const line = body[i] as string;
       if (line.trim() === '') continue;
+      if (NOTE_LINE.test(line)) {
+        note = trailingNote(body, i);
+        break;
+      }
       const match = COMPOSITE_COMPONENT.exec(line.trimStart());
       const previous = components[components.length - 1];
       if (match === null && previous !== undefined && indentOf(line) >= NAME_CONTINUATION) {
@@ -187,6 +209,7 @@ export function parseCompositeDirectory(text: string, file = 'TRCD'): Map<string
     const def: CompositeDef = { id, name: (header[2] as string).trim(), components };
     const description = blockText(blocks, 'Desc');
     if (description !== undefined) def.description = description;
+    if (note !== undefined) def.note = note;
     out.set(id, def);
   }
   return out;
@@ -205,9 +228,14 @@ export function parseSegmentDirectory(text: string, file = 'TRSD'): Map<string, 
     const { blocks, rest } = readBlocks(body, (l) => SEGMENT_ELEMENT.test(l.trimStart()));
     const tag = header[1] as string;
     const elements: SegmentElementRef[] = [];
+    let note: string | undefined;
     for (let i = rest; i < body.length; i++) {
       const line = body[i] as string;
       if (line.trim() === '') continue;
+      if (NOTE_LINE.test(line)) {
+        note = trailingNote(body, i);
+        break;
+      }
       const element = SEGMENT_ELEMENT.exec(line.trimStart());
       if (element !== null && indentOf(line) <= 1) {
         const status = readStatusLine(body, i, element[3] as string, file);
@@ -219,6 +247,7 @@ export function parseSegmentDirectory(text: string, file = 'TRSD'): Map<string, 
         };
         if (status.repr !== undefined) ref.repr = status.repr;
         else ref.components = [];
+        if (status.repeat !== undefined && status.repeat > 1) ref.repeat = status.repeat;
         elements.push(ref);
         continue;
       }
@@ -243,6 +272,7 @@ export function parseSegmentDirectory(text: string, file = 'TRSD'): Map<string, 
     const def: SegmentDef = { tag, name: (header[2] as string).trim(), elements };
     const description = blockText(blocks, 'Function');
     if (description !== undefined) def.description = description;
+    if (note !== undefined) def.note = note;
     out.set(tag, def);
   }
   return out;

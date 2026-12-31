@@ -37,7 +37,13 @@ export const manifestSchema = z.object({
   source: z.object({
     label: z.string().min(1),
     page: z.url(),
-    downloads: z.array(z.object({ url: z.url(), name: z.string().min(1) })),
+    downloads: z.array(
+      z.object({
+        url: z.url(),
+        name: z.string().min(1),
+        members: z.array(z.string().min(1)).optional(),
+      }),
+    ),
     serviceSegments: z.string().min(1),
     files: z.array(z.object({ name: z.string().min(1), sha256: sha, required: z.boolean() })),
   }),
@@ -45,6 +51,10 @@ export const manifestSchema = z.object({
   messages: z.array(z.string()),
   codeLists: z.array(z.string()),
   cut: z.array(z.object({ kind: z.string(), id: z.string(), length: z.number().int().positive() })),
+  /** Messages left out of the pack, only when there are any (WP-826, D.01B). */
+  skipped: z
+    .array(z.object({ message: z.string().min(1), segments: z.array(z.string().min(1)) }))
+    .optional(),
   files: z.array(z.object({ path: z.string().min(1), sha256: sha })),
 });
 
@@ -78,8 +88,7 @@ export function buildPack(
       label: config.label,
       page: config.page,
       downloads: config.downloads,
-      serviceSegments:
-        'UNH, UNT and UNS from PART4_D.ZIP D422 (ISO 9735 annex B); syntax version 3 per Amendment 1 (D4232A)',
+      serviceSegments: config.layout.serviceSegments,
       files: [...sources]
         .sort((a, b) => (a.name < b.name ? -1 : 1))
         .map((s) => ({
@@ -92,6 +101,7 @@ export function buildPack(
     messages: generated.messages,
     codeLists: generated.codeLists,
     cut: generated.cut,
+    ...(generated.skipped.length === 0 ? {} : { skipped: generated.skipped }),
     files: [...generated.files].map(([path, text]) => ({
       path,
       sha256: sha256(Buffer.from(text, 'utf8')),

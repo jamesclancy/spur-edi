@@ -28,6 +28,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { dbAuditWriter } from '../src/audit.ts';
 import { createAuthenticator } from '../src/auth.ts';
+import { reconcileTenantProviders } from '../src/provider-reconcile.ts';
 import { createApiServer } from '../src/server.ts';
 import { databaseIdentityProvidersSource } from '../src/sources/identity-providers.ts';
 import { realSources } from '../src/sources/index.ts';
@@ -354,6 +355,83 @@ describe('WP-810 Q-1067c the shared app-client list', () => {
     await Promise.all([a?.setEnabled(true, noAudit), b?.setEnabled(true, noAudit)]);
     expect(offered.sort()).toEqual(
       [identityProviderName(T.acme), identityProviderName(T.globex)].sort(),
+    );
+  });
+});
+
+describe('WP-810b the reconcile after an auth-stack deploy', () => {
+  const noAudit = async () => {};
+  const SAML = {
+    type: 'saml' as const,
+    url: 'https://idp.example/m',
+    clientId: null,
+    clientSecret: null,
+  };
+  const TEMPLATE = ['COGNITO', 'Google'];
+  const sourcesOn = (admin: IdentityProviderAdmin) => {
+    const deps = {
+      db: app.db,
+      repo: createIdentityProvidersRepository(app.db),
+      admin,
+      resolveTxt: async () => [],
+      clock,
+    };
+    return [T.acme, T.globex].map((t) => databaseIdentityProvidersSource(deps, t)) as [
+      ReturnType<typeof databaseIdentityProvidersSource>,
+      ReturnType<typeof databaseIdentityProvidersSource>,
+    ];
+  };
+
+  it('WP-810b AC1 AC2 REQ-SEC-016 a reset client list gets every enabled tenant provider back, no disabled one', async () => {
+    const memory = new MemoryIdentityProviderAdmin();
+    const [acme, globex] = sourcesOn(memory);
+    await acme.set(SAML, noAudit);
+    await globex.set(SAML, noAudit);
+    await acme.setEnabled(true, noAudit);
+    await globex.setEnabled(false, noAudit);
+    // CloudFormation writes the template's list back onto the console client.
+    memory.resetClientProviders(TEMPLATE);
+    const deps = { db: app.db, admin: memory, logger: captureLogger(), clock };
+    expect(await reconcileTenantProviders(deps)).toEqual({ checked: 2, failed: 0 });
+    const restored = memory.snapshot().enabled;
+    expect(restored).toEqual([...TEMPLATE, identityProviderName(T.acme)].sort());
+    expect(await reconcileTenantProviders(deps)).toEqual({ checked: 2, failed: 0 });
+    expect(memory.snapshot().enabled).toEqual(restored);
+  });
+
+  it("WP-810b AC3 the reconcile waits for a tenant's toggle under the same lock; the client matches the rows", async () => {
+    // A slow read-modify-write of the client list, as Cognito's is (WP-809 note 1).
+    let offered: string[] = [];
+    const slow: IdentityProviderAdmin = {
+      upsert: async () => {},
+      remove: async () => {},
+      setEnabled: async (name, enabled) => {
+        const read = [...offered];
+        await new Promise((r) => setTimeout(r, 150));
+        offered = enabled
+          ? [...read.filter((p) => p !== name), name]
+          : read.filter((p) => p !== name);
+      },
+    };
+    const [acme, globex] = sourcesOn(slow);
+    await acme.set(SAML, noAudit);
+    await globex.set(SAML, noAudit);
+    await acme.setEnabled(true, noAudit);
+    await globex.setEnabled(false, noAudit);
+    // The toggle starts first and holds the lock while its port call runs; the reconcile starts
+    // during it. Without the lock it would read acme as enabled and put it back afterwards.
+    const toggle = acme.setEnabled(false, noAudit);
+    await new Promise((r) => setTimeout(r, 40));
+    const reconcile = reconcileTenantProviders({ db: app.db, admin: slow, logger, clock });
+    await Promise.all([toggle, reconcile]);
+    expect(offered).toEqual([]);
+    const rows = await app.db.transaction((tx) =>
+      tx.execute(sql`SELECT name, enabled FROM tenant_identity_providers_for_reconcile()`),
+    );
+    expect(rows.rows).toEqual(
+      [identityProviderName(T.acme), identityProviderName(T.globex)]
+        .sort()
+        .map((name) => ({ name, enabled: false })),
     );
   });
 });

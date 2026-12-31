@@ -16,6 +16,7 @@ import {
   MemoryIdentityProviderAdmin,
   OidcTokenVerifier,
   OidcUserinfoClient,
+  SystemClock,
 } from '@spur/adapters-local';
 import { destinationPolicyFor, type HttpInHandler } from '@spur/channels';
 import {
@@ -42,6 +43,7 @@ import { type ApiEnv, consoleUrlOf, parseApiEnv } from './config.ts';
 import { createLocalApiAdapters, type LocalApiAdapterOptions } from './local-adapters.ts';
 import { dbToolCallWriter } from './mcp-audit.ts';
 import { loadPersistedDocumentSet } from './persisted-documents.ts';
+import { type ReconcileResult, reconcileTenantProviders } from './provider-reconcile.ts';
 import { createRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { type ApiServer, createApiServer } from './server.ts';
 import {
@@ -400,6 +402,39 @@ export function buildImportWorker(
 ): ImportWorker {
   const { db, sources } = buildCore(source, logger, prebuilt, {});
   return { runImport: importExecutorFor(sources), pool: db.pool, close: () => db.close() };
+}
+
+/** The `provider-reconcile` function's work (WP-810b): one reconcile per event. */
+export interface ReconcileWorker {
+  reconcile(): Promise<ReconcileResult>;
+  /** The database pool, so the entry can check it at start. */
+  pool: DbClient['pool'];
+  close(): Promise<void>;
+}
+
+/**
+ * Builds the `provider-reconcile` function's worker (WP-810b, Q-1067c): the API's database role
+ * with verified TLS and the Cognito adapter on the console app client. `aws` only: no reconcile
+ * runs under `local` or `memory`, where nothing resets the memory adapter's list.
+ */
+export function buildReconcileWorker(
+  config: { databaseUrl: string; region: string; userPoolId: string; clientId: string },
+  logger: Logger = stdoutLogger,
+  admin: IdentityProviderAdmin = createCognitoIdentityProviderAdmin({
+    region: config.region,
+    userPoolId: config.userPoolId,
+    clientId: config.clientId,
+    logger,
+  }),
+): ReconcileWorker {
+  const connection = connectionConfigFor('aws', config.databaseUrl);
+  const db = createDbClient({ ...connection, applicationName: 'spur-provider-reconcile' });
+  const clock = new SystemClock();
+  return {
+    reconcile: () => reconcileTenantProviders({ db: db.db, admin, logger, clock }),
+    pool: db.pool,
+    close: () => db.close(),
+  };
 }
 
 /**

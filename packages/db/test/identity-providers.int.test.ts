@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { tenant } from '../schema/index.ts';
 import { createDbClient, type DbClient } from '../src/client.ts';
-import { createIdentityProvidersRepository } from '../src/repositories/identity-providers.ts';
+import {
+  createIdentityProvidersRepository,
+  providersForReconcile,
+} from '../src/repositories/identity-providers.ts';
 import { withTenant } from '../src/tenant.ts';
-import { migratedDatabase } from './helpers.ts';
+import { migratedDatabase, withClient } from './helpers.ts';
 
 // WP-809 (CR-091, REQ-SEC-016): the identity provider repository and sign-in discovery, as
 // spur_app under row-level security on a migrated Testcontainers PostgreSQL.
@@ -106,5 +110,61 @@ describe('WP-809 identity provider repository', () => {
       expect(await repo.domains(tx)).toEqual([]);
       expect(await repo.setEnabled(tx, true, NOW)).toBeNull();
     });
+  });
+});
+
+describe('WP-810b listing function for the reconcile', () => {
+  it('WP-810b AC8 REQ-SEC-016 returns every tenant row despite RLS, names and flags only', async () => {
+    const on = await tenantWithProvider(true);
+    const off = await tenantWithProvider(false);
+    // Outside any tenant, spur_app sees no provider row through the table itself.
+    const direct = await app.db.execute(sql`SELECT name FROM tenant_identity_provider`);
+    expect(direct.rows).toEqual([]);
+    const rows = await app.db.transaction((tx) => providersForReconcile(tx));
+    expect(rows).toContainEqual({ name: on.name, enabled: true });
+    expect(rows).toContainEqual({ name: off.name, enabled: false });
+    for (const row of rows) expect(Object.keys(row).sort()).toEqual(['enabled', 'name']);
+    expect(rows.map((r) => r.name)).toEqual([...rows.map((r) => r.name)].sort());
+    // Bound to one tenant it still lists every tenant's provider.
+    const bound = await withTenant(app.db, on.tenantId, (tx) => providersForReconcile(tx));
+    expect(bound).toContainEqual({ name: off.name, enabled: false });
+    // The setting the function turns on does not outlive the call.
+    const after = await app.db.transaction(async (tx) => {
+      await providersForReconcile(tx);
+      return tx.execute(sql`SELECT spur_reconcile_identity_providers() AS on`);
+    });
+    expect(after.rows).toEqual([{ on: false }]);
+  });
+
+  it('WP-810b AC8 REQ-SEC-011 definer, pinned search_path, executable by spur_app and not PUBLIC', async () => {
+    await withClient(db.owner, async (client) => {
+      const { rows } = await client.query<Record<string, unknown>>(
+        `SELECT p.prosecdef AS definer, p.proconfig AS config, p.provolatile AS volatility,
+                pg_get_function_result(p.oid) AS result,
+                has_function_privilege('spur_app', p.oid, 'EXECUTE') AS app,
+                coalesce(p.proacl::text ~ '(^|[{,])=[a-zA-Z*]*X', true) AS public_exec
+           FROM pg_proc p
+          WHERE p.proname = 'tenant_identity_providers_for_reconcile'`,
+      );
+      expect(rows).toEqual([
+        {
+          definer: true,
+          config: ['search_path=pg_catalog, public'],
+          volatility: 's',
+          result: 'TABLE(name text, enabled boolean)',
+          app: true,
+          public_exec: false,
+        },
+      ]);
+    });
+  });
+
+  it('WP-810b AC8 REQ-SEC-001 setting the flag by hand gives spur_app no rows', async () => {
+    const a = await tenantWithProvider(true);
+    const rows = await app.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.reconcile_identity_providers', 'on', true)`);
+      return tx.execute(sql`SELECT name FROM tenant_identity_provider WHERE name = ${a.name}`);
+    });
+    expect(rows.rows).toEqual([]);
   });
 });

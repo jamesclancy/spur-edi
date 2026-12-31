@@ -13,7 +13,7 @@ import {
   sha256,
   verifyPack,
 } from '../../src/index.ts';
-import { config, tempDir, writeFixtureSources } from '../helpers.ts';
+import { config, fixtureConfig, tempDir, writeFixtureSources } from '../helpers.ts';
 
 // `test:contract` (WP-111, Q-031; Q-1095): no generated pack is committed any more. Always: the
 // pack checks run end to end on the invented fixture directory (no UNECE text). Where the UNECE
@@ -38,6 +38,18 @@ describe('EDIFACT importer contract (WP-111, Q-1095)', () => {
     const manifest = buildPack(readSourceFiles(sources, config), config).get(MANIFEST) as string;
     const fingerprint = sha256(Buffer.from(manifest, 'utf8'));
     expect(regenerateAndFingerprint(sources, { ...config, manifestSha256: fingerprint })).toEqual({
+      status: 'compared',
+      differences: [],
+    });
+  });
+
+  it('WP-826 AC2 Q-1095 the pack checks pass on a pack generated from the invented D.01B fixtures', () => {
+    const d01b = fixtureConfig('D01B');
+    const sources = writeFixtureSources(undefined, 'D01B');
+    const out = tempDir('contract-d01b');
+    importPack({ config: d01b, sourceDir: sources, outDir: out });
+    expect(verifyPack(out)).toEqual([]);
+    expect(regenerateAndCompare(out, sources, d01b)).toEqual({
       status: 'compared',
       differences: [],
     });

@@ -35,6 +35,7 @@ export const ALARM_IDS = [
   'aurora-capacity-max',
   'queued-resent',
   'eventbridge-delivery-failed',
+  'identity-provider-reconcile',
 ] as const;
 export type AlarmId = (typeof ALARM_IDS)[number];
 
@@ -48,6 +49,8 @@ export const ITERATOR_AGE_MS = 60_000;
 /** Section 16: error rate over 5% in 15 minutes. */
 export const ERROR_RATE_PERCENT = 5;
 export const ERROR_RATE_WINDOW = Duration.minutes(15);
+/** WP-810b: reconcile errors are summed over 15 minutes. */
+export const RECONCILE_ERROR_WINDOW = Duration.minutes(15);
 /** REQ-CH-011: three failed polls. */
 export const CHANNEL_POLL_FAILURES = 3;
 
@@ -387,13 +390,33 @@ export class ObservabilityStack extends SpurStack {
     const rule = (name: string) => this.sum('AWS/Events', 'FailedInvocations', { RuleName: name });
     const group = (name: string) =>
       this.sum('AWS/Scheduler', 'InvocationDroppedCount', { ScheduleGroup: name });
+    // WP-810b: the auth-stack rule; its backstop schedule is in `default`.
     const failed = this.total('Failed deliveries', {
       objects: rule(this.name('inbox-object-created')),
       as2: rule(this.name('transfer-as2-events')),
+      auth: rule(this.name('auth-stack-updated')),
       polls: group(this.name('polls')),
       other: group('default'),
     });
     this.alarm('eventbridge-delivery-failed', undefined, failed, 0, GT, 'EventBridge gave up');
+
+    // WP-810b (Q-1067c): a reconcile that failed leaves tenant SSO off for some tenants. Errors
+    // over 15 minutes, which spans one backstop run (SPEC-Q-1083).
+    const reconcileErrors = new Metric({
+      namespace: 'AWS/Lambda',
+      metricName: 'Errors',
+      dimensionsMap: { FunctionName: this.name('provider-reconcile') },
+      statistic: 'Sum',
+      period: RECONCILE_ERROR_WINDOW,
+    });
+    this.alarm(
+      'identity-provider-reconcile',
+      undefined,
+      reconcileErrors,
+      0,
+      GT,
+      'Identity provider reconcile failed',
+    );
   }
 
   /** AC6: the section 16 metrics and the health of every service the pipeline runs on. */

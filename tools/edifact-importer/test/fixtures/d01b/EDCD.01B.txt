@@ -1,0 +1,78 @@
+                UN/EDIFACT (invented fixture, D.01B layout)
+
+2.   Composite specifications
+
+     Change indicators
+
+     a plus sign (+)    for an addition
+
+──────────────────────────────────────────────────────────────────────
+
+       Z911 DATE DETAILS
+
+       Desc: A date of the order, its kind and how it is written.
+
+010    9111   Date kind, coded                            M  an..3
+020    9112   Date value                                  M  an..35
+030    9113   Date layout, coded                          C  an..3
+
+──────────────────────────────────────────────────────────────────────
+
+       Z912 PARTY NUMBER DETAILS
+
+       Desc: A party's number and the scheme it comes from.
+
+010    9122   Party number                                M  an..35
+020    9123   Numbering scheme, coded                     C  an..3
+
+──────────────────────────────────────────────────────────────────────
+
+     + Z913 LINK DETAILS
+
+       Desc: A reference and what kind it is.
+
+010    9131   Reference kind, coded                       M  an..3
+020    9132   Reference value                             C  an..70
+
+──────────────────────────────────────────────────────────────────────
+
+       Z914 WIDGET NUMBER DETAILS
+
+       Desc: The widget a line is about.
+
+010    9142   Widget number                               M  an..35
+020    9143   Widget numbering scheme, coded                C  an..3
+
+──────────────────────────────────────────────────────────────────────
+
+       Z915 COUNT DETAILS
+
+       Desc: How many widgets, of which kind of count.
+
+010    9151   Quantity kind, coded                        M  an..3
+020    9152   Quantity value                              M  n..15
+030    9153   Unit of count                               C  an..8
+
+──────────────────────────────────────────────────────────────────────
+
+       Z916 ASKING PRICE DETAILS
+
+       Desc: A price for one widget.
+
+010    9161   Price kind, coded                           M  an..3
+020    9162   Price value                                 C  n..15
+
+       Note:
+            Leave the value out when the price is still to be
+            agreed.
+
+──────────────────────────────────────────────────────────────────────
+
+       Z917 CHECK FIGURE DETAILS
+
+       Desc: A checkable total of the order.
+
+010    9171   Total kind, coded                           M  an..3
+020    9172   Total value                                 M  n..18
+
+──────────────────────────────────────────────────────────────────────

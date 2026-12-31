@@ -1,5 +1,5 @@
 'use client';
-import { cn, focusRing } from '@spur/ui';
+import { cn, focusRing, RoleGate } from '@spur/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import Link from 'next/link';
@@ -12,10 +12,14 @@ import { clientQuery } from '../client-graphql';
 import { ArchivedBadge, QueryArchiveActions, ShowArchivedToggle } from '../config/archive-controls';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { NewGrammar } from './new-grammar';
 
 type Row = GrammarListResult['grammars'][number];
 
-/** Grammars screen list: shared packs and tenant grammars (WP-510). Filters live in the URL. */
+/**
+ * Grammars screen list: shared packs and tenant grammars (WP-510). Filters live in the URL. The
+ * "New grammar" action starts a draft (WP-825).
+ */
 export function GrammarList() {
   const tenant = useTenant();
   const params = useSearchParams();
@@ -84,7 +88,13 @@ export function GrammarList() {
   ];
   return (
     <>
-      <h1 className="text-2xl font-semibold">Grammars</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Grammars</h1>
+        {/* REQ-WEB-011: Developer and Admin only (REQ-WEB-004). */}
+        <RoleGate capability="editGrammar">
+          <NewGrammar grammars={query.data?.grammars ?? []} />
+        </RoleGate>
+      </div>
       {query.isError && (
         <p role="alert" className="mt-2">
           Grammars could not be loaded: {query.error.message}

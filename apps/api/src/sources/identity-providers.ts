@@ -81,7 +81,8 @@ export interface IdentityProvidersDeps {
  * other and neither drops the other's provider while both rows say enabled.
  */
 export const PROVIDER_LIST_LOCK = 'spur:identity-provider-list';
-const lockProviderList = (tx: TenantTx) =>
+/** Takes {@link PROVIDER_LIST_LOCK} to the end of the transaction; the reconcile takes it too. */
+export const lockProviderList = (tx: Pick<TenantTx, 'execute'>) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${PROVIDER_LIST_LOCK}, 0))`);
 
 /** Rolls the transaction back and answers user errors; it never leaves this module. */

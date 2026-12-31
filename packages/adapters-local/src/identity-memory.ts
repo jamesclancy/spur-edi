@@ -69,6 +69,15 @@ export class MemoryIdentityProviderAdmin implements IdentityProviderAdmin {
     this.#enabled.add(name);
   }
 
+  /**
+   * Test only (WP-810b): replaces the offered list as a CloudFormation update of the console
+   * client does, with the template's names (`COGNITO` and platform providers), whatever is held.
+   */
+  resetClientProviders(names: readonly string[]): void {
+    this.#enabled.clear();
+    for (const name of names) this.#enabled.add(name);
+  }
+
   /** What the service holds, without client secrets; for tests and the contract suite. */
   snapshot(): {
     providers: Record<string, { type: 'saml' | 'oidc'; details: Record<string, string> }>;
