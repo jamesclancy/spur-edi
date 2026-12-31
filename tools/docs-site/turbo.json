@@ -13,6 +13,12 @@
         "$TURBO_ROOT$/apps/cli/src/config/command.ts",
         "$TURBO_ROOT$/apps/web/src/lib/config/new-from-model.ts",
         "$TURBO_ROOT$/apps/web/src/lib/go-live.ts",
+        "$TURBO_ROOT$/apps/api/src/sync.ts",
+        "$TURBO_ROOT$/apps/api/src/placeholder-secrets.ts",
+        "$TURBO_ROOT$/apps/worker/src/webhook.ts",
+        "$TURBO_ROOT$/packages/engine/src/dry-run/index.ts",
+        "$TURBO_ROOT$/packages/engine/src/dry-run/validate.ts",
+        "$TURBO_ROOT$/specs/sections/15-security-tenancy-and-access.md",
         "$TURBO_ROOT$/pnpm-lock.yaml",
         "$TURBO_ROOT$/pnpm-workspace.yaml"
       ]
