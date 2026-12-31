@@ -17,6 +17,7 @@ spur/
     edi-core/             tree model, path engine, codecs per editype (parse and serialize)
     grammar/              grammar JSON Schema (FROZEN), types, loader, overlay resolver, validator
     grammar-packs/        generated EDIFACT directories and sample grammars, with manifests
+    edifact-directory/    UN/EDIFACT directory parsing and grammar generation, no I/O; used by tools/edifact-importer and the console import (P9)
     mapping-sdk/          public SDK types index.d.ts (FROZEN) and the in-sandbox runtime
     script-runtime/       compiler (esbuild), QuickJS host, limits, host bridge
     engine/               jobs, routing, rule resolver, envelopes, merge, acks, runs, chunking
@@ -30,6 +31,7 @@ spur/
     adapters-local/       folder blob store, memory queue, memory tracking and search, node-cron, env secrets (no AWS SDK)
     mapping-graph/        mapping script to graph parser and printer for the visual view (P8); used by apps/web only, no I/O
     ui/                   shared React components and design tokens
+    starter-kit/          sample partners, channels, routes, grammars and mappings as an importable config bundle (P9)
     test-fixtures/        sample payloads, golden trees and outputs
     tsconfig/ biome/      shared configs
   infra/cdk/              stacks: network, data, tracking, search, api, workers, inbound, web, auth, observability
@@ -38,6 +40,8 @@ spur/
     partner-simulator/    digital twin trading partners
     holdout-runner/       runs holdout scenarios against local or AWS
     load-generator/       synthetic partners and files at target volume
+    docs-site/            builds the user guide in docs/guide/ to a static site, generates its reference pages (P9)
+  docs/guide/             user guide in Markdown (P9); docs/runbooks/ and others serve operators
   docker/compose.yaml
   specs/                  SPEC.md (sections), adr/, wp/, cr/, questions/
   AGENTS.md               rules for agents (section 19)
