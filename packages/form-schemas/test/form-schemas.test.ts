@@ -69,4 +69,13 @@ describe('REQ-WEB-009 schema-only channel registry', () => {
     expect(types.find((t) => t.type === 'sftp')?.directions).toEqual(['in', 'out']);
     expect(registry.secretFields('sftp').map((f) => f.name)).toContain('password');
   });
+
+  it('REQ-WEB-009 the adapters runtime dependencies are inert stand-ins that refuse to run', async () => {
+    const { createFormRegistry } = await import('../src/registry.ts');
+    const s3 = createFormRegistry().get('s3', 'out');
+    const settings = { bucket: 'b', region: 'eu-west-1', forcePathStyle: false, keyPrefix: '' };
+    await expect(
+      s3.test({ ...settings, rename: false }, { accessKeyId: 'a', secretAccessKey: 'b' }),
+    ).rejects.toThrow('Form schema registry adapters never run');
+  });
 });
