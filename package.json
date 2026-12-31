@@ -19,6 +19,8 @@
     "license:check": "node tools/repo-checks/src/cli/license-check.ts",
     "repo:check": "node tools/repo-checks/src/cli/repo-check.ts",
     "docs:build": "turbo run build --filter=@spur/docs-site",
+    "docs:gen": "turbo run gen --filter=@spur/docs-site",
+    "landing:build": "pnpm run docs:build && node tools/docs-site/src/cli/landing.ts",
     "test:int": "turbo run test:int",
     "test:int:affected": "TURBO_SCM_BASE=origin/main turbo run test:int --affected",
     "golden:update": "SPUR_GOLDEN_UPDATE=1 turbo run test --force",

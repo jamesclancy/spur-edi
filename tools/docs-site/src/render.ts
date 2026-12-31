@@ -11,13 +11,15 @@ export interface Heading {
 /**
  * A link found in a page. `page` links point at another guide page (`path` relative to the guide
  * root, with an optional anchor); `anchor` links point into the same page; `external` links are
- * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text.
+ * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text;
+ * `planned` links point at a page marked planned (WP-901b) and render as text until it is written.
  */
 export type LinkRef =
   | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
   | { kind: 'anchor'; line: number; target: string; anchor: string }
   | { kind: 'external'; line: number; target: string }
   | { kind: 'dropped'; line: number; target: string }
+  | { kind: 'planned'; line: number; target: string; path: string }
   | { kind: 'invalid'; line: number; target: string; reason: string };
 
 export interface RenderedPage {
@@ -27,10 +29,32 @@ export interface RenderedPage {
   output: string;
   title: string;
   headings: Heading[];
+  /** Every anchor of the page in document order: heading slugs and table cell anchors. */
+  anchors: string[];
   links: LinkRef[];
   /** The page body as HTML, without the surrounding layout. */
   body: string;
   problems: string[];
+}
+
+/**
+ * An explicit anchor (WP-903): `{#id}` at the end of a heading or the start of a table cell. The
+ * generated reference uses it for stable anchors per channel direction, field and error code.
+ */
+const ANCHOR_ID = '([A-Za-z0-9][A-Za-z0-9_-]*)';
+const HEADING_ANCHOR = new RegExp(`\\s*\\{#${ANCHOR_ID}\\}\\s*$`);
+const CELL_ANCHOR = new RegExp(`^\\{#${ANCHOR_ID}\\}\\s*`);
+
+/** Removes a matched marker from the last (heading) or first (cell) text token. */
+function stripMarker(tokens: Token[], at: 'first' | 'last', pattern: RegExp): string | undefined {
+  const token = at === 'first' ? tokens[0] : tokens[tokens.length - 1];
+  if (token?.type !== 'text') return undefined;
+  const text = token as Tokens.Text;
+  const match = pattern.exec(text.text);
+  if (match === null) return undefined;
+  text.text = text.text.replace(pattern, '');
+  text.raw = text.raw.replace(pattern, '');
+  return match[1];
 }
 
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
@@ -83,7 +107,12 @@ function decodeHref(href: string): string {
 }
 
 /** Classifies one link target and, for a page link, works out the href to render. */
-function classify(source: string, target: string, line: number): { ref: LinkRef; href?: string } {
+function classify(
+  source: string,
+  target: string,
+  line: number,
+  planned: ReadonlySet<string>,
+): { ref: LinkRef; href?: string } {
   const trimmed = target.trim();
   if (trimmed.startsWith('#')) {
     const anchor = decodeHref(trimmed.slice(1));
@@ -119,6 +148,7 @@ function classify(source: string, target: string, line: number): { ref: LinkRef;
   if (path === undefined) {
     return { ref: { kind: 'invalid', line, target, reason: 'leaves the guide' } };
   }
+  if (planned.has(path)) return { ref: { kind: 'planned', line, target, path } };
   const href = `${rawPath.replace(/\.md$/, '.html')}${hashAt === -1 ? '' : trimmed.slice(hashAt)}`;
   const ref: LinkRef =
     anchor === undefined
@@ -136,11 +166,24 @@ function lineAt(text: string, offset: number): number {
 class GuideRenderer extends Renderer {
   private readonly slugs: WeakMap<Token, string>;
   private readonly hrefs: WeakMap<Token, string | undefined>;
+  private readonly cellAnchors: WeakMap<Tokens.TableCell, string>;
 
-  constructor(slugs: WeakMap<Token, string>, hrefs: WeakMap<Token, string | undefined>) {
+  constructor(
+    slugs: WeakMap<Token, string>,
+    hrefs: WeakMap<Token, string | undefined>,
+    cellAnchors: WeakMap<Tokens.TableCell, string>,
+  ) {
     super();
     this.slugs = slugs;
     this.hrefs = hrefs;
+    this.cellAnchors = cellAnchors;
+  }
+
+  override tablecell(token: Tokens.TableCell): string {
+    const id = this.cellAnchors.get(token);
+    const html = super.tablecell(token);
+    if (id === undefined) return html;
+    return html.replace(/^(<t[dh][^>]*>)/, `$1<span id="${escapeHtml(id)}"></span>`);
   }
 
   override heading(token: Tokens.Heading): string {
@@ -178,13 +221,30 @@ class GuideRenderer extends Renderer {
   }
 }
 
+/**
+ * Options for rendering. `planned` holds guide pages marked planned (WP-901b): links to them render
+ * as their text. A landing page fragment (WP-1001) has no h1 of its own, and its guide links point
+ * at the built guide under `pageHrefPrefix` (such as `../docs/`).
+ */
+export interface RenderOptions {
+  planned?: ReadonlySet<string>;
+  fragment?: boolean;
+  pageHrefPrefix?: string;
+}
+
 /** Renders one guide page and collects its headings and links. */
-export function renderPage(source: string, markdown: string): RenderedPage {
+export function renderPage(
+  source: string,
+  markdown: string,
+  options: RenderOptions = {},
+): RenderedPage {
   const tokens = new Lexer({ gfm: true }).lex(markdown);
   const slugger = new Slugger();
   const slugs = new WeakMap<Token, string>();
   const hrefs = new WeakMap<Token, string | undefined>();
+  const cellAnchors = new WeakMap<Tokens.TableCell, string>();
   const headings: Heading[] = [];
+  const anchors: string[] = [];
   const links: LinkRef[] = [];
   const problems: string[] = [];
   let cursor = 0;
@@ -202,20 +262,26 @@ export function renderPage(source: string, markdown: string): RenderedPage {
       if (token.type === 'heading') {
         const heading = token as Tokens.Heading;
         const line = locate(heading.raw);
+        const explicit = stripMarker(heading.tokens, 'last', HEADING_ANCHOR);
         const text = plainText(heading.tokens).trim();
-        const slug = slugger.slug(text);
+        if (explicit !== undefined && !slugger.claim(explicit)) {
+          problems.push(`${source}:${line}: anchor #${explicit} is used more than once`);
+        }
+        const slug = explicit ?? slugger.slug(text);
         slugs.set(token, slug);
         headings.push({ depth: heading.depth, text, slug });
-        if (heading.depth === 1 && headings.length > 1) {
+        anchors.push(slug);
+        if (heading.depth === 1 && headings.length > 1 && options.fragment !== true) {
           problems.push(`${source}:${line}: a page has one h1, as its first heading`);
         }
       }
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line);
+        const { ref, href } = classify(source, link.href, line, options.planned ?? new Set());
         links.push(ref);
-        hrefs.set(token, href);
+        const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
+        hrefs.set(token, href === undefined ? undefined : prefix + href);
       }
       visitChildren(token);
     }
@@ -224,8 +290,22 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   const visitChildren = (token: Token): void => {
     if (token.type === 'table') {
       const table = token as Tokens.Table;
+      locate(table.raw);
       for (const cell of table.header) visit(cell.tokens);
-      for (const row of table.rows) for (const cell of row) visit(cell.tokens);
+      for (const row of table.rows) {
+        for (const cell of row) {
+          const id = stripMarker(cell.tokens, 'first', CELL_ANCHOR);
+          if (id !== undefined) {
+            const line = locate(`{#${id}}`);
+            if (!slugger.claim(id)) {
+              problems.push(`${source}:${line}: anchor #${id} is used more than once`);
+            }
+            cellAnchors.set(cell, id);
+            anchors.push(id);
+          }
+          visit(cell.tokens);
+        }
+      }
     } else if (token.type === 'list') {
       visit((token as Tokens.List).items);
     } else if ('tokens' in token && Array.isArray(token.tokens)) {
@@ -236,16 +316,17 @@ export function renderPage(source: string, markdown: string): RenderedPage {
   visit(tokens);
 
   const first = headings[0];
-  if (first === undefined || first.depth !== 1) {
+  if (options.fragment !== true && (first === undefined || first.depth !== 1)) {
     problems.push(`${source}:1: a page starts with one h1 heading`);
   }
-  const renderer = new GuideRenderer(slugs, hrefs);
+  const renderer = new GuideRenderer(slugs, hrefs, cellAnchors);
   const body = new Parser({ gfm: true, renderer }).parse(tokens);
   return {
     source,
     output: outputPath(source),
     title: first?.depth === 1 ? first.text : source,
     headings,
+    anchors,
     links,
     body,
     problems,

@@ -13,14 +13,19 @@ const folderSchema = z
 
 export const localdirInboundSettingsSchema = inboundSettingsSchema({
   /** Folder watched and listed; `moveTo` is resolved against it. */
-  folder: folderSchema,
+  folder: folderSchema.describe(
+    'Absolute path of the folder watched for new files. Development only, never deployed.',
+  ),
   /** Folder received files are moved to for `postAction: move`, relative to `folder`. */
   moveTo: z
     .string()
     .min(1)
     .max(1024)
     .refine((p) => !p.includes('\0'), 'moveTo has a NUL character')
-    .optional(),
+    .optional()
+    .describe(
+      'Folder a stored file is moved to with post-action move, relative to the watched folder and different from it.',
+    ),
 }).superRefine((value, ctx) => {
   // Moving into the watched folder renames the file onto itself, so every poll finds it again.
   if (value.moveTo !== undefined && resolve(value.folder, value.moveTo) === resolve(value.folder)) {
@@ -36,6 +41,8 @@ export type LocaldirInboundSettings = z.infer<typeof localdirInboundSettingsSche
 export const localdirOutboundSettingsSchema = z.strictObject({
   ...commonOutboundShape,
   /** Folder outbound files are written to. */
-  folder: folderSchema,
+  folder: folderSchema.describe(
+    'Absolute path of the folder outbound files are written to. Development only, never deployed.',
+  ),
 });
 export type LocaldirOutboundSettings = z.infer<typeof localdirOutboundSettingsSchema>;

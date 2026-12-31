@@ -8,9 +8,19 @@ This repository is built in a software factory: agents work from the spec in `sp
 - Agent rules: [AGENTS.md](AGENTS.md)
 - Work package template: [specs/wp/TEMPLATE.md](specs/wp/TEMPLATE.md)
 
+## Use Spur
+
+The user guide in `docs/guide/` is for the people who set up and run Spur: integration developers, onboarding specialists, tenant admins and self-hosters. Start with:
+
+- [Concepts](docs/guide/concepts.md): tenants and roles, partners, channels, routes, grammars, mappings, translation rules, artifacts, runs and traces.
+- [A first route in 15 minutes](docs/guide/getting-started.md): a tutorial on the local stack, from a dropped CSV file to the delivered JSON and its trace.
+- [The whole guide](docs/guide/index.md), with the generated settings and error reference.
+
+`pnpm docs:build` builds the guide into a static site in `tools/docs-site/dist` and checks every link. The operator runbooks are in `docs/runbooks/`.
+
 ## How it works
 
-This is a short orientation. The linked spec sections are the source of truth; if the two disagree, the spec wins. It describes the target design, and the pipeline itself (`packages/engine`, `apps/worker`, `apps/indexer`) is not in the repository yet.
+This is a short orientation for contributors. The linked spec sections are the source of truth; if the two disagree, the spec wins.
 
 ### Dataflow
 
@@ -63,14 +73,17 @@ Workers read configuration only from the compiled snapshot, never from PostgreSQ
 
 | Area | Packages |
 | --- | --- |
-| Console, API and CLI | `apps/web`, `apps/api`, `apps/cli`, `packages/graphql`, `packages/ui` |
+| Console, API and CLI | `apps/web`, `apps/api`, `apps/cli`, `packages/graphql`, `packages/ui`, `packages/form-schemas` |
+| MCP server | `apps/mcp` |
+| Pipeline engine and workers | `packages/engine`, `apps/worker`, `apps/indexer` |
 | Shared vocabulary and interfaces | `packages/domain`, `packages/ports` |
 | Receive and deliver | `packages/channels` |
-| Parse and serialize | `packages/edi-core`, `packages/grammar`, `packages/grammar-packs` |
-| Translate | `packages/mapping-sdk`, `packages/script-runtime` |
+| Parse and serialize | `packages/edi-core`, `packages/grammar`, `packages/grammar-packs`, `packages/edifact-directory` |
+| Translate | `packages/mapping-sdk`, `packages/script-runtime`, `packages/mapping-graph` |
 | Configuration | `packages/db`, `packages/config-compiler` |
 | Tracking and search | `packages/tracking`, `packages/search` |
 | Infrastructure adapters | `packages/adapters-aws`, `packages/adapters-local` |
+| Tests and tools | `packages/test-fixtures`, `tools/` (repository checks, the docs site, the partner simulator, benchmarks) |
 
 Domain and engine code depend only on `packages/ports`, so the same code runs on AWS and locally with different adapters. Details: [architecture](specs/sections/04-architecture.md), [monorepo layout](specs/sections/06-monorepo-layout-and-engineering-conventions.md).
 
@@ -135,7 +148,7 @@ pnpm --filter @spur/cli exec spur run --file "$PWD/.data/demo/samples/orders.edi
 pnpm --filter @spur/cli exec spur run DEMO-ORDERS --tenant acme
 ```
 
-A route run polls the route's inbound channels; it is refused with `CONFIG_INVALID` until scheduled runs land (WP-309b).
+A route run polls the route's inbound channels, as **Run route now** on the console's Runs screen does. To build a route of your own in the console, follow [A first route in 15 minutes](docs/guide/getting-started.md).
 
 `spur config` promotes configuration between environments through the GraphQL API (section 16, "Operations"). It takes an admin API key from `SPUR_API_KEY`, never from a flag, and the API from `--api` or `SPUR_API_URL`, which must be https unless the host is localhost. Pull a bundle from one environment, preview its diff against the next, then apply it with the diff hash you reviewed:
 

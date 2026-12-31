@@ -156,14 +156,20 @@ function readTable(lines: readonly string[], from: number, file: string): TableN
   return root;
 }
 
-export function parseMessageFile(text: string, file = 'message'): MessageDef {
-  const lines = text.split('\n');
+/** The identification block of a message file (Message Type, Version, Release, agency). */
+export function messageIdentification(text: string): Record<string, string> {
   const ident: Record<string, string> = {};
-  for (const line of lines) {
+  for (const line of text.split('\n')) {
     const match = IDENT.exec(line);
     if (match !== null && ident[match[1] as string] === undefined)
       ident[match[1] as string] = match[2] as string;
   }
+  return ident;
+}
+
+export function parseMessageFile(text: string, file = 'message'): MessageDef {
+  const lines = text.split('\n');
+  const ident = messageIdentification(text);
   const type = ident['Message Type'];
   const version = ident.Version;
   const release = ident.Release;

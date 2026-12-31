@@ -1,3 +1,6 @@
+---
+status: planned
+---
 # UN/EDIFACT directories
 
-This page is planned. WP-919 writes it.
+This page is not written yet.

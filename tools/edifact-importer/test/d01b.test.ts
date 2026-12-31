@@ -21,30 +21,34 @@ import {
   importPack,
   MANIFEST,
   manifestSchema,
-  readSourceFiles,
   regenerateAndFingerprint,
-  releaseConfig,
+  releaseMetadata,
   type SourceFile,
   sha256,
 } from '../src/index.ts';
 import {
   buildZip,
-  fixtureConfig,
+  encodeCp437,
   fixtureSourceBytes,
+  fixtureText,
   tempDir,
   writeFixtureSources,
+  type ZipInput,
 } from './helpers.ts';
 
 // WP-826: D.01B (Q-969), generated locally and never committed (Q-1095). Every directory text
 // here is invented (test/fixtures/d01b); none comes from a UNECE file.
-const config = fixtureConfig('D01B');
 const sources: SourceFile[] = [...fixtureSourceBytes(undefined, 'D01B')].map(([name, bytes]) => ({
   name,
   bytes,
   sha256: sha256(bytes),
 }));
-const pack = buildPack(sources, config);
+const pack = buildPack(sources);
 const manifest = manifestSchema.parse(JSON.parse(pack.get(MANIFEST) as string));
+const sourceOf = (name: string, entries: ZipInput[]): SourceFile => {
+  const bytes = buildZip(entries);
+  return { name, bytes, sha256: sha256(bytes) };
+};
 const order = (): GrammarDocument =>
   validateGrammarSchema(JSON.parse(pack.get('ZZORDR_D01B.json') as string));
 
@@ -109,7 +113,10 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
       WRK: { meaning: 'Widget workshop' },
       DLV: { meaning: 'Drop-off point' },
     });
-    expect(manifest.source.serviceSegments).toMatch(/^UNH, UNT and UNS from the D\.96A /);
+    // Q-1144: D.01B's service members come from D.96A, so the sentence names them.
+    expect(manifest.source.serviceSegments).toBe(
+      'UNH, UNT and UNS from D422_D.96A (PART4_D.ZIP); service codes from UNSL.96A (UNSL.ZIP)',
+    );
   });
 
   it('WP-826 AC1 Q-1117 reads the D.01B repeat column and closing notes', () => {
@@ -127,59 +134,51 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
     expect(doc.records?.ZPR?.fields?.[0]?.composite?.map((f) => f.id)).toEqual(['9161', '9162']);
   });
 
-  it('WP-826 AC1 REQ-GRM-011 the D01B release reads the ED.. batch directory files', () => {
-    expect(releaseConfig('d01b').layout).toMatchObject({
-      segments: 'EDSD',
-      composites: 'EDCD',
-      elements: 'EDED',
-      codes: 'UNCL',
-    });
+  it('WP-826 WP-920 AC1 REQ-GRM-011 the ED.. batch directory files are found without a release', () => {
+    expect(manifest.source.files.every((f) => f.required)).toBe(true);
     // Q-1117: the checksums of the published D.01B files are known; a pack fingerprint is not.
-    expect(releaseConfig('D01B').sources?.map((f) => f.name)).toContain('EDMD.ZIP');
-    expect(releaseConfig('D01B').manifestSha256).toBeUndefined();
-    // A D.96A-shaped folder is not a D.01B download; the error names what is missing.
-    expect(() => readSourceFiles(writeFixtureSources(), config)).toThrow(/lacks EDCD\.ZIP/);
-    expect(() => buildPack(sources, fixtureConfig('D96A'))).toThrow(/no TRSD\.96A|lacks|no /);
+    expect(releaseMetadata('D01B').sources?.map((f) => f.name)).toContain('EDMD.ZIP');
+    expect(releaseMetadata('D01B').manifestSha256).toBeUndefined();
+    // The D.01B files are not a D.96A directory: asking for that release names what is missing.
+    expect(() => buildPack(sources, { release: 'D96A' })).toThrow(/has no message files/);
   });
 
-  it('WP-826 AC1 Q-1117 leaves out a message that uses the undefined UGH and lists it', () => {
-    const withUgh = (member: string, text: string): string =>
-      member === 'ZZORDR_D.01B'
-        ? text.replace(
-            '0020   ZHD Order heading',
-            '0015   UGH Group start                               C   1\n0020   ZHD Order heading',
-          )
-        : text;
-    const edited = [...fixtureSourceBytes(withUgh, 'D01B')].map(([name, bytes]) => ({
-      name,
-      bytes,
-      sha256: sha256(bytes),
-    }));
-    const skippedPack = manifestSchema.parse(
-      JSON.parse(buildPack(edited, config).get(MANIFEST) as string),
+  it('WP-826 WP-920 AC5 Q-1117 leaves out the messages that use UGH and UGT, with no release table', () => {
+    // A second invented message, ZZORDX, uses the two group segments; ZZORDR stays in.
+    const withGroups = (text: string): string =>
+      text
+        .replace('Message Type : ZZORDR', 'Message Type : ZZORDX')
+        .replace(
+          '0020   ZHD Order heading',
+          '0015   UGH Group start                               C   1\n' +
+            '0016   UGT Group end                                 C   1\n0020   ZHD Order heading',
+        );
+    const orderText = fixtureText('ZZORDR_D.01B', 'D01B');
+    const edited = sources.map((file) =>
+      file.name === 'EDMD.ZIP'
+        ? sourceOf('EDMD.ZIP', [
+            { name: 'ZZORDR_D.01B', data: encodeCp437(orderText) },
+            { name: 'ZZORDX_D.01B', data: encodeCp437(withGroups(orderText)) },
+          ])
+        : file,
     );
-    expect(skippedPack.messages).toEqual([]);
-    expect(skippedPack.skipped).toEqual([{ message: 'ZZORDR_D01B', segments: ['UGH'] }]);
-    // Without the release allowing it, an undefined segment still fails the import.
-    expect(() => buildPack(edited, { ...config, undefinedSegments: [] })).toThrow(
-      /segment UGH is in a message/,
+    const skippedPack = buildPack(edited);
+    const skipped = manifestSchema.parse(JSON.parse(skippedPack.get(MANIFEST) as string));
+    expect(skipped.messages).toEqual(['ZZORDR_D01B']);
+    expect(skipped.skipped).toEqual([{ message: 'ZZORDX_D01B', segments: ['UGH', 'UGT'] }]);
+    // The grammar and code-list files are those of the plain fixture, byte for byte.
+    expect([...skippedPack].filter(([p]) => p !== MANIFEST)).toEqual(
+      [...pack].filter(([p]) => p !== MANIFEST),
     );
     expect(manifest.skipped).toBeUndefined();
   });
 
-  it('WP-826 AC1 Q-1095 imports into the chosen folder; other checksums need --accept-sources', () => {
+  it('WP-826 WP-920 AC8 Q-1095 imports into the chosen folder and reports other checksums', () => {
     const out = tempDir('d01b');
     const sourceDir = writeFixtureSources(undefined, 'D01B');
-    // The invented fixture is not the published download, so the known checksums refuse it.
-    expect(() => importPack({ config: releaseConfig('D01B'), sourceDir, outDir: out })).toThrow(
-      /EDMD\.ZIP has SHA-256/,
-    );
-    const result = importPack({
-      config: releaseConfig('D01B'),
-      sourceDir,
-      outDir: out,
-      acceptSources: true,
-    });
+    // The invented fixture is not the published download: reported, not refused.
+    const result = importPack({ sourceDir, outDir: out });
+    expect(result.checksums?.find((c) => c.name === 'EDMD.ZIP')?.status).toBe('differs');
     expect(result.manifest.messages).toEqual(['ZZORDR_D01B']);
     expect(readFileSync(join(out, 'ZZORDR_D01B.json'), 'utf8')).toBe(pack.get('ZZORDR_D01B.json'));
   });
@@ -202,7 +201,7 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
       required: true,
     }));
     const files = await fetchSources({
-      config: releaseConfig('D01B'),
+      config: releaseMetadata('D01B'),
       cacheDir: tempDir('fetch-two'),
       expected,
       fetcher: async (url) =>
@@ -212,7 +211,7 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
     expect(files.find((f) => f.name === 'UNCL.ZIP')?.sha256).toBe(
       sha256(d01b.get('UNCL.ZIP') as Uint8Array),
     );
-    expect(releaseConfig('D01B').downloads[1]?.members).toEqual(['PART4_D.ZIP', 'UNSL.ZIP']);
+    expect(releaseMetadata('D01B').downloads[1]?.members).toEqual(['PART4_D.ZIP', 'UNSL.ZIP']);
   });
 
   it('WP-826 AC2 Q-1095 fetch-import refuses a download that is not the published one', async () => {
@@ -222,15 +221,15 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
     );
     await expect(
       fetchSources({
-        config: releaseConfig('D01B'),
+        config: releaseMetadata('D01B'),
         cacheDir: tempDir('fetch'),
-        expected: releaseConfig('D01B').sources,
+        expected: releaseMetadata('D01B').sources,
         downloads: [zip('d01b.zip')],
         fetcher: async () => new Response(archive),
       }),
     ).rejects.toThrow(/refusing the download: .*--release D01B --source/);
     expect(
-      regenerateAndFingerprint(writeFixtureSources(undefined, 'D01B'), releaseConfig('D01B')),
+      regenerateAndFingerprint(writeFixtureSources(undefined, 'D01B'), releaseMetadata('D01B')),
     ).toEqual({ status: 'skipped', reason: 'D01B has no known manifest checksum' });
   });
 });

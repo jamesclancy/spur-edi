@@ -1,0 +1,11 @@
+{
+  "header": {
+    "orderNumber": "KS-5002",
+    "orderDate": "2026-12-21",
+    "buyer": { "id": "KIT-SOUTH", "name": "Kit South Buyer" }
+  },
+  "lines": [
+    { "lineNumber": 1, "item": "KIT-0100", "quantity": 2 },
+    { "lineNumber": 2, "item": "KIT-0300", "quantity": 1 }
+  ]
+}

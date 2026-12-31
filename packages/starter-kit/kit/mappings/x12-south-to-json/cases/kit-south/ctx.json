@@ -1,0 +1,9 @@
+{
+  "partners": { "from": { "code": "KIT-SOUTH", "name": "Kit South Buyer" }, "to": { "code": "KIT-HOME", "name": "Kit Home (self)" } },
+  "codeLists": {
+    "KIT-ITEMS": {
+      "columns": ["item"],
+      "entries": { "S-100": { "item": "KIT-0100" }, "S-200": { "item": "KIT-0200" }, "S-300": { "item": "KIT-0300" } }
+    }
+  }
+}

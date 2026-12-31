@@ -39,9 +39,9 @@ describe('the real guide', () => {
     expect(build.problems).toEqual([]);
     const { nav } = parseNav(readFileSync(join(guideDir, 'nav.yaml'), 'utf8'));
     expect(nav).toBeDefined();
-    const expected = navPages(nav ?? { title: '', home: '', sections: [] }).map((p) =>
-      p.replace(/\.md$/, '.html'),
-    );
+    const expected = navPages(nav ?? { title: '', home: '', sections: [] })
+      .filter((p) => !build.planned.includes(p))
+      .map((p) => p.replace(/\.md$/, '.html'));
     expect(htmlPages.map(([path]) => path)).toEqual(expected);
   });
 
@@ -79,13 +79,13 @@ describe('the real guide', () => {
     expect(index.pages.map((p) => p.path)).toEqual(htmlPages.map(([path]) => path));
     for (const page of index.pages) {
       const html = (build.files.get(page.path) ?? '').split('<main')[1] ?? '';
-      const ids = [...html.matchAll(/<h[1-6] id="([^"]+)"/g)].map((m) => m[1]);
+      const ids = [...html.matchAll(/<(?:h[1-6]|span) id="([^"]+)"/g)].map((m) => m[1]);
       expect(page.anchors, page.path).toEqual(ids);
       expect(page.anchors.length, page.path).toBeGreaterThan(0);
     }
   });
 
-  it('WP-901 deliverable 7 nav.yaml has the planned P9 sections, placeholders name a WP', () => {
+  it('WP-901 deliverable 7 nav.yaml has the planned P9 sections; WP-901b placeholders are marked planned', () => {
     const { nav } = parseNav(readFileSync(join(guideDir, 'nav.yaml'), 'utf8'));
     expect(nav?.sections.map((s) => s.title)).toEqual([
       'Concepts',
@@ -102,7 +102,7 @@ describe('the real guide', () => {
     ]);
     for (const page of nav?.sections.flatMap((s) => s.pages) ?? []) {
       const text = readFileSync(join(guideDir, page), 'utf8');
-      if (/planned/.test(text)) expect(text, page).toMatch(/This page is planned\. WP-9\d\d/);
+      if (/not written yet/.test(text)) expect(text, page).toMatch(/^---\nstatus: planned\n---\n/);
     }
   });
 });

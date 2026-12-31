@@ -4,27 +4,28 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SpurError } from '@spur/domain';
-import type { ExpectedSource, ReleaseConfig } from '@spur/edifact-directory';
+import type { ExpectedSource, ReleaseMetadata } from '@spur/edifact-directory';
 import { readSourceFiles, type SourceFile, verifySources } from './sources.ts';
-import { readZip } from './zip.ts';
+import { archiveBudget, readZip } from './zip.ts';
 
 export type Fetcher = (url: string) => Promise<Response>;
 
 export interface FetchOptions {
-  config: ReleaseConfig;
+  /** The release to download (`fetch-import --release`), with its download URLs. */
+  config: ReleaseMetadata;
   /** Folder the source files land in, e.g. `.cache/D96A`. */
   cacheDir: string;
   /**
-   * Checksums from the pack's manifest or the release config; when absent nothing can be
-   * trusted, so it fails.
+   * Checksums from the pack's manifest or the release's published ones; when absent nothing
+   * can be trusted, so it fails. They also name the files kept from the archives.
    */
   expected: readonly ExpectedSource[] | undefined;
   fetcher?: Fetcher;
   /** Replaces the release's download URLs (tests use a local server). */
-  downloads?: ReleaseConfig['downloads'];
+  downloads?: ReleaseMetadata['downloads'];
 }
 
-const manualHint = (config: ReleaseConfig): string =>
+const manualHint = (config: ReleaseMetadata): string =>
   `Download the ${config.label} files by hand from ${config.page} (in a browser), put them ` +
   `in one folder and run: pnpm --filter @spur/edifact-importer run import -- --release ${config.id} ` +
   `--source <folder>`;
@@ -55,7 +56,10 @@ async function download(
   expected: readonly ExpectedSource[],
 ): Promise<SourceFile[]> {
   const { config, cacheDir } = options;
-  const wanted = new Map([...config.required, ...config.optional].map((n) => [n.toUpperCase(), n]));
+  const wanted = new Map(expected.map((e) => [e.name.toUpperCase(), e.name]));
+  // One budget for the downloads and the archives inside them: the files returned carry what
+  // was spent, so importing them (importPack's `sources`) stays within the same limits.
+  const budget = archiveBudget();
   for (const download of options.downloads ?? config.downloads) {
     let response: Response;
     try {
@@ -79,7 +83,7 @@ async function download(
     const bytes = new Uint8Array(await response.arrayBuffer());
     let entries: ReturnType<typeof readZip>;
     try {
-      entries = readZip(bytes, download.name);
+      entries = readZip(bytes, download.name, budget);
     } catch (cause) {
       throw new SpurError(
         'CHANNEL_REJECTED',
@@ -96,7 +100,7 @@ async function download(
     }
   }
   try {
-    const files = readSourceFiles(cacheDir, config);
+    const files = readSourceFiles(cacheDir, budget);
     verifySources(files, expected);
     return files;
   } catch (cause) {

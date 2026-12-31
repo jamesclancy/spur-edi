@@ -1,0 +1,32 @@
+[
+  {
+    "code": "KIT-CSV-TO-JSON",
+    "folder": "csv-to-json",
+    "name": "Kit: CSV order to JSON"
+  },
+  {
+    "code": "KIT-FIXED-TO-CSV",
+    "folder": "fixed-to-csv",
+    "name": "Kit: fixed-width order to CSV"
+  },
+  {
+    "code": "KIT-JSON-TO-X12",
+    "folder": "json-to-x12",
+    "name": "Kit: JSON order to demo X12 for Kit South"
+  },
+  {
+    "code": "KIT-JSON-TO-XML",
+    "folder": "json-to-xml",
+    "name": "Kit: JSON order to XML"
+  },
+  {
+    "code": "KIT-X12-SOUTH-TO-JSON",
+    "folder": "x12-south-to-json",
+    "name": "Kit: demo X12 order from Kit South to JSON, with its item numbers"
+  },
+  {
+    "code": "KIT-X12-TO-JSON",
+    "folder": "x12-to-json",
+    "name": "Kit: demo X12 order to JSON"
+  }
+]

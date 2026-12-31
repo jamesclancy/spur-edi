@@ -38,3 +38,11 @@ export function configItemHref(
 export function mappingVersionHref(tenant: string, mappingId: string, version: number): string {
   return configItemHref(tenant, 'mapping', mappingId, { version });
 }
+
+/**
+ * The "new partner from a model" flow (WP-828), with the model chosen when `modelId` is given.
+ */
+export function newFromModelHref(tenant: string, modelId?: string): string {
+  const path = `/t/${seg(tenant)}/config/partners/new-from`;
+  return modelId === undefined ? path : `${path}?model=${seg(modelId)}`;
+}

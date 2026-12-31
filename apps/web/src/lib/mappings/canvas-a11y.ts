@@ -65,6 +65,7 @@ export type CanvasCommand =
   | 'remove'
   | 'up'
   | 'down'
+  | 'moveTo'
   | 'help';
 
 /** The shortcuts the help dialog lists, in its order (deliverable 1). */
@@ -88,6 +89,8 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; command: CanvasCommand; do
   { keys: 'Delete or Backspace', command: 'remove', does: "Remove the node's step" },
   { keys: 'Alt+Up arrow', command: 'up', does: "Move the node's step up" },
   { keys: 'Alt+Down arrow', command: 'down', does: "Move the node's step down" },
+  // WP-921 deliverable 4: the keyboard alternative to dragging a step.
+  { keys: 'T', command: 'moveTo', does: 'Open the "Move to" menu of the node\'s step' },
   { keys: '?', command: 'help', does: 'Show these shortcuts' },
 ];
 
@@ -124,6 +127,9 @@ export function commandFor(e: KeyInput): CanvasCommand | null {
     case 'Delete':
     case 'Backspace':
       return 'remove';
+    case 't':
+    case 'T':
+      return 'moveTo';
     case '?':
       return 'help';
     default:

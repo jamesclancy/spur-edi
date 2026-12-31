@@ -1,0 +1,26 @@
+{
+  "kind": "outboundFilename",
+  "cases": [
+    {
+      "name": "with a business reference",
+      "file": {
+        "editype": "json",
+        "messageType": "acme_order_v1",
+        "artifactId": "6f1c2a90-0000-5000-8000-000000000001",
+        "businessRef": "PO 1001/A"
+      },
+      "ctx": { "partners": { "to": { "code": "CORNER" } } },
+      "expect": "ORDER_CORNER_PO-1001-A.json"
+    },
+    {
+      "name": "without a business reference",
+      "file": {
+        "editype": "json",
+        "messageType": "acme_order_v1",
+        "artifactId": "6f1c2a90-0000-5000-8000-000000000002"
+      },
+      "ctx": { "partners": { "to": { "code": "CORNER" } } },
+      "expect": "ORDER_CORNER_6f1c2a90.json"
+    }
+  ]
+}

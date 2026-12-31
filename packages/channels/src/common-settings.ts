@@ -6,8 +6,16 @@ import { z } from 'zod';
 
 /** Which listed names a poll picks up: a glob on the file name, or a regular expression. */
 export const includeFilterSchema = z.strictObject({
-  kind: z.enum(['glob', 'regex']),
-  pattern: z.string().min(1).max(500),
+  kind: z
+    .enum(['glob', 'regex'])
+    .describe(
+      'How the pattern is read: glob (* any run of characters, ? one character, [abc] a class) or a regular expression.',
+    ),
+  pattern: z
+    .string()
+    .min(1)
+    .max(500)
+    .describe('Matched against the whole file name, case sensitive. Up to 500 characters.'),
 });
 export type IncludeFilter = z.infer<typeof includeFilterSchema>;
 
@@ -35,38 +43,63 @@ export const COMMON_INBOUND_DEFAULTS = {
 } as const;
 
 export const commonInboundShape = {
-  include: includeFilterSchema.optional(),
+  include: includeFilterSchema
+    .optional()
+    .describe('Which file names a poll picks up. Unset picks up every file.'),
   /** A file seen for the first time is picked up only when it is at least this old (Q-049). */
   minAgeSeconds: z
     .number()
     .int()
     .nonnegative()
     .max(86_400)
-    .default(COMMON_INBOUND_DEFAULTS.minAgeSeconds),
-  postAction: z.enum(POST_ACTIONS).default(COMMON_INBOUND_DEFAULTS.postAction),
+    .default(COMMON_INBOUND_DEFAULTS.minAgeSeconds)
+    .describe(
+      'Seconds a new file must have existed before it is picked up, so a file still being written is skipped. Default 60, at most 86400.',
+    ),
+  postAction: z
+    .enum(POST_ACTIONS)
+    .default(COMMON_INBOUND_DEFAULTS.postAction)
+    .describe(
+      'What happens to the remote file once it is stored: delete it, move it to the moveTo folder, or leave it and remember it. Nothing is touched before the store commits. Default leave.',
+    ),
   /** Remote folder for `postAction: move`. */
-  moveTo: z.string().min(1).max(1024).optional(),
+  moveTo: z
+    .string()
+    .min(1)
+    .max(1024)
+    .optional()
+    .describe(
+      'Remote folder a stored file is moved to. Required with post-action move, refused otherwise.',
+    ),
   maxFilesPerPoll: z
     .number()
     .int()
     .positive()
     .max(10_000)
-    .default(COMMON_INBOUND_DEFAULTS.maxFilesPerPoll),
+    .default(COMMON_INBOUND_DEFAULTS.maxFilesPerPoll)
+    .describe('Most files one poll picks up; the rest wait for the next poll. Default 100.'),
   /** Simultaneous downloads in one poll (REQ-CH-007, Q-049). */
   maxConcurrency: z
     .number()
     .int()
     .positive()
     .max(32)
-    .default(COMMON_INBOUND_DEFAULTS.maxConcurrency),
-  duplicatePolicy: z.enum(DUPLICATE_POLICIES).default(COMMON_INBOUND_DEFAULTS.duplicatePolicy),
+    .default(COMMON_INBOUND_DEFAULTS.maxConcurrency)
+    .describe('Files one poll downloads at the same time. Default 4, at most 32.'),
+  duplicatePolicy: z
+    .enum(DUPLICATE_POLICIES)
+    .default(COMMON_INBOUND_DEFAULTS.duplicatePolicy)
+    .describe(
+      'What happens to a duplicate file (same channel, name and SHA-256 within the duplicate window): skip it, fail it with DUPLICATE_FILE, or allow it. Default error.',
+    ),
   /** The same name and bytes on the channel within this many days is a duplicate (REQ-CH-003). */
   duplicateWindowDays: z
     .number()
     .int()
     .positive()
     .max(365)
-    .default(COMMON_INBOUND_DEFAULTS.duplicateWindowDays),
+    .default(COMMON_INBOUND_DEFAULTS.duplicateWindowDays)
+    .describe('Days a received file counts for duplicate detection. Default 30, at most 365.'),
 };
 
 export interface CommonInboundSettings {
@@ -132,7 +165,11 @@ export function parseCommonInboundSettings(settings: unknown): CommonInboundSett
 
 export const commonOutboundShape = {
   /** A hook that names the outbound file (CR-030 decision 4, SPEC-Q-385); WP-319 calls it. */
-  filenameHook: hookReferenceSchema.optional(),
+  filenameHook: hookReferenceSchema
+    .optional()
+    .describe(
+      "A hook script that names the outbound file, in place of the channel's filename template (REQ-CH-001).",
+    ),
 };
 
 export interface CommonOutboundSettings {

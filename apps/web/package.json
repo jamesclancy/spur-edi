@@ -22,6 +22,7 @@
     "@spur/cli": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edifact-directory": "workspace:*",
+    "@spur/form-schemas": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/mapping-graph": "workspace:*",
     "@spur/ui": "workspace:*",

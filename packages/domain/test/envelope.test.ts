@@ -8,6 +8,7 @@ import {
   TRADACOMS_TRANSMISSION_MAX,
   tradacomsProfileSchema,
   x12EnvelopeSettingsSchema,
+  x12FunctionalId,
 } from '../src/config/envelope.ts';
 import { findSecretKeys } from '../src/config/secrets.ts';
 
@@ -344,11 +345,14 @@ describe('wrap-around limits and functional ids (Q-274 points 2 and 3)', () => {
   it.each([
     [{ '85': 'PR' }],
     [{ '8555': 'PR' }],
-    [{ ABC: 'PR' }],
+    [{ zz1: 'ZZ' }],
+    [{ 'Z-1': 'ZZ' }],
+    [{ ZZ: 'ZZ' }],
     [{ '855': 'pr' }],
     [{ '855': 'P' }],
     [{ '855': 'PRX' }],
-    [{ '855': 'P1' }],
+    [{ '855': 'P-' }],
+    [{ ZZ1: 'FA' }],
     [{ '850': 'PO' }],
     [{ '810': 'XX' }],
     [{ '856': 'SH' }],
@@ -357,6 +361,50 @@ describe('wrap-around limits and functional ids (Q-274 points 2 and 3)', () => {
   ])('REQ-ENV-001 Q-274 Q-335 AC2 functionalIds %j is refused', (ids) => {
     expect(complete({ ...X12, functionalIds: ids })).toBe(false);
     expect(layer({ editype: 'x12', functionalIds: ids })).toBe(false);
+  });
+
+  it('WP-909a AC1 REQ-ENV-001 Q-1181 Q-1193 an invented set id and a GS01 with a digit parse', () => {
+    const ids = { ZZ1: 'ZZ', '855': 'P1' };
+    const x12 = { ...X12, functionalIds: ids };
+    expect(completeEnvelopeSettingsSchema.parse(x12)).toEqual(x12);
+    expect(layer({ editype: 'x12', functionalIds: ids })).toBe(true);
+  });
+
+  it('WP-909a AC1 Q-1193 GS01 FA is refused and named in the issue', () => {
+    const parsed = completeEnvelopeSettingsSchema.safeParse({
+      ...X12,
+      functionalIds: { ZZ1: 'FA' },
+    });
+    expect(parsed.error?.issues).toMatchObject([{ path: ['functionalIds', 'ZZ1'] }]);
+  });
+
+  it('WP-909a AC2 REQ-ENV-005 a layer without functionalIds inherits them; one with them replaces them', () => {
+    const lower = { ...X12, functionalIds: { ZZ1: 'ZZ', '855': 'PR' } };
+    expect(resolveEnvelopeSettings(lower, null, { editype: 'x12', senderId: 'OTHER' })).toEqual({
+      ...lower,
+      senderId: 'OTHER',
+    });
+    const replaced = resolveEnvelopeSettings(lower, null, {
+      editype: 'x12',
+      functionalIds: { ZZ1: 'Z9' },
+    });
+    expect(replaced).toEqual({ ...X12, functionalIds: { ZZ1: 'Z9' } });
+    expect(complete(replaced)).toBe(true);
+  });
+
+  it('WP-909a AC3 REQ-ENV-001 x12FunctionalId: the profile entry, then the derived id, else undefined', () => {
+    const ids = { ZZ1: 'ZZ', '855': 'PR' };
+    expect(x12FunctionalId('ZZ1', ids)).toBe('ZZ');
+    expect(x12FunctionalId('855', ids)).toBe('PR');
+    expect(x12FunctionalId('850', ids)).toBe('PO');
+    expect(x12FunctionalId('810', undefined)).toBe('IN');
+    expect(x12FunctionalId('856', {})).toBe('SH');
+    expect(x12FunctionalId('997', ids)).toBe('FA');
+    expect(x12FunctionalId('999', ids)).toBe('FA');
+    expect(x12FunctionalId('ZZ1', undefined)).toBeUndefined();
+    expect(x12FunctionalId('860', ids)).toBeUndefined();
+    expect(x12FunctionalId(undefined, ids)).toBeUndefined();
+    expect(x12FunctionalId('toString', ids)).toBeUndefined();
   });
 
   it('REQ-ENV-001 Q-335 AC2 a derived key names its transaction set in the issue', () => {

@@ -26,42 +26,83 @@ const PEM_CERTIFICATE =
 const FINGERPRINT = /^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{64}$/;
 
 const baseShape = {
-  host: z.string().min(1).max(253),
+  host: z
+    .string()
+    .min(1)
+    .max(253)
+    .describe(
+      'Host name or IP address of the partner FTP server. A destination inside the deployment is refused (REQ-CH-013).',
+    ),
   /** Control port; defaults to 21, or 990 for implicit TLS. */
-  port: z.number().int().min(1).max(65_535).optional(),
-  username: z.string().min(1).max(256),
+  port: z
+    .number()
+    .int()
+    .min(1)
+    .max(65_535)
+    .optional()
+    .describe(
+      'TCP control port. Unset means 21, or 990 with implicit TLS. Passive mode is always used.',
+    ),
+  username: z.string().min(1).max(256).describe('User name of the FTP account.'),
   /** Limit for connecting and for each command or transfer without progress. */
-  timeoutMs: z.number().int().min(1_000).max(300_000).default(FTP_DEFAULT_TIMEOUT_MS),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(1_000)
+    .max(300_000)
+    .default(FTP_DEFAULT_TIMEOUT_MS)
+    .describe(
+      'Milliseconds allowed for connecting, and for each command or transfer to make progress. Default 30000.',
+    ),
 };
 
 const tlsShape = {
-  tlsMode: z.enum(['explicit', 'implicit']),
+  tlsMode: z
+    .enum(['explicit', 'implicit'])
+    .describe(
+      'explicit upgrades the plain control connection with AUTH TLS; implicit starts with TLS, usually on port 990.',
+    ),
   minTlsVersion: z
     .enum(FTPS_TLS_VERSIONS, {
       error: 'minTlsVersion must be TLSv1.2 or TLSv1.3 (REQ-SEC-004)',
     })
-    .default('TLSv1.2'),
+    .default('TLSv1.2')
+    .describe('Lowest TLS version accepted: TLSv1.2 or TLSv1.3. Default TLSv1.2.'),
   /** PEM CA certificate (a public value) trusted instead of the system roots. */
   caCertificate: z
     .string()
     .max(65_536)
     .regex(PEM_CERTIFICATE, 'caCertificate must be a PEM certificate')
-    .optional(),
+    .optional()
+    .describe(
+      'PEM CA certificate trusted in place of the system roots, for a server with a private CA. A public value, not a secret.',
+    ),
   /** SHA-256 fingerprints; when set, the leaf certificate must match one (REQ-CH-006). */
   certificateFingerprints: z
     .array(z.string().regex(FINGERPRINT, 'Expected a SHA-256 fingerprint'))
     .min(1)
     .max(10)
-    .optional(),
+    .optional()
+    .describe(
+      'Pinned SHA-256 fingerprints of the server certificate, 64 hex digits, plain or in colon-separated pairs; 1 to 10. When set, the certificate must match one (REQ-CH-006).',
+    ),
 };
 
-const inboundShape = { ...baseShape, inboundPath: remotePath };
+const inboundShape = {
+  ...baseShape,
+  inboundPath: remotePath.describe('Remote folder the poll lists. Subfolders are not read.'),
+};
 const outboundShape = {
   ...commonOutboundShape,
   ...baseShape,
-  outboundPath: remotePath,
+  outboundPath: remotePath.describe('Remote folder outbound files are uploaded to.'),
   /** Upload to a temporary name, then RNFR/RNTO to the final name (REQ-CH-001). */
-  supportsRename: z.boolean().default(true),
+  supportsRename: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Upload to a temporary name, then rename to the final name (REQ-CH-001). Turn off for a server that refuses renames. Default on.',
+    ),
 };
 
 export const ftpInboundSettingsSchema = inboundSettingsSchema(inboundShape);

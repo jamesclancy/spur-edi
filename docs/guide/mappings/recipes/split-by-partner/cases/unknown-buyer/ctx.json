@@ -1,0 +1,11 @@
+{
+  "codeLists": {
+    "BUYER_PARTNER": {
+      "columns": ["partner"],
+      "entries": {
+        "Corner Shop": { "partner": "CORNER" },
+        "Hilltop Stores": { "partner": "HILLTOP" }
+      }
+    }
+  }
+}

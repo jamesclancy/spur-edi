@@ -25,17 +25,28 @@ export const sesInInboundSettingsSchema = inboundSettingsSchema({
     .min(1)
     .max(1024)
     .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'Not a valid key prefix')
-    .optional(),
+    .optional()
+    .describe(
+      'Key prefix in the inbox bucket that the receipt rule writes raw messages under. Set this or folder.',
+    ),
   /** Local twin only: an absolute folder of raw messages. */
   folder: z
     .string()
     .min(1)
     .max(4096)
     .refine((p) => isAbsolute(p) && !p.includes('\0'), 'The folder must be an absolute path')
-    .optional(),
+    .optional()
+    .describe(
+      'Local development only: absolute path of a folder of raw messages, read in place of the inbox bucket. Set this or inboxPrefix.',
+    ),
   /** When set, mail from any other sender is skipped and remembered. */
   allowedSenders: allowedSendersSchema.optional(),
-  postAction: z.enum(['delete', 'leave']).default('leave'),
+  postAction: z
+    .enum(['delete', 'leave'])
+    .default('leave')
+    .describe(
+      'What happens to a raw message once all its attachments are stored: delete it, or leave it and remember it. Default leave.',
+    ),
 }).superRefine((value, ctx) => {
   if ((value.inboxPrefix === undefined) === (value.folder === undefined)) {
     ctx.addIssue({ code: 'custom', path: ['inboxPrefix'], message: 'Set inboxPrefix or folder' });

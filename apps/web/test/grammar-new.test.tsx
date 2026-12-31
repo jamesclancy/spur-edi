@@ -237,6 +237,8 @@ describe('WP-825 New grammar action (REQ-WEB-011)', () => {
     // Parsing the file sent nothing.
     expect(requests.length).toBe(before);
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
+    // The template defines code lists, so the result step offers them first (WP-916).
+    await user.click(await within(dialog).findByRole('button', { name: 'Open the draft' }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/t/acme/config/grammars/${NEW_ID}`));
 
     const sent = requests.slice(before);

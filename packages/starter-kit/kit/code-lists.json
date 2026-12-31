@@ -1,0 +1,12 @@
+[
+  {
+    "code": "KIT-ITEMS",
+    "columns": ["item"],
+    "entries": [
+      { "key": "S-100", "values": { "item": "KIT-0100" } },
+      { "key": "S-200", "values": { "item": "KIT-0200" } },
+      { "key": "S-300", "values": { "item": "KIT-0300" } }
+    ],
+    "name": "Kit South item numbers to ours"
+  }
+]

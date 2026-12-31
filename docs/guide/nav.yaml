@@ -12,6 +12,14 @@ sections:
   - title: Channels
     pages:
       - channels/index.md
+      - channels/s3.md
+      - channels/localdir.md
+      - channels/sftp.md
+      - channels/ftp.md
+      - channels/http.md
+      - channels/mail.md
+      - channels/as2.md
+      - channels/database.md
   - title: Envelopes and acknowledgements
     pages:
       - envelopes.md
@@ -20,6 +28,16 @@ sections:
     pages:
       - mappings/index.md
       - mappings/visual.md
+      - mappings/recipes/header-and-lines/index.md
+      - mappings/recipes/required-and-defaults/index.md
+      - mappings/recipes/dates-and-decimals/index.md
+      - mappings/recipes/code-lists/index.md
+      - mappings/recipes/counters/index.md
+      - mappings/recipes/state-store/index.md
+      - mappings/recipes/split-by-partner/index.md
+      - mappings/recipes/skip-and-fail/index.md
+      - mappings/recipes/chaining/index.md
+      - mappings/recipes/lib-and-hooks/index.md
   - title: Grammars
     pages:
       - grammars/index.md
@@ -44,3 +62,19 @@ sections:
   - title: Reference
     pages:
       - reference/index.md
+      - reference/channels/as2.md
+      - reference/channels/database.md
+      - reference/channels/ftp.md
+      - reference/channels/ftps.md
+      - reference/channels/http-in.md
+      - reference/channels/http-out.md
+      - reference/channels/imap.md
+      - reference/channels/localdir.md
+      - reference/channels/pop3.md
+      - reference/channels/s3.md
+      - reference/channels/ses-in.md
+      - reference/channels/sftp.md
+      - reference/channels/smtp.md
+      - reference/envelopes.md
+      - reference/partner-attributes.md
+      - reference/errors.md
