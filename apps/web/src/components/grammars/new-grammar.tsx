@@ -1,4 +1,5 @@
 'use client';
+import type { GeneratedCodeList } from '@spur/grammar';
 import {
   Button,
   DialogClose,
@@ -8,6 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
   Input,
+  useCan,
 } from '@spur/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -26,6 +28,7 @@ import {
 import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
+import { SaveCodeLists } from './save-code-lists';
 
 type Mode = 'blank' | 'copy' | 'import';
 
@@ -47,6 +50,13 @@ const MODES: { id: Mode; label: string }[] = [
 
 const errorText = (e: SaveError) => `${e.code}: ${e.message}`;
 
+/** A draft saved from a template that defines code lists: the dialog's result step (WP-916). */
+interface SavedImport {
+  id: string;
+  label: string;
+  codeLists: GeneratedCodeList[];
+}
+
 /**
  * "New grammar" on the grammar list (WP-825, REQ-WEB-011): a blank grammar, a copy, or an X12
  * template imported in the browser, saved as a draft through `saveGrammarDraft`; the editor then
@@ -65,6 +75,11 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
   const [template, setTemplate] = useState<TemplateImport | null>(null);
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [errors, setErrors] = useState<SaveError[]>([]);
+  const [saved, setSaved] = useState<SavedImport | null>(null);
+  const openDraft = (id: string) => {
+    setOpen(false);
+    router.push(`/t/${tenant}/config/grammars/${id}`);
+  };
   const save = useMutation({
     mutationFn: async (): Promise<SaveError[]> => {
       const input = await draftInput();
@@ -73,8 +88,15 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
       const { grammar, errors: userErrors } = result.saveGrammarDraft;
       if (userErrors.length === 0 && grammar) {
         await queryClient.invalidateQueries({ queryKey: ['grammars', tenant] });
-        setOpen(false);
-        router.push(`/t/${tenant}/config/grammars/${grammar.id}`);
+        if (mode === 'import' && template?.ok === true && template.codeLists.length > 0) {
+          // The result step: the template's code lists can be saved too before the editor opens.
+          const { messageType, version } = template.grammar;
+          setSaved({
+            id: grammar.id,
+            label: `x12 ${messageType} v${version}`,
+            codeLists: template.codeLists,
+          });
+        } else openDraft(grammar.id);
       }
       return userErrors;
     },
@@ -89,6 +111,7 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
     setTemplate(null);
     setFileNote(null);
     setErrors([]);
+    setSaved(null);
     save.reset();
   };
 
@@ -171,116 +194,147 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
         <DialogDescription className="mt-2 text-sm">
           Saves a draft and opens it in the grammar editor. The server numbers the version.
         </DialogDescription>
-        <form onSubmit={onSubmit} className="mt-3 flex flex-col gap-3">
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">Start from</legend>
-            {MODES.map((m) => (
-              <label key={m.id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="radio"
-                  name={`${ids}-mode`}
-                  value={m.id}
-                  checked={mode === m.id}
-                  onChange={() => {
-                    setMode(m.id);
-                    setErrors([]);
-                  }}
-                />
-                {m.label}
+        {saved ? (
+          <DraftSaved saved={saved} onOpen={() => openDraft(saved.id)} />
+        ) : (
+          <form onSubmit={onSubmit} className="mt-3 flex flex-col gap-3">
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-medium">Start from</legend>
+              {MODES.map((m) => (
+                <label key={m.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name={`${ids}-mode`}
+                    value={m.id}
+                    checked={mode === m.id}
+                    onChange={() => {
+                      setMode(m.id);
+                      setErrors([]);
+                    }}
+                  />
+                  {m.label}
+                </label>
+              ))}
+            </fieldset>
+
+            {mode === 'blank' && (
+              <label className="flex flex-col gap-1 text-sm">
+                Editype
+                <select
+                  className="rounded border border-border bg-bg px-2 py-1"
+                  value={editype}
+                  onChange={(e) => setEditype(e.target.value as Editype)}
+                >
+                  {EDITYPES.map((e) => (
+                    <option key={e} value={e}>
+                      {editypeLabel(e.toLowerCase())}
+                    </option>
+                  ))}
+                </select>
               </label>
-            ))}
-          </fieldset>
+            )}
 
-          {mode === 'blank' && (
-            <label className="flex flex-col gap-1 text-sm">
-              Editype
-              <select
-                className="rounded border border-border bg-bg px-2 py-1"
-                value={editype}
-                onChange={(e) => setEditype(e.target.value as Editype)}
-              >
-                {EDITYPES.map((e) => (
-                  <option key={e} value={e}>
-                    {editypeLabel(e.toLowerCase())}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+            {mode === 'copy' && (
+              <label className="flex flex-col gap-1 text-sm">
+                Grammar to copy
+                <select
+                  className="rounded border border-border bg-bg px-2 py-1"
+                  value={sourceId}
+                  onChange={(e) => {
+                    setSourceId(e.target.value);
+                    const source = grammars.find((g) => g.id === e.target.value);
+                    if (source && messageType.trim() === '') setMessageType(source.messageType);
+                  }}
+                >
+                  <option value="">Choose a grammar</option>
+                  {grammars.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {`${g.editype.toLowerCase()} ${g.messageType} v${g.version} (${g.status.toLowerCase()}${g.shared ? ', shared pack' : ''})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
-          {mode === 'copy' && (
-            <label className="flex flex-col gap-1 text-sm">
-              Grammar to copy
-              <select
-                className="rounded border border-border bg-bg px-2 py-1"
-                value={sourceId}
-                onChange={(e) => {
-                  setSourceId(e.target.value);
-                  const source = grammars.find((g) => g.id === e.target.value);
-                  if (source && messageType.trim() === '') setMessageType(source.messageType);
-                }}
-              >
-                <option value="">Choose a grammar</option>
-                {grammars.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {`${g.editype.toLowerCase()} ${g.messageType} v${g.version} (${g.status.toLowerCase()}${g.shared ? ', shared pack' : ''})`}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+            {mode === 'import' && (
+              <ImportFields template={template} fileNote={fileNote} onFile={onFile} />
+            )}
 
-          {mode === 'import' && (
-            <ImportFields template={template} fileNote={fileNote} onFile={onFile} />
-          )}
+            {needsName && (
+              <div className="flex flex-col gap-1 text-sm">
+                <label htmlFor={typeId}>Message type</label>
+                <Input
+                  id={typeId}
+                  value={messageType}
+                  onChange={(e) => setMessageType(e.target.value)}
+                  aria-invalid={split.messageType.length > 0 || undefined}
+                  aria-describedby={split.messageType.length > 0 ? typeErrId : undefined}
+                />
+                {split.messageType.length > 0 && (
+                  <p id={typeErrId} className="text-sm">
+                    {split.messageType.map(errorText).join(' ')}
+                  </p>
+                )}
+              </div>
+            )}
 
-          {needsName && (
-            <div className="flex flex-col gap-1 text-sm">
-              <label htmlFor={typeId}>Message type</label>
-              <Input
-                id={typeId}
-                value={messageType}
-                onChange={(e) => setMessageType(e.target.value)}
-                aria-invalid={split.messageType.length > 0 || undefined}
-                aria-describedby={split.messageType.length > 0 ? typeErrId : undefined}
-              />
-              {split.messageType.length > 0 && (
-                <p id={typeErrId} className="text-sm">
-                  {split.messageType.map(errorText).join(' ')}
-                </p>
-              )}
+            {save.isError && (
+              <p role="alert" className="text-sm">
+                Saving failed: {save.error.message}
+              </p>
+            )}
+            {errors.length > 0 && (
+              <div role="alert" className="text-sm">
+                <p>The draft was not saved:</p>
+                <ul className="list-disc pl-5">
+                  {(needsName ? split.other : errors).map((e, i) => (
+                    <li key={i}>
+                      {errorText(e)}
+                      {e.field?.length ? ` (${e.field.join('.')})` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="mt-1 flex justify-end gap-2">
+              <DialogClose asChild>
+                <Button variant="secondary">Cancel</Button>
+              </DialogClose>
+              <Button type="submit" disabled={!ready || save.isPending}>
+                Create draft
+              </Button>
             </div>
-          )}
-
-          {save.isError && (
-            <p role="alert" className="text-sm">
-              Saving failed: {save.error.message}
-            </p>
-          )}
-          {errors.length > 0 && (
-            <div role="alert" className="text-sm">
-              <p>The draft was not saved:</p>
-              <ul className="list-disc pl-5">
-                {(needsName ? split.other : errors).map((e, i) => (
-                  <li key={i}>
-                    {errorText(e)}
-                    {e.field?.length ? ` (${e.field.join('.')})` : ''}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <div className="mt-1 flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button variant="secondary">Cancel</Button>
-            </DialogClose>
-            <Button type="submit" disabled={!ready || save.isPending}>
-              Create draft
-            </Button>
-          </div>
-        </form>
+          </form>
+        )}
       </DialogContent>
     </DialogRoot>
+  );
+}
+
+/** The code lists of a template, by code. */
+const listNames = (lists: readonly GeneratedCodeList[]) =>
+  `${lists.length} code list${lists.length === 1 ? '' : 's'} (${lists.map((l) => l.code).join(', ')})`;
+
+/**
+ * The result step of an import whose template defines code lists (WP-916): the draft is saved;
+ * a Developer or Admin may also save the code lists (REQ-CL-001, REQ-WEB-004), then open the draft.
+ */
+function DraftSaved({ saved, onOpen }: { saved: SavedImport; onOpen: () => void }) {
+  const canSaveLists = useCan('editCodeList');
+  return (
+    <div className="mt-3 flex flex-col gap-3 text-sm">
+      <p role="status">Draft saved: {saved.label}.</p>
+      <p>
+        The template also defines {listNames(saved.codeLists)}. They are not part of the draft
+        {canSaveLists
+          ? '; save them to the tenant here, or later on the Code lists screen.'
+          : ': create them on the Code lists screen.'}
+      </p>
+      {canSaveLists && <SaveCodeLists lists={saved.codeLists} />}
+      <div className="mt-1 flex justify-end gap-2">
+        <Button onClick={onOpen}>Open the draft</Button>
+      </div>
+    </div>
   );
 }
 
@@ -335,12 +389,11 @@ function ImportFields({
             {template.grammar.title ? `, ${template.grammar.title}` : ''}.
           </p>
           {template.codeLists.length > 0 && (
-            // SPEC-Q-1103: the draft holds the grammar only; code lists are saved on their screen.
+            // SPEC-Q-1103: the draft holds the grammar only; WP-916 offers the code lists once it is
+            // saved, or they are created on the Code lists screen.
             <p>
-              The template also defines {template.codeLists.length} code list
-              {template.codeLists.length === 1 ? '' : 's'} (
-              {template.codeLists.map((l) => l.code).join(', ')}). They are not saved with the
-              draft: create them on the Code lists screen.
+              The template also defines {listNames(template.codeLists)}. They are not saved with the
+              draft; the next step can save them, or create them on the Code lists screen.
             </p>
           )}
         </div>
