@@ -5,6 +5,8 @@
 > Amended by CR-065 (approved 2026-12-27; applied 2026-12-27), with the spec owner's decisions on Q-891 and Q-892 of the same day: twin values from the target, status faults, `s3` and `as2` twins and reads on `--target aws`, clean-up and the offline check.
 >
 > Amended by CR-065 Amendment 1 (approved 2026-12-27; applied 2026-12-27): `s3` credential tokens.
+>
+> Amended by CR-093 (approved by the spec owner on 2026-12-28, include MCP; applied 2026-12-30): holdout set E for Gate G7, with webhook subscriptions and `expect.webhooks`, `sync` steps and `mcp` steps.
 
 Spec refs: section 1 rule 4; section 17 "Holdout scenarios", "Phase gates"; section 3 "Config bundle"; WP-522 (bundle format); WP-314 (the runner); Q-253.
 
@@ -15,7 +17,7 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 ```text
 <scenario root>/
   sets/
-    A/                         one folder per holdout set: A (P3), B (P4), C (P5), D (P6)
+    A/                         one folder per holdout set: A (P3), B (P4), C (P5), D (P6), E (P8)
       <scenario-name>/         one folder per scenario; the folder name is the scenario's name
         scenario.json          the manifest (below)
         bundle.zip             config bundle in the WP-522 export format
@@ -62,7 +64,7 @@ Holdout scenarios live in the separate `spur-holdout` repository, which only the
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Manifest format version. This version is `1`. |
-| `set` | yes | `A`, `B`, `C` or `D`; must equal the parent folder. |
+| `set` | yes | `A`, `B`, `C` or `D`; must equal the parent folder. Format 2 may also give `E` (CR-093). |
 | `tags` | yes | Exactly one of `critical` or `standard` (section 17). |
 | `description` | yes | One line. Shown in the report, so it must not quote payload content. |
 | `bundle` | yes | The config bundle, applied to a fresh tenant before the scenario runs. |
@@ -82,6 +84,49 @@ drop step was answered with (CR-037 section 7, `from.drop`). A literal id, or a 
 defined before the `match` that uses it, is refused at load (exit 2), so scenarios never hold ids
 (choice 7). Format 1 has no `id` field. The report shows the field as `id=(captured)`, never its
 value.
+
+## Set E: webhooks, synchronous calls and MCP (CR-093)
+
+Gate G7 judges the P8 behaviour an outside system sees. These additions are format 2 only; format 1
+and existing format 2 manifests keep their meaning.
+
+1. **Set E.** `set` may be `E` (format 2 only).
+2. **Webhook twin.** A bundle cannot carry webhook subscriptions (they are tenant settings, not bundle
+   items), so a format 2 manifest may give `webhooks`: a list of `{ "name", "events", "partnerCodes"?,
+   "messageTypes"? }`. Before the first step the runner creates each subscription through the API,
+   points it at the partner-simulator's webhook endpoint, keeps the returned secret in memory only,
+   and deletes the subscriptions when the scenario ends.
+3. **`expect.webhooks`.** A list of `{ "subscription", "match": { "event", "kind"?, "direction"?,
+   "filename"?, "businessRef"?, "messageType"?, "id"? }, "count"? }`: the twin must have received
+   matching events, each in a request whose signature verifies with the subscription's secret
+   (REQ-SEC-017). A request with a bad signature fails the scenario. Symptom names the subscription,
+   the event type and counts only.
+4. **`sync` step.** `{ "do": "sync", "endpoint": "validate" | "translate", "file", "grammar"? ,
+   "route"?, "as"?: "<role>", "expectStatus"?: 200, "expect"?: { "issues"?: [{ "code" }], "outputs"?:
+   [{ "file", "compare": "byte" | "semantic" }] } }`. Calls the endpoint with a key of the given role
+   (default `developer`) and compares the answer with the format 1 compare rules. Symptom names the step,
+   endpoint, status and codes only, never response content.
+5. **`mcp` step** (added by the spec owner's decision). The runner acts as a scripted MCP client, with
+   no assistant: `{ "do": "mcp", "tool": "<tool name>", "arguments": { ... }, "as": "<role>",
+   "transport"?: "stdio" | "http", "elicitation"?: "accept" | "decline" | "unsupported", "expect": {
+   "error"?: "<code>", "fields"?: { "<result field path>": "<value or {{capture:...}}>" },
+   "noPayload"?: true } }`.
+   - It starts the MCP server over stdio with a key of the given role (default `operator`), or uses the
+     hosted transport with a user token of that role when the target deployment turns it on
+     (`transport: "http"`; a scenario asking for it on a deployment without it fails at load, exit 2).
+   - It calls the named tool with the given arguments (substitution of captures as in section 7 of
+     CR-037), declaring elicitation support as `elicitation` says (default `unsupported`) and answering
+     an elicitation with accept or decline.
+   - Expectations: the tool result's error code, or matching result fields; refusal for a role below
+     the tool's minimum; a write tool refused when the client declares no elicitation support;
+     `noPayload` asserts that no payload field (tree, file content) appears in the result, used when the
+     tenant setting of CR-094 is off; and, for every `mcp` step, exactly one `mcp.tool_call` audit entry
+     for the call, read through the API.
+   - A manifest may give `tenantSettings: { "mcpPayloadAccess": true }`, which the runner sets through
+     the API before the first step.
+   - Symptoms name the step, the tool and codes only, never result content.
+
+Set E's gate is G7: 100% critical and 95% overall (section 17, CR-093 decision).
 
 ## Twin channels
 
@@ -172,7 +217,7 @@ A manifest may list extra ignored values per expected file with `ignore`, an arr
 ## Running
 
 - The runner takes the scenario root as an argument, `--scenarios <path>`, or from the `SPUR_HOLDOUT_DIR` environment variable. The path must be outside this repository; the runner refuses a path inside its own checkout.
-- `--set <A|B|C|D>` picks the set and `--target <local|aws>` the stack. `local` is the default; `aws` (staging) is for G6.
+- `--set <A|B|C|D|E>` picks the set and `--target <local|aws>` the stack. `local` is the default; `aws` (staging) is for G6.
 - Each scenario runs in its own fresh tenant. Scenarios of one set may run in parallel; scenarios never share a tenant.
 - **Every target refuses before setup.** A scenario that needs something the target cannot offer fails before its tenant is made.
 - **Offline check.** `spur-holdout check --scenarios <path> [--set <id>] --target <local|aws> [--target-config <file>]` loads the scenarios and the config, and lists, one line per scenario the target cannot run, `<set>/<name>: <reason>`, then a count line. It makes no network call, creates no tenant and runs nothing. The reasons are those `run` would fail the scenario's setup with. Exit code 0 when every scenario can run, 1 when one cannot, 2 for usage errors or an invalid scenario.
@@ -193,7 +238,7 @@ The runner prints, and writes as JSON with `--report <file>`, for each set:
 
 - total, passed and failed counts;
 - the pass rate overall and for `critical` scenarios;
-- whether the set meets its gate threshold (section 17: G3 and G4 100% critical and 95% overall, G5 100% critical, G6 100% critical and 98% overall).
+- whether the set meets its gate threshold (section 17: G3 and G4 100% critical and 95% overall, G5 100% critical, G6 100% critical and 98% overall, G7 for set E 100% critical and 95% overall).
 
 Each failure is reported by scenario name and symptom only, for example:
 - `retailco-orders-basic: expected outbound file on channel retail-out not found within 60 s`
@@ -206,7 +251,7 @@ Exit code 0 when every chosen set meets its threshold, 1 otherwise, 2 for usage 
 ## Choices made where section 17 is silent (approved 2026-12-23)
 
 1. One manifest file per scenario (`scenario.json`), JSON rather than YAML, with a `format` version.
-2. Sets as top-level folders `sets/A` to `sets/D`; the scenario name is its folder name.
+2. Sets as top-level folders `sets/A` to `sets/D`, and `sets/E` from CR-093; the scenario name is its folder name.
 3. Exactly one tag per scenario, `critical` or `standard`.
 4. The bundle is the WP-522 export zip, applied to a fresh tenant through preview and apply. Channel secrets, which bundles never carry, come from the manifest's `secrets` field, and only twin credentials go there.
 5. The semantic compare ignores control numbers and envelope dates and times, and compares counts. The per-editype rules are as listed above, plus `ignore` paths per expected file.

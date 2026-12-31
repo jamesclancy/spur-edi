@@ -3,6 +3,14 @@ import { randomUUID } from 'node:crypto';
 /** Path prefix of the capture area: any `POST` or `PUT` under it is recorded (WP-408b). */
 export const CAPTURE_PREFIX = '/capture/';
 
+/**
+ * Path prefix of the event webhook receiver (WP-837, CR-093 section 2): any `POST` under it is
+ * recorded with its headers and body, as the capture area records, and answered `200` at once, so
+ * a signed delivery can be checked later. Each holdout scenario posts under a path of its own and
+ * reads it back through `/_captures?prefix=`. Behaviours never apply here.
+ */
+export const EVENT_WEBHOOK_PREFIX = '/event-webhooks/';
+
 /** Control prefix of the read-back API; it does not start with the capture prefix. */
 export const CAPTURES_API = '/_captures';
 
