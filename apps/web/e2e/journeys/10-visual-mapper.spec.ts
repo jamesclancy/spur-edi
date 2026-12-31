@@ -433,7 +433,7 @@ test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag a
   const node = (name: string) => canvas.locator(`.react-flow__node[aria-label="${name}"]`);
   /** Picks up a palette function with the mouse and moves it until `to` shows, then over it. */
   const dragFunction = async (label: string, to: () => Locator) => {
-    const from = palette.getByRole('button', { name: `Drag ${label}` });
+    const from = palette.getByRole('button', { name: `Drag ${label}`, exact: true });
     await from.scrollIntoViewIfNeeded();
     const a = await from.boundingBox();
     if (!a) throw new Error(`no ${label} in the palette`);
