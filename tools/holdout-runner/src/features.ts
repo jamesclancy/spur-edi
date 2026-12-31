@@ -41,6 +41,13 @@ export const FEATURES = {
   /** WP-314o */
   'step clock': true,
   'step housekeeping': true,
+  /** WP-837 (CR-093 sections 2 to 4) */
+  webhooks: true,
+  'expect.webhooks': true,
+  'step sync': true,
+  /** WP-837b (CR-093 section 5) */
+  'step mcp': false,
+  tenantSettings: false,
 } satisfies Record<string, boolean>;
 export type Feature = keyof typeof FEATURES;
 
@@ -73,6 +80,9 @@ export function featuresOf(manifest: Manifest): Feature[] {
   expectFeatures(m.expect, used);
   if ((m.settleSeconds ?? 0) > 0) used.add('settleSeconds');
   if (m.exclusive === true) used.add('exclusive');
+  if (m.webhooks !== undefined) used.add('webhooks');
+  if (m.expect.webhooks !== undefined) used.add('expect.webhooks');
+  if (m.tenantSettings !== undefined) used.add('tenantSettings');
   if (m.tenant !== undefined) used.add('tenant.settings');
   for (const binding of Object.values(m.channels ?? {})) {
     if (binding.settings !== undefined) used.add('channels settings');

@@ -65,6 +65,7 @@ import {
   type TwinFolders,
   type TwinSecrets,
 } from './twins/index.ts';
+import { createWebhookTwin } from './twins/webhook.ts';
 
 /**
  * An artifact as the worker reads it, or the API on the `aws` target (WP-608d): the fields the
@@ -187,6 +188,11 @@ export interface LocalTargetOptions {
    * interrupted (the `aws` target, WP-608f deliverable 5). The local target has none.
    */
   closeTenant?: (tenant: ScenarioTenant) => TenantCloser;
+  /**
+   * Base URL of the partner simulator whose event webhook receiver is the webhook twin (WP-837,
+   * CR-093 section 2). Without it a scenario with `webhooks` cannot run.
+   */
+  webhookTwinUrl?: string;
   /** The `aws` rules for a resolved `{twin.accessKeyId}` (CR-065 Amendment 1); none on local. */
   checkS3AccessKeyId?: (accessKeyId: string) => string | undefined;
 }
@@ -349,7 +355,12 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     new SetupError('the run was interrupted before the scenario started');
   return {
     kind,
-    profile: { kind, twins: twinDrivers, values: twinValues },
+    profile: {
+      kind,
+      twins: twinDrivers,
+      values: twinValues,
+      ...(options.webhookTwinUrl === undefined ? {} : { webhooks: true }),
+    },
     scrub: (text) => scrubber.scrub(text),
     async open(setup: ScenarioSetup): Promise<Session> {
       if (closed) throw refuseClosed();
@@ -782,18 +793,59 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
     let advancedMs = 0;
     const housekeeping = stack.housekeeping?.bind(stack);
     let sessionClosing: Promise<{ cleanup: string[] } | undefined> | undefined;
+    const keyOf = async (role: Role): Promise<string> => {
+      const key =
+        role === 'admin' ? created.key : (created.keys?.[role] ?? (await created.roleKey?.(role)));
+      if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
+      scrubber.add(key);
+      return key;
+    };
     const session: Session = {
       tenantId,
       apiBase: stack.apiBase,
       signal,
       ...(created.slug === undefined ? {} : { tenantSlug: created.slug }),
+      // WP-837: the scenario's own paths on the webhook twin (CR-093 section 2).
+      ...(options.webhookTwinUrl === undefined
+        ? {}
+        : {
+            webhooks: createWebhookTwin({
+              twinUrl: options.webhookTwinUrl,
+              scenario: token,
+              fetch: fetchFn,
+              bounds: { timeoutMs },
+            }),
+          }),
+      // WP-837: REQ-API-015 on the scenario's API, the tenant named by slug (or id).
+      async sync(role, endpoint, query, body) {
+        const key = await keyOf(role);
+        const tenant = encodeURIComponent(created.slug ?? tenantId);
+        const url = `${new URL(stack.apiUrl).origin}/sync/${tenant}/${endpoint}?${new URLSearchParams(query)}`;
+        const what = `the ${endpoint} call`;
+        return bounded(
+          what,
+          { timeoutMs, signal: signal.aborted ? undefined : signal },
+          async (s) => {
+            let response: Response;
+            try {
+              response = await fetchFn(url, {
+                method: 'POST',
+                headers: {
+                  authorization: `Bearer ${key}`,
+                  'content-type': 'application/octet-stream',
+                },
+                body: body as Uint8Array<ArrayBuffer>,
+                signal: s,
+              });
+            } catch {
+              throw new SetupError(`the API did not answer ${what}`);
+            }
+            return { status: response.status, body: await response.json().catch(() => undefined) };
+          },
+        );
+      },
       async graphql(role, query, variables) {
-        const key =
-          role === 'admin'
-            ? created.key
-            : (created.keys?.[role] ?? (await created.roleKey?.(role)));
-        if (key === undefined) throw new SetupError(`the scenario tenant has no ${role} key`);
-        scrubber.add(key);
+        const key = await keyOf(role);
         return graphqlAnswer(stack.apiUrl, key, query, variables, fetchFn, options.persisted, {
           timeoutMs,
           // Started after the close: bounded by the timeout only, as a call before it was.
@@ -983,6 +1035,7 @@ export function createLocalTarget(options: LocalTargetOptions): Target {
 /** What a scenario reads or does through its session: each ends when the session closes. */
 const SESSION_CALLS = [
   'graphql',
+  'sync',
   'drop',
   'dropAnswered',
   'outbound',

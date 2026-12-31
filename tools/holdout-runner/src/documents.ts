@@ -142,6 +142,34 @@ export const ACTION_DOCUMENTS: readonly string[] = [
   CHANNEL_IDS,
 ];
 
+// The webhook subscriptions of set E (CR-093 section 2, WP-837): made, pointed at the webhook
+// twin and given a secret before the first step, deleted when the scenario ends.
+
+/** The tenant's partners by code, for a subscription's `partnerCodes`. */
+export const PARTNER_IDS = `query HoldoutPartners($after: String) {
+  partners(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    edges { node { id code } }
+  }
+}`;
+
+export const WEBHOOK_CREATE = `mutation HoldoutWebhookCreate($input: WebhookSubscriptionInput!) {
+  upsertWebhookSubscription(input: $input) { subscription { id } errors { code field } }
+}`;
+
+export const WEBHOOK_URL = `mutation HoldoutWebhookUrl($id: ID!, $url: String!) {
+  setWebhookUrl(id: $id, url: $url) { subscription { id } errors { code field } }
+}`;
+
+/** The secret shows in this answer only (Q-962); the runner keeps it in memory. */
+export const WEBHOOK_SECRET = `mutation HoldoutWebhookSecret($id: ID!) {
+  rotateWebhookSecret(id: $id) { secret errors { code field } }
+}`;
+
+export const WEBHOOK_DELETE = `mutation HoldoutWebhookDelete($id: ID!) {
+  deleteWebhookSubscription(id: $id) { deletedId errors { code field } }
+}`;
+
 export const DOCUMENTS: readonly string[] = [
   UPLOAD,
   PREVIEW,
@@ -159,6 +187,11 @@ export const DOCUMENTS: readonly string[] = [
   REVOKE_KEY,
   RUNS,
   ...ACTION_DOCUMENTS,
+  PARTNER_IDS,
+  WEBHOOK_CREATE,
+  WEBHOOK_URL,
+  WEBHOOK_SECRET,
+  WEBHOOK_DELETE,
 ];
 
 /** `sha256:<hex>` of a document's text, the id the API's manifests are keyed by (Q-581). */

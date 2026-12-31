@@ -129,6 +129,34 @@ export interface GraphqlAnswer {
   errors: string[];
 }
 
+/** One request the webhook twin received (CR-093 section 2). Kept in memory, never printed. */
+export interface WebhookRequest {
+  /** Header names lower-cased. */
+  headers: Readonly<Record<string, string>>;
+  body: Uint8Array;
+  /** When the twin received it, milliseconds since the epoch. */
+  receivedAt: number;
+}
+
+/**
+ * The scenario's own paths on the partner-simulator's webhook receiver (WP-837): one per
+ * subscription, by its position in the manifest's `webhooks`.
+ */
+export interface WebhookTwin {
+  /** The URL subscription `index` is pointed at. Never printed. */
+  url(index: number): string;
+  /** What subscription `index`'s path received, oldest first. */
+  received(index: number): Promise<WebhookRequest[]>;
+  /** Forgets every request of the scenario's paths. */
+  clear(): Promise<void>;
+}
+
+/** What a synchronous endpoint answered (REQ-API-015): its status and JSON body, never printed. */
+export interface SyncAnswer {
+  status: number;
+  body: unknown;
+}
+
 /** One scenario's fresh tenant on a stack, with its twins. */
 export interface Session {
   readonly tenantId: string;
@@ -180,6 +208,19 @@ export interface Session {
    */
   graphql?(role: Role, query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer>;
   /**
+   * Calls `POST /sync/{tenant}/<endpoint>` of the scenario's API with `role`'s key, `query` as the
+   * query string and `body` as the raw body (REQ-API-015, CR-093 section 4). Absent on a target
+   * that cannot call it.
+   */
+  sync?(
+    role: Role,
+    endpoint: 'validate' | 'translate',
+    query: Readonly<Record<string, string>>,
+    body: Uint8Array,
+  ): Promise<SyncAnswer>;
+  /** The webhook twin (CR-093 section 2); absent on a target without one. */
+  readonly webhooks?: WebhookTwin;
+  /**
    * Starts or clears a fault (CR-037 section 11, WP-314n) in this scenario only. Absent on a target
    * without faults. Every fault ends when the session closes.
    */
@@ -211,6 +252,8 @@ export interface TargetProfile {
   kind: 'local' | 'aws';
   twins: TwinDrivers;
   values: Readonly<Record<string, TwinValues>>;
+  /** True when the target has a webhook twin for `webhooks` (CR-093 section 2, WP-837). */
+  webhooks?: boolean;
   /** Observations this target cannot read with its config (`aws` without `archives`, WP-608g). */
   unreadable?: readonly ('runs' | 'channels' | 'archives')[];
 }

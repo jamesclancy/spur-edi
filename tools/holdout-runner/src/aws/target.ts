@@ -283,6 +283,8 @@ export function createAwsTarget(options: AwsTargetOptions): Target {
           ),
         }),
     twinValues,
+    // WP-837: the staging HTTP twin receives the event webhooks too, when the config names one.
+    ...(config.twins.http === undefined ? {} : { webhookTwinUrl: config.twins.http.url }),
     checkS3AccessKeyId: s3KeyIdGuard(options.env ?? process.env),
     // WP-608f deliverable 5: each scenario tenant is closed down when its scenario ends.
     closeTenant: (tenant) => tenantCloser(client(tenant.key), tenant.key),

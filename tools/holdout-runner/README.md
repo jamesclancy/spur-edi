@@ -330,6 +330,30 @@ An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`
 (header name to glob, names compared case-insensitively) are checked against the captured request.
 A file that fails them is named with the method or the header name, never a header value.
 
+## Set E: webhooks and `sync` steps (CR-093, WP-837)
+
+Set E (format 2 only, Gate G7: 100% critical, 95% overall) adds three things:
+
+- `webhooks`: before the first step the runner makes each subscription as the scenario's admin
+  (`upsertWebhookSubscription`, `partnerCodes` turned into partner ids), points it with
+  `setWebhookUrl` at the scenario's own path on the partner simulator's event webhook receiver
+  (`<twin>/event-webhooks/<scenario>/<n>`, the `SPUR_HOLDOUT_HTTP_TWIN_URL` simulator locally, the
+  config's `twins.http` on `aws`), and keeps the secret from `rotateWebhookSecret` in memory only.
+  The subscriptions are deleted when the scenario ends, pass or fail, and the receiver's requests
+  for the scenario are dropped. A target without a webhook twin refuses the scenario before setup.
+- `expect.webhooks`: every request the receiver got must verify with its subscription's secret
+  (Q-962: a `v1=` HMAC-SHA256 of `<id>.<timestamp>.<body>`, the timestamp within 5 minutes of
+  receipt, Q-1101). One that does not fails the scenario at once, naming the subscription and the
+  event types only. The verified events are counted once each by event id; `filename` matches
+  through the artifact the event names. The local stack derives no document events yet (Q-1099).
+- `sync` steps call `POST /sync/{tenant}/validate` or `.../translate` with the role's key
+  (default `developer`), compare the status (default 200), the issue codes as a multiset (Q-1100)
+  and the outputs with the format 1 compare rules. Symptoms name the step, endpoint, status and
+  codes only.
+
+The `mcp` step and `tenantSettings` load and validate, and wait for WP-837b (`step mcp is not
+supported by this runner yet`).
+
 ## Console journeys (`console` steps)
 
 A `console` step (CR-037 section 10, WP-314m) walks the web console in headless Chromium

@@ -23,6 +23,8 @@ import {
 } from '@spur/db';
 import { apiKey } from '@spur/db/schema';
 import type { LogSink } from '@spur/engine';
+import { startSimulatorService } from '@spur/partner-simulator/src/service.ts';
+import { WebhookInbox } from '@spur/partner-simulator/src/webhook.ts';
 import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/worker/local';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -176,7 +178,12 @@ beforeAll(async () => {
   };
   runtime = await buildLocalRuntime('memory', env, { logger: silent });
   api = buildApi({ ...env, PORT: '0' }, silent, runtime.adapters);
-  apiServer = await startLocalServer({ graphql: api.yoga, port: 0, host: '127.0.0.1' });
+  apiServer = await startLocalServer({
+    graphql: api.yoga,
+    sync: api.sync,
+    port: 0,
+    host: '127.0.0.1',
+  });
   apiUrl = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}/graphql`;
 });
 
@@ -1045,6 +1052,110 @@ describe('WP-314g acknowledgements in the scenario tenant', () => {
       expect(due).toBeLessThanOrEqual(after + minutes);
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+});
+
+// WP-837 on the local stack: a set E scenario on the demo route makes its webhook subscription
+// through the API, pointed at the partner simulator's receiver, and deletes it at the end; its
+// `sync` steps call the API's REQ-API-015 endpoints. SPEC-Q-1099: the local stack derives no
+// document events (only the AWS indexer does), so no `expect.webhooks` entry is made here.
+describe('WP-837 set E on the local stack', () => {
+  it('REQ-API-015 REQ-API-016 AC1 AC3 AC4 a set E scenario makes and deletes its subscription and runs sync steps', async () => {
+    const bundle = await exportDemoBundle();
+    const sim = await startSimulatorService({
+      host: '127.0.0.1',
+      port: 0,
+      personas: [],
+      webhooks: new WebhookInbox(),
+      context: () => {
+        throw new Error('no persona runs here');
+      },
+    });
+    try {
+      const root = await tempRoot();
+      const folder = join(root, 'sets', 'E', 'webhooks-sync');
+      await cp(new URL('sets/A/orders-steps/', FIXTURES_2), folder, { recursive: true });
+      await writeFile(join(folder, 'bundle.zip'), bundle);
+      await writeFile(
+        join(folder, 'scenario.json'),
+        JSON.stringify({
+          format: 2,
+          set: 'E',
+          tags: ['critical'],
+          description: 'Synthetic set E: a subscription and synchronous calls.',
+          bundle: 'bundle.zip',
+          webhooks: [{ name: 'erp', events: ['received', 'sent', 'failed'] }],
+          steps: [
+            {
+              do: 'sync',
+              endpoint: 'translate',
+              file: 'inbound/orders.edi',
+              route: 'DEMO-ORDERS-JSON',
+              as: 'operator',
+              expect: { outputs: [{ file: 'expected/order.json', compare: 'semantic' }] },
+            },
+            {
+              do: 'sync',
+              endpoint: 'validate',
+              file: 'inbound/orders.edi',
+              grammar: 'NO-SUCH-GRAMMAR',
+              as: 'viewer',
+              expectStatus: 400,
+            },
+          ],
+          timeBudgetSeconds: 30,
+        }),
+      );
+      const ops: string[] = [];
+      const local = createLocalTarget({
+        apiUrl,
+        db: app.db,
+        startWorker: localWorkerStarter({ env, db: app.db, log: silent, runtime }),
+        webhookTwinUrl: sim.url,
+      });
+      // Records each GraphQL operation and its error codes, to see the subscription's life.
+      const target: Target = {
+        ...local,
+        open: async (setup) => {
+          const session = await local.open(setup);
+          const graphql = session.graphql?.bind(session);
+          return Object.assign(session, {
+            graphql: async (...args: Parameters<NonNullable<typeof graphql>>) => {
+              const answer = await (graphql as NonNullable<typeof graphql>)(...args);
+              const op = /(?:query|mutation)\s+(\w+)/.exec(args[1])?.[1];
+              ops.push(`${op} ${JSON.stringify(answer.errors)} ${JSON.stringify(answer.data)}`);
+              return answer;
+            },
+          });
+        },
+      };
+      const out: string[] = [];
+      const reportFile = join(await tempRoot(), 'report.json');
+      const code = await main(['run', '--scenarios', root, '--set', 'E', '--report', reportFile], {
+        env: {},
+        out: (t) => out.push(t),
+        err: (t) => out.push(t),
+        target: async () => target,
+      });
+      const report = JSON.parse(await readFile(reportFile, 'utf8'));
+      expect(report.sets[0], out.join('')).toMatchObject({
+        set: 'E',
+        gate: 'G7',
+        total: 1,
+        passed: 1,
+        failures: [],
+      });
+      expect(code).toBe(0);
+      const named = (op: string) => ops.filter((o) => o.startsWith(`${op} []`));
+      expect(named('HoldoutWebhookCreate')).toHaveLength(1);
+      expect(named('HoldoutWebhookUrl')).toHaveLength(1);
+      expect(named('HoldoutWebhookSecret')).toHaveLength(1);
+      expect(named('HoldoutWebhookDelete')).toHaveLength(1);
+      expect(named('HoldoutWebhookDelete')[0]).toContain('"errors":[]');
+      expect(out.join('')).not.toContain(sim.url);
+    } finally {
+      await sim.close();
     }
   });
 });

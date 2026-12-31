@@ -7,6 +7,8 @@ export const GATES: Record<SetId, { gate: string; critical: number; overall?: nu
   B: { gate: 'G4', critical: 100, overall: 95 },
   C: { gate: 'G5', critical: 100 },
   D: { gate: 'G6', critical: 100, overall: 98 },
+  // CR-093 decision: thresholds as G3 to G5.
+  E: { gate: 'G7', critical: 100, overall: 95 },
 };
 
 export interface SetReport {
