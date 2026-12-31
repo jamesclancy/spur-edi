@@ -50,7 +50,7 @@ Spur v1 MUST provide the capabilities below. Each maps to a feature defined late
 
 - Writing an AS2 server; AS2 uses AWS Transfer Family.
 - Operating a VAN.
-- A visual drag-and-drop mapper; v1 is script-first. v1.2 (P8) adds a visual view over the mapping script, which stays the only stored form (REQ-WEB-015), and P9 adds drag and drop to it: reordering steps, a function palette, replace or combine on a mapped field, and movable nodes (REQ-WEB-022 to REQ-WEB-025). The canvas still never stores a graph.
+- A visual drag-and-drop mapper; v1 is script-first. v1.2 (P8) adds a visual view over the mapping script, which stays the only stored form (REQ-WEB-015), and P9 adds drag and drop to it: reordering steps, a function palette, replace or combine on a mapped field, and movable nodes whose positions are a comment in the script (REQ-WEB-022 to REQ-WEB-025). The graph is still never stored.
 - Bundling licensed X12 implementation guides.
 - Real-time push to the browser; the UI polls.
 - Multi-region active-active deployment.

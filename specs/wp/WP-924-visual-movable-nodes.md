@@ -1,88 +1,90 @@
-# WP-924: Visual mapper drag and drop 4: movable nodes
-Phase: P9 · Packages: apps/web (node dragging, stable node keys, per-user layout storage, nudge controls, reset; journeys) · Depends on: WP-921, WP-923
-Requirements: REQ-WEB-025 (new), REQ-WEB-015, REQ-WEB-004, REQ-WEB-007 (WCAG 2.2 AA, including 2.5.7 Dragging Movements); section 14 "Mapping studio behaviour"; section 15 (no secrets or payload content in the browser); section 17 end-to-end layer; Q-1170 (where positions live; planned around its recommended reading); Q-968 (per-user browser storage precedent); spec owner's decision of 2026-12-31 (drag and drop in the visual mapper)
+# WP-924: Visual mapper drag and drop 4: movable nodes, part 1 (the layout block in the script)
+Phase: P9 · Packages: packages/mapping-graph (layout block: parse, print, node keys, size cap; property tests) · Depends on: WP-921, WP-923
+Requirements: REQ-WEB-025 (new), REQ-WEB-015, REQ-SCR-001, REQ-SEC-007 (source size limit); section 14 "Mapping studio behaviour"; section 17 property layer; Q-1170 (decided 2026-12-31: a comment block in the script); spec owner's decision of 2026-12-31 (drag and drop in the visual mapper)
 
 ## Goal
-A Developer drags canvas nodes to tidy the layout. Moving a node changes only where it is drawn: it
-never edits the graph, the script or the draft, never marks the draft unsaved and never runs the test
-cases. Following Q-1170's recommended reading, positions are kept in the user's own browser storage,
-per user, tenant, mapping and version, and nodes with no stored position take the computed layout as
-today. A "Reset layout" action goes back to the computed layout. Moving a node has a single-pointer
-alternative with no drag and a keyboard alternative, and each move is announced.
-
-If the spec owner decides Q-1170 differently, this package is re-planned before it is built: option
-(a) adds a span-preserving comment block to `packages/mapping-graph`, and option (c) needs CR-156
-first.
+Node positions live in the mapping script, so they are shared, versioned and published with it
+(Q-1170). The script stays the only stored form (REQ-WEB-015): the positions are one structured
+comment block at a fixed place after the default export, which the runtime never sees. This package
+gives `packages/mapping-graph` the block: it parses it into the graph, prints it back byte-identical
+when no node moved, rewrites only the block when positions change, gives every node a key that stays
+stable across edits that do not touch it, caps the block's size, and reports a malformed or
+hand-edited block as a warning without ever failing the parse. WP-924b builds the canvas on it.
 
 ## Inputs
-- `apps/web/src/lib/mappings/canvas.ts` (`graphToCanvas`, `CanvasNode.id` and `position`, the
-  column and row layout, `NODE_WIDTH`, `NODE_HEIGHT`), `canvas-a11y.ts`, `mapping-canvas.tsx`
-  (`nodesDraggable={false}`, the roving tab stop, `disableKeyboardA11y`), WP-921's step grip (which
-  starts a step reorder, not a node move).
-- `apps/web/src/lib/config/new-from-model-runner.ts` (`progressKey`, `ProgressStorage`): the existing
-  per-user `localStorage` pattern (Q-968).
+- `packages/mapping-graph/src/model.ts` (`MappingGraph`, `MappingLayout`, `hashSource`),
+  `parse.ts` (the default export must be the last statement; text after it), `print.ts` (with
+  `original`, the text after `layout.body.close` is copied; without it, nothing after the export is
+  printed today).
+- `apps/web/src/lib/mappings/canvas.ts` (`CanvasNode` kinds, labels and addresses): what a node key
+  must identify.
+- `packages/script-runtime/src/compile.ts` (esbuild with `legalComments: 'none'`: comments are
+  dropped from the compiled bundle; the source map keeps the source text), `abi.ts`
+  (`MAX_SOURCE_BYTES`, 1 MiB, REQ-SEC-007).
 - Q-1170.
 
 ## Deliverables
-1. Stable node keys: a `layoutKey` for each canvas node from its kind, its label and its occurrence
-   among nodes with the same kind and label, so a node keeps its position across edits that do not
-   change those (step ids shift when steps move, so `CanvasNode.id` is not used). Keys are stored as
-   hashes, so the storage holds no script text, paths or values.
-2. Layout storage in `apps/web/src/lib/mappings/`: one entry per user, tenant, mapping and version
-   (`draft` for the draft, which starts from the layout of the version it was opened from), read and
-   written through a small storage port so tests use memory; entries validated with Zod on read, a
-   bad entry ignored and removed; the size limit and eviction of Q-1170's decision; no request to the
-   API.
-3. Dragging a node body moves it (React Flow `nodesDraggable` for editors, positions snapped to a
-   grid); WP-921's step grip still starts a reorder, and the two never start from the same control.
-4. Single-pointer and keyboard alternative (WCAG 2.5.7, REQ-WEB-007): Shift+arrow keys move the
-   focused node one grid step (listed in `SHORTCUTS` and the help dialog); a "Move node" control on
-   the focused node has four arrow buttons that do the same with clicks or taps. "Reset layout" is a
-   button beside the canvas controls.
-5. Announcements: the status line says "Moved node Step 4, output field: header · orderDate" after a
-   drag or nudge settles (not on every pixel), and "Layout reset" after a reset.
-6. Viewers (REQ-WEB-004, Q-1170): read-only as Q-1170 decides; under the recommended reading they
-   cannot move nodes and see the computed layout.
-7. `docs/guide/mappings/visual.md`: a "Tidying the layout" section: positions are kept in this browser
-   only, for you, per mapping version; they are not part of the mapping, its versions or config
-   bundles; how to reset.
+1. The block format, in one module with its Zod schema:
+   `/* spur-layout v1 {"nodes":{"<key>":[x,y],…},"sum":"<checksum>"} */`, alone at the end of the
+   file after the default export, on its own lines. Keys are hashes and positions are integers, so
+   the block never holds script text, paths or values, and never contains `*/`. `sum` is a checksum
+   of the `nodes` text, so a hand edit is detected.
+2. Node keys: `nodeKey` hashes a node's kind, its identity in the graph (its read or target address,
+   variable or loop item name, function kind and settings, or a code node's statement hash) and its
+   occurrence among nodes with the same identity. It never uses step indexes or source offsets, so a
+   key survives edits elsewhere and step moves. The canvas (WP-924b) uses it.
+3. Parse: `parseMapping` returns the positions as `graph.positions` (a map from key to point) and the
+   block's span in the layout, plus `graph.layoutWarning` when a block is there but cannot be used:
+   not valid JSON or schema, an unknown version, a wrong checksum, over the cap, more than one block,
+   or a marked block anywhere but the fixed place. A block that cannot be used yields no positions,
+   and is never an error: the graph, the Visual tab and compilation work as without it. A marked block
+   elsewhere is left as ordinary comment text.
+4. Print: with `original`, an unchanged `positions` copies the block's bytes exactly; changed
+   positions rewrite only the block's text (adding it at the fixed place when absent, removing it when
+   positions are empty). Without `original`, the block is printed from `positions`, so it is never
+   lost when the library style prints the whole script. Positions whose key no node has are dropped
+   whenever the block is rewritten; edits that do not change positions never rewrite it.
+5. `LAYOUT_BLOCK_MAX_BYTES` (64 KiB), a named constant: a rewrite that would exceed it drops the
+   positions of the nodes furthest down the step order and reports that it did; a parsed block over
+   the cap is ignored with a warning. The cap keeps any script far below `MAX_SOURCE_BYTES`.
+6. Operations `setPositions(graph, changes)` and `resetPositions(graph)`, pure like the other edits.
 
 ## Acceptance criteria
-- [ ] AC1 Dragging, nudging and resetting nodes leaves the draft text byte-identical, the draft not
-  unsaved and the test cases not run (component tests; REQ-WEB-025, REQ-WEB-015).
-- [ ] AC2 Positions survive a reload, tab switches and edits that keep a node's kind, label and
-  occurrence; a node without a stored position takes the computed layout; Reset restores the computed
-  layout and removes the entry (component tests with the memory port).
-- [ ] AC3 Entries are keyed by user, tenant, mapping and version, so another user, tenant, mapping or
-  version never sees them; an entry that fails validation is ignored and removed; the stored value
-  holds only hashed keys and numbers (unit tests).
-- [ ] AC4 Property (fast-check): for generated scripts and random node moves interleaved with random
-  canvas edits of WP-921 to WP-923, the printed script is exactly what the same edits print without
-  the moves (moves never change behaviour or bytes).
-- [ ] AC5 Single-pointer and keyboard: every node can be moved with the "Move node" buttons and with
-  Shift+arrows; each move and reset is announced once; the help dialog and the guide's keyboard table
-  equal `SHORTCUTS` (component tests; REQ-WEB-007, WCAG 2.5.7).
-- [ ] AC6 Playwright journeys: drag a node, reload, and see it where it was left; nudge one by
-  keyboard only; reset; a Viewer cannot move nodes. axe reports no serious or critical issue with
-  the "Move node" control shown, in light and dark themes.
+- [ ] AC1 For every WP-207 sample and every property-generated script, with and without a block,
+  parse then print with `original` returns the exact input bytes (REQ-WEB-015).
+- [ ] AC2 `setPositions` changes only the block's lines in a line diff; `resetPositions` removes the
+  block and nothing else (unit tests and a property over random position changes).
+- [ ] AC3 Property (fast-check, in the WP-830 generate-and-compare job): for generated scripts with
+  random blocks, valid, malformed and hand-edited, the script compiles exactly when the script without
+  the block compiles, and runs in the sandbox on generated inputs give equal outputs and errors; the
+  compiled bundle holds no part of the block. 1,000 cases in CI, wired for 100,000 nightly.
+- [ ] AC4 A malformed block, a wrong checksum, an unknown version, two blocks, a block over
+  `LAYOUT_BLOCK_MAX_BYTES` and a marked block before the export each give a `layoutWarning`, no
+  positions, and the same graph steps as the script without it (one unit test each).
+- [ ] AC5 Node keys stay the same across WP-921 moves, WP-922 drops and WP-923 insertions into other
+  steps, and differ for two nodes of the same kind with different identities (property and unit
+  tests); positions of removed nodes are dropped on the next rewrite.
+- [ ] AC6 Printing without `original` keeps the block; print-parse-print is a fixed point with a
+  block (extends WP-830 AC1).
+- [ ] AC7 The library still imports nothing with I/O and nothing from `apps/` (lint boundary).
 
 ## Test plan
-Unit tests for `layoutKey`, the storage port, validation and eviction; the move property; component
-tests of dragging, nudging and reset; Playwright journeys and axe.
+Unit tests for the format, schema, checksum, keys, cap and each warning; round-trip and property
+tests extended with blocks; sandbox comparison through `@spur/script-runtime` in tests only.
 
 ## Out of scope
-Sharing layouts between users or browsers; storing positions in the script or on the server (Q-1170
-options (a) and (c)); automatic layout changes beyond today's computed layout; groups or frames.
+The canvas, dragging, the warning's display and Reset in the studio (WP-924b); any change to the
+script runtime, the compiler, the API or the database.
 
 ## Frozen contracts
-None under the recommended reading. Option (c) of Q-1170 would change `packages/db/schema` and
-`apps/api/schema.graphql` and needs CR-156 before any work.
+None. The block is a comment in the script, the only stored form; `packages/db/schema` and
+`apps/api/schema.graphql` are unchanged.
 
 ## New dependencies
 None.
 
 ## Size
-About 1,000 to 1,400 changed lines.
+About 900 to 1,300 changed lines.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.

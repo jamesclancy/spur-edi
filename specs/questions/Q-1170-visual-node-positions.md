@@ -5,7 +5,7 @@
   REQ-WEB-007; WP-833 deliverable 4 ("computed layout; no stored positions"); WP-924; Q-968;
   AGENTS.md frozen contracts (`packages/db/schema`, `apps/api/schema.graphql`); spec owner's
   decision of 2026-12-31 (movable nodes)
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -54,3 +54,41 @@ another option; (c) would start with CR-156.
 ## Decision needed
 
 Before WP-924 is built.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31: option (a), not the reading taken. Node positions are a
+comment block in the mapping script, so they are shared, versioned and published with it. The script
+stays the only stored form, so no change request is needed.
+
+- **Format:** one structured comment block, a JSON payload in a marked comment
+  (`/* spur-layout v1 … */`), at a fixed place after the default export. It is never code at runtime.
+- **Printer and edits:** the span-preserving printer keeps the block byte-identical when no node moved;
+  a node move rewrites only the block. Moving nodes is a draft change: it marks the draft unsaved and
+  shows in the diff to published, and saving runs the test cases.
+- **Keys and size:** node keys are stable across edits that do not touch the node, hashed from the
+  node's identity in the graph, not from raw script text. Positions of nodes that no longer exist are
+  dropped. The block has a size cap, a named constant.
+- **Bad or hand-edited block:** ignored with a visible warning, falling back to the computed layout; it
+  never breaks the Visual tab, compilation or a run. "Reset layout" removes the block.
+- **Viewers:** see the stored layout and cannot move nodes.
+- **Tests:** a property test that the block never changes behaviour or compilation; unchanged saves
+  stay byte-identical; the Code tab shows the block and allows editing it; versions and the diff show
+  layout changes.
+
+Planner's check of the paths (2026-12-31), nothing blocking:
+- the compiler (`packages/script-runtime/src/compile.ts`) bundles with esbuild and
+  `legalComments: 'none'`, so the block never reaches the compiled script; the source map keeps the
+  source text, which holds only hashed keys and numbers;
+- mapping versions store the source as written with its `sourceHash` (`packages/db/src/repositories/mappings.ts`),
+  so a layout change makes a new version on publish, as decided; nothing strips comments;
+- the publish dialog's diff (`apps/web/src/lib/mappings/diff.ts`) is a plain line diff, so it shows
+  layout changes;
+- the parser needs the default export to be the last statement; a comment after it is not a statement,
+  so it parses;
+- the printer copies the text after the export only when printing with `original`; WP-924 carries the
+  block in the graph so a full reprint keeps it;
+- `MAX_SOURCE_BYTES` (1 MiB, REQ-SEC-007) counts the block; the 64 KiB cap keeps it far below that.
+
+WP-924 (the block in `packages/mapping-graph`) and WP-924b (the canvas) are re-planned to this
+decision.

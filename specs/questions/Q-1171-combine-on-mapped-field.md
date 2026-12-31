@@ -4,7 +4,7 @@
 - Spec: REQ-WEB-024 (new), REQ-WEB-015; Q-1011 (today's drop replaces the field's value in the write
   of the node's step); WP-922; spec owner's decision of 2026-12-31 ("dropping onto an output field
   that is already mapped asks whether to replace the mapping or combine it, with a confirm step")
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -45,3 +45,9 @@ writes stays out of scope.
 ## Decision needed
 
 Before WP-922 is built.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31: option (a), the reading taken, as written. The dialog offers
+both combine forms: "Use the first that is present" (`current ?? new`) and "Join as text" with a
+separator the user types, one space by default. WP-922 builds to it.

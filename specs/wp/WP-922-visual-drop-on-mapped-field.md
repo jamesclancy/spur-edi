@@ -1,6 +1,6 @@
 # WP-922: Visual mapper drag and drop 2: drop on a mapped field (replace or combine, with a confirm step)
 Phase: P9 · Packages: packages/mapping-graph (replace and combine options of the write edit), apps/web (confirm dialog for canvas drops, connections, the map command and the "Add a mapping line" form; journeys) · Depends on: WP-921
-Requirements: REQ-WEB-024 (new), REQ-WEB-015, REQ-WEB-004, REQ-WEB-007 (WCAG 2.2 AA, including 2.5.7 Dragging Movements); section 14 "Mapping studio behaviour"; section 17 property and end-to-end layers; Q-1011 (decided), Q-1171 (what "combine" builds); spec owner's decision of 2026-12-31 (drag and drop in the visual mapper)
+Requirements: REQ-WEB-024 (new), REQ-WEB-015, REQ-WEB-004, REQ-WEB-007 (WCAG 2.2 AA, including 2.5.7 Dragging Movements); section 14 "Mapping studio behaviour"; section 17 property and end-to-end layers; Q-1011 (decided), Q-1171 (decided 2026-12-31: both combine forms); spec owner's decision of 2026-12-31 (drag and drop in the visual mapper)
 
 ## Goal
 Today, dropping an input field on an output field that a step already sets silently replaces that
@@ -26,9 +26,11 @@ as today, with no dialog.
    field is mapped in that write and returns its current value; `addWrite` takes
    `mode: 'replace' | 'combine'` (with Q-1171's combine form and its options) and refuses a mapped
    field when no mode is given, so no caller can replace a value silently. Replace keeps today's
-   behaviour (the field's value replaced in the write of the node's step); combine builds the
-   expression Q-1171 defines from the current and new values, using only expression kinds the graph
-   models, so the result is not a code node and moves stay on.
+   behaviour (the field's value replaced in the write of the node's step); combine builds one of the
+   two forms Q-1171 decided: "Use the first that is present", `current ?? new`, or "Join as text",
+   `` `${current ?? ''}<separator>${new ?? ''}` `` with a separator the user types (default one
+   space, may be empty, escaped as template text). Both use only expression kinds the graph models,
+   so the result is not a code node and moves stay on.
 2. A confirm dialog in `apps/web` used by every path that writes a field: drop from a grammar pane,
    connection from a read handle, the map command (M) and the "Add a mapping line" form. It names the
    field and step, shows the current value, the new value and the printed line for the chosen
