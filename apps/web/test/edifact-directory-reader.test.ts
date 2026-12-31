@@ -391,7 +391,17 @@ describe('WP-917 AC3 limits refuse an archive before the work passes them', () =
   it('WP-917 AC3 nesting deeper than the limit is refused before the inner zip is inflated', async () => {
     let archive = zip(fixtureMembers('D96A'));
     for (let i = 0; i < MAX_NESTING_DEPTH; i++) archive = zip({ [`LEVEL${i}.ZIP`]: archive });
-    expect(expectRefused(await read(file('deep.zip', archive)), 'depth')).toMatch(/LEVEL0\.ZIP/);
+    // LEVEL0.ZIP is one level too deep. Its compressed bytes are damaged, so inflating it would
+    // refuse as corrupt: a depth refusal proves it was refused before it was inflated.
+    let damaged = zip({ 'LEVEL0.ZIP': zip(fixtureMembers('D96A')) });
+    const data = 30 + 'LEVEL0.ZIP'.length;
+    damaged.fill(0xff, data, data + 64);
+    for (let i = 1; i < MAX_NESTING_DEPTH; i++) damaged = zip({ [`LEVEL${i}.ZIP`]: damaged });
+    expect(expectRefused(await read(file('deep.zip', damaged)), 'depth')).toMatch(/LEVEL0\.ZIP/);
+    expectRefused(
+      await readWith({ limits: { ...DEFAULT_LIMITS, depth: 4 } }, file('deep.zip', damaged)),
+      'corrupt',
+    );
     const deeper = await readWith(
       { limits: { ...DEFAULT_LIMITS, depth: 4 } },
       file('ok.zip', archive),
