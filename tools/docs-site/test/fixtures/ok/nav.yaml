@@ -1,0 +1,6 @@
+title: Fixture guide
+home: index.md
+sections:
+  - title: Things
+    pages:
+      - sub/page.md
