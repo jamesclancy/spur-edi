@@ -17,6 +17,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
     "@spur/channels": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
@@ -24,6 +25,7 @@
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
+    "@spur/mcp": "workspace:*",
     "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@spur/worker": "workspace:*",
