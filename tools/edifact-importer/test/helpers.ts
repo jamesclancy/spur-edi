@@ -87,7 +87,13 @@ export const FIXTURE_ARCHIVES: Record<string, string[]> = {
   'UNSL.ZIP': ['UNSL.96A'],
 };
 
-export const config: ReleaseConfig = RELEASES.D96A as ReleaseConfig;
+const { sources: _sources, manifestSha256: _manifest, ...d96a } = RELEASES.D96A as ReleaseConfig;
+
+/**
+ * The D96A release without its known source and manifest checksums: the invented fixtures are
+ * a different download, so a first import of them must not be checked against the real one.
+ */
+export const config: ReleaseConfig = d96a;
 
 export const tempDir = (prefix: string): string =>
   mkdtempSync(join(tmpdir(), `spur-wp111-${prefix}-`));

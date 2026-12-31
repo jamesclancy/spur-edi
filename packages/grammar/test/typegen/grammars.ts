@@ -96,27 +96,15 @@ export const acmeJson = resolve([acmeJsonSample], acmeJsonSample);
 export const letter = resolve([letterSample], letterSample);
 export const invoic = resolve([invoicTest], invoicTest);
 
-/** D.96A code lists the ORDERS sample uses (REQ-GRM-016), from packages/grammar-packs. */
-const codeFiles = import.meta.glob('../../../grammar-packs/edifact/D96A/codes/edifact_*.json', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-});
+/**
+ * An invented code list under the id the ORDERS sample names for BGM C002.1001 (REQ-GRM-016).
+ * Q-1095: no UNECE code meanings; 30 codes, more than DEFAULT_MAX_JSDOC_CODES.
+ */
+const inventedCodes: CodeDoc[] = Array.from({ length: 30 }, (_, i) => ({
+  code: `Z${String(i + 1).padStart(2, '0')}`,
+  meaning: `Invented document kind ${i + 1}`,
+}));
 
-interface CodeListFile {
-  code: string;
-  entries: Record<string, { meaning?: string }>;
-}
+const lists = new Map<string, CodeDoc[]>([['edifact_1001', inventedCodes]]);
 
-const lists = new Map<string, CodeDoc[]>(
-  Object.values(codeFiles).map((text) => {
-    const file = JSON.parse(text) as CodeListFile;
-    const docs = Object.entries(file.entries).map(([code, e]) => ({
-      code,
-      meaning: e.meaning ?? '',
-    }));
-    return [file.code, docs];
-  }),
-);
-
-export const d96aCodes: CodeListSource = (id) => lists.get(id);
+export const inventedCodeLists: CodeListSource = (id) => lists.get(id);

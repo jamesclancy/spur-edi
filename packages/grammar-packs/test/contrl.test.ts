@@ -1,7 +1,4 @@
-import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import {
   codeListLookup,
   createCodecRegistry,
@@ -19,30 +16,11 @@ import {
 } from '@spur/grammar';
 import { describe, expect, it } from 'vitest';
 
-// The CONTRL pack (WP-308a). Expected values are transcribed from TRADE/WP.4/R.1186, Syntax and
-// service report message (CONTRL), 8 January 1996: 4.3.1 segment table, 5.2.3 segment
-// specifications, 5.3.3 composite specifications and 5.5 code lists.
-const PACK = fileURLToPath(new URL('../edifact/CONTRL/', import.meta.url));
-const read = (path: string): string => readFileSync(join(PACK, path), 'utf8');
-
-interface CodeListFile {
-  code: string;
-  name: string;
-  columns: string[];
-  entries: Record<string, Record<string, string>>;
-}
-
-const manifest = JSON.parse(read('manifest.json')) as {
-  release: string;
-  messages: string[];
-  codeLists: string[];
-  source: { document: string; date: string; files: { name: string; sha256: string }[] };
-  files: { path: string; sha256: string }[];
-};
-const doc = parseGrammar(read('CONTRL_22.json'), 'json');
-const lists = manifest.codeLists.map(
-  (code) => JSON.parse(read(`codes/${code}.json`)) as CodeListFile,
-);
+// The invented CONTRL test grammar (WP-308a, Q-1095). The CONTRL pack transcribed from the UNECE
+// document is not committed; this grammar keeps only its structure (tags, order, M/C status,
+// representations and bare code values) in Spur's own wording.
+const FILE = new URL('../test-grammars/edifact/CONTRL_22.yaml', import.meta.url);
+const doc = parseGrammar(readFileSync(FILE, 'utf8'), 'yaml');
 const compiled = () => loadGrammar('edifact/CONTRL_22@1', grammarSource([doc])).compiled;
 
 /** `TAG min..max` for each node, groups indented by their children. */
@@ -56,7 +34,7 @@ function outline(nodes: readonly StructureNode[], depth = 0): string[] {
   });
 }
 
-/** One field as R.1186 writes it: id, M or C, representation. */
+/** One field as id, M or C, representation. */
 function spec(field: Field): string {
   const status = field.req === true ? 'M' : 'C';
   if (field.composite !== undefined) {
@@ -67,28 +45,11 @@ function spec(field: Field): string {
   return `${field.id} ${status} ${kind}${length}`;
 }
 
-describe('CONTRL pack (WP-308a)', () => {
-  it('AC3 Q-258 Q-276 validates against the grammar schema, loads, and matches its manifest', () => {
+describe('CONTRL test grammar (WP-308a, Q-1095)', () => {
+  it('AC3 Q-258 Q-1095 validates against the grammar schema and loads as CONTRL_22@1', () => {
     expect(compiled()).toBeDefined();
-    const sha256 = (path: string) => createHash('sha256').update(read(path)).digest('hex');
-    expect(manifest.files).toEqual(
-      manifest.files.map(({ path }) => ({ path, sha256: sha256(path) })),
-    );
-    const onDisk = readdirSync(PACK, { recursive: true, withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => join(e.parentPath, e.name).slice(PACK.length));
-    expect(onDisk.sort()).toEqual(['manifest.json', ...manifest.files.map((f) => f.path)].sort());
-    expect(manifest.messages).toEqual([doc.messageType]);
-    expect(manifest.source).toMatchObject({
-      document: 'TRADE/WP.4/R.1186',
-      date: '1996-01-08',
-      files: [
-        {
-          name: 'r1186.pdf',
-          sha256: 'ccbab44590a6bc797ce50f4417272ffe1aef0d3a629c7bc0ff99a9a261c3412d',
-        },
-      ],
-    });
+    expect(doc).toMatchObject({ editype: 'edifact', messageType: 'CONTRL_22', version: 1 });
+    expect(doc.title).toContain('invented');
   });
 
   it('AC3 REQ-GRM-015 the message, segments, groups, elements and components have names and descriptions', () => {
@@ -106,7 +67,7 @@ describe('CONTRL pack (WP-308a)', () => {
     }
   });
 
-  it('AC3 AC4 Q-258 the segment table is that of R.1186 section 4.3.1', () => {
+  it('AC3 AC4 Q-258 the segment table has the CONTRL 2.2 layout', () => {
     expect(outline(doc.structure ?? [])).toEqual([
       'UNH 1..1',
       'UCI 1..1',
@@ -126,7 +87,7 @@ describe('CONTRL pack (WP-308a)', () => {
     ]);
   });
 
-  it('AC3 AC4 Q-258 each segment has the data elements of R.1186 section 5.2.3, in order', () => {
+  it('AC3 AC4 Q-258 each segment has the CONTRL 2.2 data elements, in order', () => {
     const s011 = 'S011 C [0098 M n..3, 0104 C n..3]';
     const s009 = 'S009 M [0065 M an..6, 0052 M an..3, 0054 M an..3, 0051 M an..2, 0057 C an..6]';
     const tail = ['0085 C an..3', '0013 C a3', s011];
@@ -156,23 +117,15 @@ describe('CONTRL pack (WP-308a)', () => {
     });
   });
 
-  it('AC3 Q-258 the code lists of 0013, 0083 and 0085 are those of R.1186 section 5.5', () => {
+  it('AC3 Q-258 0013, 0083 and 0085 name their code lists without `codes` or meanings', () => {
     // The fields name the lists without `codes`, so a tenant without them can still write a CONTRL.
     const coded = Object.values(doc.records ?? {})
       .flatMap((r) => r.fields ?? [])
       .filter((f) => ['0013', '0083', '0085'].includes(f.id));
+    expect(coded.length).toBeGreaterThan(0);
     for (const field of coded) {
       expect(field.codes).toBeUndefined();
       expect(field.description).toContain(`code list contrl_${field.id}`);
-    }
-    const codes = Object.fromEntries(lists.map((l) => [l.code, Object.keys(l.entries)]));
-    expect(codes).toEqual({
-      contrl_0013: ['UNA', 'UNB', 'UNE', 'UNG', 'UNH', 'UNT', 'UNZ'],
-      contrl_0083: ['4', '7', '8'],
-      contrl_0085: ['2', '7', ...Array.from({ length: 32 }, (_, i) => String(i + 12))],
-    });
-    for (const list of lists) {
-      for (const entry of Object.values(list.entries)) expect(entry.meaning).toBeTruthy();
     }
   });
 

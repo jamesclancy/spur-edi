@@ -330,6 +330,14 @@ An `expect.outbound` entry may give `http` (format 2): `method` (`POST` or `PUT`
 (header name to glob, names compared case-insensitively) are checked against the captured request.
 A file that fails them is named with the method or the header name, never a header value.
 
+An `expect.outbound` entry's `grammar` key resolves against the scenario's bundle first, then the
+shared packs of `@spur/grammar-packs` (the samples and the invented CONTRL test grammar). A
+UN/EDIFACT directory message type such as `edifact/INVOIC_D96A/1` comes from a directory pack,
+which Spur does not ship
+(Q-1095): generate it with `tools/edifact-importer` from your own UNECE download, into
+`packages/grammar-packs/edifact/D96A/` or under `$SPUR_EDIFACT_PACKS/D96A/` (see that tool's
+README). Without one, such a key is reported as missing.
+
 ## Set E: webhooks and `sync` steps (CR-093, WP-837)
 
 Set E (format 2 only, Gate G7: 100% critical, 95% overall) adds three things:

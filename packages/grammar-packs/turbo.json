@@ -2,9 +2,12 @@
   "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
+    "test": {
+      "env": ["$TURBO_EXTENDS$", "SPUR_EDIFACT_SOURCE_D96A", "SPUR_EDIFACT_PACKS"]
+    },
     "test:contract": {
       "cache": false,
-      "env": ["SPUR_EDIFACT_SOURCE_D96A"]
+      "env": ["SPUR_EDIFACT_SOURCE_D96A", "SPUR_EDIFACT_PACKS"]
     }
   }
 }

@@ -3,6 +3,13 @@
 - `codecs.md`, `scripts.md`: the codec and script benchmarks (`tools/codec-bench`, `tools/script-bench`).
 - `load-<env>-<date>.md`: NFR load test reports written by `spur-load report` (WP-608).
 
+The EDIFACT codec benchmark parses with the ORDERS grammar of a UN/EDIFACT D.96A pack. Spur does
+not ship that pack (Q-1095), so generate it first from your own UNECE download with
+`tools/edifact-importer` (see its README); `pnpm bench:codecs` reads it from
+`packages/grammar-packs/edifact/D96A/` or from `$SPUR_EDIFACT_PACKS/D96A/`. Without it the
+benchmark uses an invented order grammar of the same segments and says so on stderr; the committed
+`codecs.md` numbers were measured with the generated pack.
+
 ## NFR load tests (WP-608)
 
 The harness for NFR-01 to NFR-06 and NFR-11 is the in-repo TypeScript load generator,

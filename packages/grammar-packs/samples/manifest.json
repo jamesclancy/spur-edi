@@ -1,13 +1,13 @@
 {
-  "description": "One sample grammar per editype with a grammar (raw has none, Q-007; the v1.1 editypes from CR-043). sha256 is of the file bytes.",
+  "description": "One sample grammar per editype with a grammar (raw has none, Q-007; the v1.1 editypes from CR-043). The EDIFACT sample is invented: it follows the ORDERS D.96A structure, tags and code values, in Spur's own wording (Q-1095). sha256 is of the file bytes.",
   "samples": [
     {
       "path": "edifact/ORDERS_D96A.sample.yaml",
       "editype": "edifact",
       "messageType": "ORDERS_D96A",
       "format": "yaml",
-      "source": "UNECE UN/EDIFACT D.96A directory",
-      "sha256": "852cc0f779fef247056314ae1056a7f535403480eb17d3ec4a6af41772d5cbfe"
+      "source": "original (invented, modelled on the UN/EDIFACT ORDERS D.96A structure)",
+      "sha256": "f7573e7f1991649711730ec07c25f67f329c48336cdc10392130b5e24c4b0c82"
     },
     {
       "path": "x12/ZZ_DEMO_ORDER.sample.yaml",
