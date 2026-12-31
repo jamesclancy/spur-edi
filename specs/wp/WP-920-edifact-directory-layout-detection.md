@@ -1,6 +1,6 @@
 # WP-920: Detect a UN/EDIFACT directory's layout from its files
 Phase: P9 · Packages: packages/edifact-directory (discovery, release metadata, generation inputs), tools/edifact-importer (CLI moves to discovery, nested zips, checksum report), packages/grammar-packs (tests only, if they use `releaseConfig`) · Depends on: WP-915
-Requirements: REQ-GRM-011, REQ-GRM-016, REQ-GRM-021, REQ-CON-002, REQ-CON-003; Q-969, Q-1095, Q-1117, Q-1125, Q-1144; spec owner's decision of 2026-12-31 (recorded in `specs/backlog/P9.md`)
+Requirements: REQ-GRM-011, REQ-GRM-016, REQ-GRM-021, REQ-CON-002, REQ-CON-003; Q-969, Q-1095, Q-1117, Q-1125, Q-1144 (decided 2026-12-31); spec owner's decision of 2026-12-31 (recorded in `specs/backlog/P9.md`)
 
 ## Goal
 Spur reads a UN/EDIFACT directory without knowing the release in advance. `packages/edifact-directory`
@@ -80,8 +80,13 @@ decides members and layout, for the CLI importer, the grammar-packs tests and th
      advice only and never selects a file.
    - When the user adds the files (a second pick, or files placed next to the download), discovery
      accepts them like any other member.
-   - The manifest records which member and source supplied the syntax rules and the service codes
-     (Q-1144).
+   - The manifest records which member and source supplied the syntax rules and the service codes,
+     as decided in Q-1144:
+     - the manifest format is unchanged, and no field is added;
+     - `source.serviceSegments` keeps a known release's current sentence when its service members
+       are its own (D.96A), and is otherwise generated, naming each member and its source;
+     - `source.files[].required` is true for a file that filled a role;
+     - D01B's sentence may change, because no D01B fingerprint is recorded.
    - The `borrowed` field and its logic are removed.
 4. **Gaps per message.** `generatePack` checks every message for segments that neither the segment
    directory nor the syntax rules define. Such a message is left out and listed in `skipped` with
