@@ -41,6 +41,9 @@ Procedures that belong to no alarm, each on the runbook test's reasoned list:
   release (WP-606).
 - [g6-verification.md](g6-verification.md): the G6 checklist, every step that needs a real
   account, with its command, owner, expected result and evidence (WP-608c, Q-690).
+- [g7-verification.md](g7-verification.md): the G7 steps a person runs: CI on the release commit,
+  staging checks (tenant providers after an auth deploy, set D, hosted MCP, the synchronous
+  translate p95), set E, and the P8 review sign-off (WP-838).
 - [control-number-gaps.md](control-number-gaps.md): why a merged file that fails with
   `FILE_TOO_LARGE` leaves a gap in a partner's control numbers, and how to close it (WP-715).
 
