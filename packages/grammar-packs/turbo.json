@@ -3,11 +3,16 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "env": ["$TURBO_EXTENDS$", "SPUR_EDIFACT_SOURCE_D96A", "SPUR_EDIFACT_PACKS"]
+      "env": [
+        "$TURBO_EXTENDS$",
+        "SPUR_EDIFACT_SOURCE_D96A",
+        "SPUR_EDIFACT_SOURCE_D01B",
+        "SPUR_EDIFACT_PACKS"
+      ]
     },
     "test:contract": {
       "cache": false,
-      "env": ["SPUR_EDIFACT_SOURCE_D96A", "SPUR_EDIFACT_PACKS"]
+      "env": ["SPUR_EDIFACT_SOURCE_D96A", "SPUR_EDIFACT_SOURCE_D01B", "SPUR_EDIFACT_PACKS"]
     }
   }
 }
