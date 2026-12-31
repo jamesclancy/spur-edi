@@ -575,13 +575,15 @@ describe('WP-922 AC5 a drop on a mapped field changes only the target field', ()
 });
 
 // WP-922b: at the shared shard's case count the generator must reach a field in a loop, a variable
-// and a combine on every seed, or the guards above fail at random (main run 53050515356).
+// and a combine on every seed, or the guards above fail at random (main run 53050515356). Larger
+// counts only add cases, so it always samples the shard's 60, also in the property jobs.
+const SHARD_RUNS = 60;
 describe('WP-922b AC5 the drop generator reaches every kind of case on any seed', () => {
-  it(`WP-922b AC5 REQ-WEB-024 every ${dragRuns}-case run reaches a loop, a variable and a combine (200 seeds)`, async () => {
+  it(`WP-922b AC5 REQ-WEB-024 every ${SHARD_RUNS}-case run reaches a loop, a variable and a combine (200 seeds)`, async () => {
     const short: number[] = [];
     for (let seed = 1; seed <= 200; seed++) {
       const kinds = { inLoop: 0, variables: 0, combined: 0 };
-      for (const c of await fc.sample(dropCase, { numRuns: dragRuns, seed })) {
+      for (const c of await fc.sample(dropCase, { numRuns: SHARD_RUNS, seed })) {
         const plan = planDrop(c);
         if (plan.scope.length > 0) kinds.inLoop += 1;
         if (plan.drop.kind === 'variable') kinds.variables += 1;
