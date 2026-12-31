@@ -29,5 +29,8 @@
   "sha256:5b3bf95844e3b28af3413cccbfb992cab3bb7ef68f3fcdbf4dddcd370351bc6f": "mutation HoldoutWebhookCreate($input: WebhookSubscriptionInput!) {\n  upsertWebhookSubscription(input: $input) { subscription { id } errors { code field } }\n}",
   "sha256:3005c83bd0a55f5d6fc84eb94e995c69dce8788fcc92b07309e8059765c91ea4": "mutation HoldoutWebhookUrl($id: ID!, $url: String!) {\n  setWebhookUrl(id: $id, url: $url) { subscription { id } errors { code field } }\n}",
   "sha256:048b0bfa194230b9ac09a012a75c65ef49d358163f60a727cfd2ea6d6ec28580": "mutation HoldoutWebhookSecret($id: ID!) {\n  rotateWebhookSecret(id: $id) { secret errors { code field } }\n}",
-  "sha256:4450b94e0949e9a93c861f7f4d8d5f202c9c925f7ff343fa75dc67e764485f97": "mutation HoldoutWebhookDelete($id: ID!) {\n  deleteWebhookSubscription(id: $id) { deletedId errors { code field } }\n}"
+  "sha256:4450b94e0949e9a93c861f7f4d8d5f202c9c925f7ff343fa75dc67e764485f97": "mutation HoldoutWebhookDelete($id: ID!) {\n  deleteWebhookSubscription(id: $id) { deletedId errors { code field } }\n}",
+  "sha256:d6becb014067cbd73fdd7fb56a21589538cf76721d4523070b7d08cc508cab81": "mutation HoldoutMcpKey($name: String!, $scopes: [String!]!) {\n  createApiKey(name: $name, scopes: $scopes) { apiKey { id } secret errors { code field } }\n}",
+  "sha256:2dff1454109b1966979f3c6a3f24f00ea43b9d3ddeabe33dec7dd534b8ae4e45": "mutation HoldoutMcpPayloadAccess($enabled: Boolean!) {\n  setTenantMcpPayloadAccess(enabled: $enabled) { tenant { mcpPayloadAccess } errors { code field } }\n}",
+  "sha256:35b46c3b8aedf548f427a50dc110127c4d40ebdbe4eefd00bad71bfce2e3c13a": "query HoldoutMcpAudit($filter: AuditFilter!, $after: String) {\n  auditEvents(filter: $filter, first: 100, after: $after) {\n    pageInfo { hasNextPage endCursor }\n    edges { node { id entityId after } }\n  }\n}"
 }

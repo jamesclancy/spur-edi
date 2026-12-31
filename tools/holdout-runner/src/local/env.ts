@@ -12,6 +12,7 @@ import type { Target } from '../target.ts';
 import { s3ArchiveStore } from './archives.ts';
 import { type ChildWorker, spawnWorker, type WorkerLogLine } from './child.ts';
 import { isLocalEndpoint } from './endpoint.ts';
+import { spurMcpManifest } from './mcp-server.ts';
 import {
   type ApiControl,
   type ApiInstance,
@@ -274,13 +275,15 @@ export function localStackParts(
 /**
  * The environment of each scenario's API and worker: the resolved stub folder and the stack's S3
  * variables (WP-314c), and, since the built console sends persisted document ids only, the web
- * build's manifest for the API unless the environment names manifests itself (WP-314m).
+ * build's manifest for the API unless the environment names manifests itself (WP-314m). The MCP
+ * server sends persisted document ids only too, so its manifest is loaded the same way (WP-837b).
  */
 export function scenarioStackEnv(
   env: Record<string, string | undefined>,
   stubRoot: string,
   manifest: string = webManifest(),
   exists: (path: string) => boolean = existsSync,
+  mcpManifest: string = spurMcpManifest(),
 ): Record<string, string | undefined> {
   return {
     ...env,
@@ -288,6 +291,9 @@ export function scenarioStackEnv(
     ...(env.SPUR_PERSISTED_DOCUMENTS || !exists(manifest)
       ? {}
       : { SPUR_PERSISTED_DOCUMENTS: manifest }),
+    ...(env.SPUR_MCP_PERSISTED_DOCUMENTS || !exists(mcpManifest)
+      ? {}
+      : { SPUR_MCP_PERSISTED_DOCUMENTS: mcpManifest }),
   };
 }
 

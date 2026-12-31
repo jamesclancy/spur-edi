@@ -67,7 +67,7 @@ export function verifySignature(request: WebhookRequest, secret: string): boolea
 }
 
 /** One GraphQL call as the scenario's admin: data parsed by `schema`, codes only on failure. */
-async function admin<T>(
+export async function admin<T>(
   session: Session,
   op: string,
   query: string,

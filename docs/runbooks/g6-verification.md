@@ -1,5 +1,12 @@
 # G6 verification checklist
 
+> **Deferred (CR-131, 2026-12-30).** The spec owner deferred the AWS run of this checklist
+> (G6-full) until a first real tenant, an approved deployment budget or startup credits. G6 is now
+> in two parts: **G6-local**, on the local compose stack now, and **G6-full**, these steps on AWS
+> later. Each step below has a "Local equivalent" line; the full grouping, the scaled-down load and
+> the pass conditions are in [CR-131](../../specs/cr/CR-131-g6-local-and-deferred.md). A local run
+> is never G6-full evidence. The steps themselves are unchanged.
+
 Every step of Gate G6 that needs a real AWS account (Q-690). Builders and CI stay offline: no
 pull request workflow holds AWS credentials, and none runs a step below
 (`infra/cdk/test/g6-docs.test.ts` checks the workflows). A person with credentials for the named
@@ -23,6 +30,7 @@ Rules for every step:
 
 ### G6-01 Preconditions: WP-608e merged, placeholders replaced
 
+- **Local equivalent** (CR-131): partly. `git log origin/main --oneline | grep WP-608e`; the placeholder values wait for G6-full.
 - **Command**: `git log origin/main --oneline | grep WP-608e`; then check the committed configs
   (`infra/cdk/src/config/<env>.ts`) for `.invalid` placeholders the first deploy needs real values
   for: the Cognito domain prefix and zone (Q-776), `mailSender` (Q-730), `alarmEmails`.
@@ -34,6 +42,7 @@ Rules for every step:
 
 ### G6-02 Deploy to the test account (WP-601)
 
+- **Local equivalent** (CR-131): none (deferred). Offline synth and the CDK tests are not a deploy.
 - **Command**: as `infra/cdk/README.md` ("Deploying to the test account"):
   `pnpm exec cdk bootstrap aws://<test-account-id>/<region> -c env=test -c account=<id> -c region=<region> -c azs=<az1>,<az2>`
   then `pnpm exec cdk deploy --all -c env=test -c account=<id> -c region=<region> -c azs=<az1>,<az2>`.
@@ -45,6 +54,7 @@ Rules for every step:
 
 ### G6-03 Sign-in and sign-out on the deployed pool (WP-603b)
 
+- **Local equivalent** (CR-131): partly. `pnpm test:e2e:stack` and `apps/web/e2e/shell.spec.ts` against `mock-oauth2-server`; the Cognito parts wait for G6-full.
 - **Command**: open the console URL of `spur-test-web`; sign in with a user of the pool, then sign
   out; repeat with a federated provider if one is configured.
 - **Who**: operator.
@@ -56,6 +66,7 @@ Rules for every step:
 
 ### G6-04 Port contract suites on AWS (WP-604)
 
+- **Local equivalent** (CR-131): partly. `pnpm --filter @spur/adapters-local test:contract` and `pnpm --filter @spur/adapters-aws test:int` against the compose stand-ins; real AWS waits for G6-full.
 - **Command**: `SPUR_AWS_TEST_ACCOUNT=<id> SPUR_AWS_TEST_*=... pnpm --filter @spur/adapters-aws test:aws`
   (the variables are listed in `packages/adapters-aws/test/aws/run.ts`).
 - **Who**: operator.
@@ -65,6 +76,7 @@ Rules for every step:
 
 ### G6-05 Alarms and tracing (WP-605, Q-810, Q-811, Q-812)
 
+- **Local equivalent** (CR-131): partly. One file on `pnpm dev` carries one `traceId` through every stage's log; Q-810 to Q-812 wait for G6-full.
 - **Command**: in the test account: `aws cloudwatch describe-alarms --alarm-name-prefix spur-test-`;
   `aws cloudwatch set-alarm-state --alarm-name spur-test-dlq-messages-<queue> --state-value ALARM --state-reason "G6 test"`;
   send one inbound file and open its `traceId` in X-Ray; make one EventBridge rule delivery fail
@@ -79,6 +91,7 @@ Rules for every step:
 
 ### G6-06 Tag to staging, then prod with approval (WP-606)
 
+- **Local equivalent** (CR-131): none (deferred). The deploy workflow stays off.
 - **Command**: set the repository variable `SPUR_DEPLOY_ENABLED` and the OIDC roles as
   `docs/runbooks/deploy.md` says; push a tag `v1.0.0-rc.<n>`; approve nothing yet. After G6 is
   signed off, tag `v1.0.0` and approve the `prod` environment.
@@ -90,6 +103,7 @@ Rules for every step:
 
 ### G6-07 Bundle round trip between accounts (WP-607)
 
+- **Local equivalent** (CR-131): full. `pnpm --filter @spur/cli test:int`, or pull, diff and push between two tenants on `pnpm dev`.
 - **Command**: with an admin API key of a `test` tenant:
   `spur config pull --api <test API>/graphql --all --out test.zip`; with a key of the matching
   `staging` tenant: `spur config diff --api <staging API>/graphql test.zip`, then
@@ -101,6 +115,7 @@ Rules for every step:
 
 ### G6-08 Staging trusts the holdout runner's documents (Q-867)
 
+- **Local equivalent** (CR-131): partly. `infra/cdk/test/api.test.ts` pins the documents per environment; the deployed functions wait for G6-full.
 - **Command**: `aws lambda get-function-configuration --function-name spur-staging-api --query Environment.Variables.SPUR_PERSISTED_DOCUMENTS`,
   and the same for `spur-prod-api` once prod is deployed.
 - **Who**: operator.
@@ -115,6 +130,7 @@ Rules for every step:
 
 ### G6-09 Holdout set D on staging (WP-608d, WP-608f, WP-608g, WP-608h, WP-608i)
 
+- **Local equivalent** (CR-131): partly. Set D on the local target, runnable scenarios only (Q-1093); the rest and the staging run wait for G6-full.
 - **Command**: first `spur-holdout check --scenarios <set D root> --set D --target aws --target-config staging-target.yaml`,
   which runs nothing and lists each scenario the target cannot run, with its reason. Fix the config
   or the twins until it prints `0 of <n> scenarios cannot run on target aws`, then
@@ -217,6 +233,7 @@ Rules for every step:
 
 ### G6-10 NFR load runs on staging (WP-608)
 
+- **Local equivalent** (CR-131): partly. The scaled-down runs of CR-131 section 3 (`Target: local`): correctness and stability, not throughput.
 - **Command**: the staging steps of `docs/benchmarks/README.md` ("Staging"), in order: seed the
   index, the NFR-02 burst and NFR-01 steady intakes, the query mix, the exports, `pnpm load
   file-size`, and `pnpm load report --target aws --env staging --confirm ...`.
@@ -231,6 +248,7 @@ Rules for every step:
 
 ### G6-11 Full-scale chaos levers on staging (WP-608b, Q-861)
 
+- **Local equivalent** (CR-131): partly. `SPUR_CHAOS_FILES=100` on `apps/worker/test/chaos/`, plus a repeated send and the slow partner during the local load; `throttle` and `redrive` wait for G6-full.
 - **Command**: the levers in "Chaos levers on staging" below, during a steady intake.
 - **Who**: operator.
 - **Expected**: the offline chaos suite stays small on purpose (Q-861); this is the full-scale
@@ -242,6 +260,7 @@ Rules for every step:
 
 ### G6-12 Write units within the `per-run` ceiling (Q-860)
 
+- **Local equivalent** (CR-131): partly. The write-unit assertions of the chaos suite and `packages/engine/test/budget`; real consumed capacity waits for G6-full.
 - **Command**: for each load or chaos run, `aws cloudwatch get-metric-data` with the `Sum` of
   `AWS/DynamoDB ConsumedWriteCapacityUnits` for the dimension set `TableName=spur-staging-tracking`
   alone, which is the base table. Leave out the series that also carry
@@ -266,6 +285,7 @@ Rules for every step:
 
 ### G6-13 Analytics on staging data (WP-609)
 
+- **Local equivalent** (CR-131): none (deferred). No local Firehose, Glue or Athena.
 - **Command**: after a load run, in the `spur-staging-analytics` Athena workgroup run the named
   query `daily-documents-by-partner` for the run's day; `aws firehose describe-delivery-stream --delivery-stream-name spur-staging-analytics`.
 - **Who**: operator.
@@ -278,6 +298,7 @@ Rules for every step:
 
 ### G6-14 Cost allocation tag activation and the CUR export (NFR-10)
 
+- **Local equivalent** (CR-131): none (deferred). Account actions only.
 - **Command**: tag activation is an account action: in each account,
   `aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=spur:env,Status=Active TagKey=spur:component,Status=Active`;
   then `aws bcm-data-exports list-exports` and, a day later,
@@ -292,6 +313,7 @@ Rules for every step:
 
 ### G6-15 Daily cost report (NFR-10)
 
+- **Local equivalent** (CR-131): partly. `pnpm --filter @spur/cost-report test` and `--dry-run`; real CUR figures wait for G6-full.
 - **Command**: `pnpm turbo run build --filter=@spur/cost-report^...`, then
   `node tools/cost-report/src/cli/spur-cost.ts daily --env staging --date <load run day> --dry-run`
   and the same without `--dry-run`, with read credentials for the staging account.
@@ -302,6 +324,7 @@ Rules for every step:
 
 ### G6-16 Budget fixed and armed (NFR-10)
 
+- **Local equivalent** (CR-131): none (deferred). The amount comes from G6-15's real figure.
 - **Command**: the spec owner fixes the monthly amount from G6-15 (cost per million documents
   times the expected monthly volume, plus headroom); set `cost.monthlyBudgetUsd` in
   `infra/cdk/src/config/<env>.ts` in a pull request; after it deploys,
@@ -317,6 +340,7 @@ Rules for every step:
 Opt-in and human-run, in the test account (Q-690 decision). It is not a CI job, and no P6 work
 package builds it: these commands are the whole step.
 
+- **Local equivalent** (CR-131): partly. Step 6 (escape suite and timing tests three times under the local load); the Lambda benchmark and D-05 wait for G6-full.
 - **Command**:
   1. Bundle the Lambda entry with the QuickJS sandbox files, as the deployed functions are:
      `node --input-type=module -e "import { bundleEntry } from './infra/cdk/src/functions/bundle.ts'; bundleEntry({ path: 'tools/script-bench/src/handler.ts', scriptSandbox: true }, process.argv[1])" "$PWD/bench-lambda"`
@@ -338,6 +362,7 @@ package builds it: these commands are the whole step.
 
 ### G6-18 Restore drill (NFR-12)
 
+- **Local equivalent** (CR-131): partly. `pg_dump` and `pg_restore` of the compose Postgres; Aurora, DynamoDB and S3 restores wait for G6-full.
 - **Command**: in staging: restore the tracking table to a point in time
   (`aws dynamodb restore-table-to-point-in-time --source-table-name spur-staging-tracking --target-table-name spur-staging-tracking-drill --use-latest-restorable-time`),
   restore the Aurora cluster to a point in time into a new cluster, and restore one deleted payload
@@ -351,6 +376,7 @@ package builds it: these commands are the whole step.
 
 ### G6-19 Security review signed off (section 17 G6)
 
+- **Local equivalent** (CR-131): partly. The reviewer signs the code-level rows; the account-level checks and final sign-off wait for G6-full.
 - **Command**: the reviewer reads `docs/security/v1-review.md` and the G6 report, and fills its
   sign-off block.
 - **Who**: security reviewer; the spec owner accepts any listed exception.

@@ -27,11 +27,13 @@ import {
 } from '../../lib/config-documents';
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
+import type { ChecklistItem } from '../../lib/go-live';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
+import { GoLiveChecklist } from './go-live-checklist';
 import { useConfigClient } from './use-config-client';
 
 export type PartnerRow = ConfigPartnersQuery['partners']['edges'][number]['node'];
@@ -331,7 +333,14 @@ function PartnerDialog({
 }
 
 /** The partner item page (Q-140): the dialog's form and tabs; read-only below Developer. */
-export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow }) {
+export function PartnerItem({
+  goLive,
+  ...props
+}: PartnerEditorProps & {
+  partner: PartnerRow;
+  /** WP-829: the go-live checklist; left out for a partner-scoped member (SPEC-Q-1089). */
+  goLive?: ChecklistItem[] | 'unavailable' | undefined;
+}) {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">
@@ -362,6 +371,7 @@ export function PartnerItem(props: PartnerEditorProps & { partner: PartnerRow })
           )}
         </CloneAction>
       </div>
+      {goLive !== undefined && <GoLiveChecklist checklist={goLive} />}
       <PartnerEditor {...props} />
     </div>
   );

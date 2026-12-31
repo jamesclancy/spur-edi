@@ -1942,6 +1942,9 @@ importers:
       '@spur/grammar-packs':
         specifier: workspace:*
         version: link:../../packages/grammar-packs
+      '@spur/mcp':
+        specifier: workspace:*
+        version: link:../../apps/mcp
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports

@@ -6,6 +6,7 @@ import { findSecretKeys, tenantSettingsSchema } from '@spur/domain';
 import { z } from 'zod';
 import { secretFieldOf, TOKENS, tokensIn } from './bindings.ts';
 import { MAX_ADVANCE_SECONDS } from './clock.ts';
+import { parseIgnore } from './compare/ignore.ts';
 import {
   ACK_STATES,
   artifactEntry,
@@ -421,8 +422,8 @@ const syncStep = z
   });
 
 /**
- * CR-093 section 5: a scripted MCP client's tool call. Parsed and validated here; WP-837b runs it,
- * so the feature gate keeps it from starting until then.
+ * CR-093 section 5: a scripted MCP client's tool call (WP-837b, mcp.ts). `fields` keys are node
+ * paths with an optional `:<key>`, as `ignore` entries name JSON values.
  */
 const mcpStep = z.strictObject({
   ...stepBase,
@@ -629,6 +630,47 @@ export function scenarioRoot(folder: string, scenario: string): string {
 const SECRETS_RULE =
   'a secrets value may be exactly {twin.password}, {twin.user} as username, or {twin.accessKeyId} or {twin.secretAccessKey} as the field of the same name, and nothing else';
 
+/** Every string in `node`, with its path. */
+function eachString(
+  node: unknown,
+  path: PropertyKey[],
+  visit: (s: string, at: PropertyKey[]) => void,
+) {
+  if (typeof node === 'string') visit(node, path);
+  else if (node !== null && typeof node === 'object')
+    for (const [key, value] of Object.entries(node))
+      eachString(value, [...path, Array.isArray(node) ? Number(key) : key], visit);
+}
+
+/**
+ * WP-837b: an `mcp` step's captures are defined by earlier steps, and its `fields` keys are result
+ * field paths.
+ */
+function mcpRules(
+  step: Extract<Step, { do: 'mcp' }>,
+  at: PropertyKey[],
+  known: ReadonlySet<string>,
+  ctx: z.RefinementCtx,
+): void {
+  const tokens = (value: string, path: PropertyKey[]) => {
+    for (const [, name] of value.matchAll(CAPTURE_IN_TEXT)) {
+      if (!known.has(name as string)) {
+        issue(ctx, path, 'capture used before it is defined');
+        return;
+      }
+    }
+  };
+  eachString(step.arguments, [...at, 'arguments'], tokens);
+  for (const [path, value] of Object.entries(step.expect.fields ?? {})) {
+    tokens(value, [...at, 'expect', 'fields', path]);
+    try {
+      parseIgnore(path);
+    } catch {
+      issue(ctx, [...at, 'expect', 'fields', path], 'not a result field path');
+    }
+  }
+}
+
 function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void {
   if (m.inbound !== undefined && m.steps !== undefined)
     issue(ctx, ['steps'], 'give inbound or steps, not both');
@@ -650,6 +692,7 @@ function crossFieldRules(m: Omit<Manifest2, never>, ctx: z.RefinementCtx): void 
       if (captures.has(step.name)) issue(ctx, [...at, 'name'], 'duplicate capture name');
       captures.add(step.name);
     }
+    if (step.do === 'mcp') mcpRules(step, at, captures, ctx);
     if (step.id !== undefined) {
       if (ids.has(step.id)) issue(ctx, [...at, 'id'], 'duplicate step id');
       else ids.set(step.id, step.do);

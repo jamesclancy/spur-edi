@@ -2,7 +2,7 @@
 // `delaySeconds`, inside the time budget from the start of the first step. This build runs
 // `drop` (with the `http` options of section 8), `wait`, `capture`, `action` (actions.ts),
 // `console` (console/), `fault` (WP-314n), `clock` and `housekeeping` (section 12, WP-314o), and
-// `sync` (CR-093 section 4, WP-837);
+// `sync` (CR-093 section 4, WP-837) and `mcp` (section 5, WP-837b);
 // the feature gate keeps scenarios with other kinds from starting.
 // Symptoms name the step number, its kind, channels and match fields, never a file's content or
 // a captured value (section 17 reporting rule).
@@ -23,6 +23,7 @@ import type { ConsoleScenario } from './console/index.ts';
 import { availableOnAws } from './faults.ts';
 import { CAPTURE_IN_TEXT, CAPTURE_TOKEN, type Step } from './format2.ts';
 import type { Match } from './manifest.ts';
+import { type McpKeys, mcpStep } from './mcp.ts';
 import { needsEvents, observationSymptoms } from './observations.ts';
 import { syncStep } from './sync.ts';
 import { type DropAnswer, type Session, SetupError } from './target.ts';
@@ -61,6 +62,8 @@ export interface StepEnv {
    * `http-out`, are local only (CR-037 decision point 5, CR-065 section 2).
    */
   target?: 'local' | 'aws' | undefined;
+  /** The scenario's keys for `mcp` steps (WP-837b); without them an `mcp` step fails. */
+  mcpKeys?: McpKeys;
 }
 
 /** Never equal to an artifact field: what a capture token stands for before its capture ran. */
@@ -399,8 +402,13 @@ export async function runSteps(
     else if (step.do === 'fault') outcome = await fault(env, step);
     else if (step.do === 'clock' || step.do === 'housekeeping')
       outcome = await clockStep(env, step);
-    // WP-837 (CR-093 section 4); the `mcp` step of section 5 is WP-837b's, gated until then.
+    // WP-837 (CR-093 section 4) and WP-837b (section 5).
     else if (step.do === 'sync') outcome = await syncStep(env, step);
+    else if (step.do === 'mcp')
+      outcome =
+        env.mcpKeys === undefined
+          ? `tool ${step.tool}: mcp steps are not available on this target`
+          : await mcpStep({ ...env, keys: env.mcpKeys }, step);
     // Every kind is handled above, so `step` is `never` here; the feature gate stops scenarios
     // with other step kinds before they start, and this line guards a kind added later.
     else outcome = `step ${(step as { do: string }).do} is not supported by this runner yet`;

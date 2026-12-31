@@ -277,7 +277,7 @@ describe('WP-837 set E manifests (CR-093 sections 1 to 4)', () => {
     }
   });
 
-  it('WP-837 the mcp step and tenantSettings of CR-093 section 5 load but wait for WP-837b', async () => {
+  it('WP-837 the mcp step and tenantSettings of CR-093 section 5 load, and run since WP-837b', async () => {
     const root = await tempRoot();
     await writeScenario(
       root,
@@ -289,7 +289,7 @@ describe('WP-837 set E manifests (CR-093 sections 1 to 4)', () => {
       }),
     );
     const [scenario] = await loadScenarios(root);
-    expect(unsupported(scenario?.manifest as never)).toEqual(['step mcp', 'tenantSettings']);
+    expect(unsupported(scenario?.manifest as never)).toEqual([]);
   });
 
   it('WP-837 a target without a webhook twin refuses webhooks before setup', async () => {
