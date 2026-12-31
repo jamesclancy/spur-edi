@@ -660,6 +660,9 @@ importers:
       '@monaco-editor/react':
         specifier: 'catalog:'
         version: 4.7.0(monaco-editor@0.52.2)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@spur/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@spur/domain':
         specifier: workspace:*
         version: link:../../packages/domain

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@monaco-editor/react": "catalog:",
+    "@spur/cli": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/mapping-graph": "workspace:*",
