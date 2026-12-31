@@ -184,6 +184,37 @@ describe('WP-826 AC1 D.01B import of the invented fixture directory', () => {
     expect(readFileSync(join(out, 'ZZORDR_D01B.json'), 'utf8')).toBe(pack.get('ZZORDR_D01B.json'));
   });
 
+  it('WP-826 AC2 Q-1117 fetch-import takes only PART4_D.ZIP and UNSL.ZIP from the D.96A archive', async () => {
+    // Invented stand-ins for the two published archives. Both hold a UNCL.ZIP: the D.01B one
+    // must win, so the download matches the D.01B checksums.
+    const d01b = fixtureSourceBytes(undefined, 'D01B');
+    const d96a = fixtureSourceBytes(undefined, 'D96A');
+    const borrowed = new Set(['PART4_D.ZIP', 'UNSL.ZIP']);
+    const archives: Record<string, Uint8Array> = {
+      'd01b.zip': buildZip(
+        [...d01b].filter(([n]) => !borrowed.has(n)).map(([name, data]) => ({ name, data })),
+      ),
+      'd96a.zip': buildZip([...d96a].map(([name, data]) => ({ name, data }))),
+    };
+    const expected = [...d01b].map(([name, bytes]) => ({
+      name,
+      sha256: sha256(borrowed.has(name) ? (d96a.get(name) as Uint8Array) : bytes),
+      required: true,
+    }));
+    const files = await fetchSources({
+      config: releaseConfig('D01B'),
+      cacheDir: tempDir('fetch-two'),
+      expected,
+      fetcher: async (url) =>
+        new Response(archives[url.split('/').pop() as string] as Uint8Array<ArrayBuffer>),
+    });
+    expect(files.map((f) => f.name).sort()).toEqual(expected.map((e) => e.name).sort());
+    expect(files.find((f) => f.name === 'UNCL.ZIP')?.sha256).toBe(
+      sha256(d01b.get('UNCL.ZIP') as Uint8Array),
+    );
+    expect(releaseConfig('D01B').downloads[1]?.members).toEqual(['PART4_D.ZIP', 'UNSL.ZIP']);
+  });
+
   it('WP-826 AC2 Q-1095 fetch-import refuses a download that is not the published one', async () => {
     const zip = (name: string) => ({ url: `http://fixture.invalid/${name}`, name });
     const archive = buildZip(

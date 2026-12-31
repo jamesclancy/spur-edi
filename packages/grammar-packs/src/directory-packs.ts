@@ -17,8 +17,13 @@ export const OWN_PACKS_ROOT = fileURLToPath(new URL('../edifact/', import.meta.u
 /** The file of a generated pack that marks a release folder as a pack. */
 export const PACK_MANIFEST = 'manifest.json';
 
-/** A message type of a directory release, such as `ORDERS_D01B`; group 1 is the release. */
+/**
+ * A message type of a directory release, such as `ORDERS_D01B`; group 1 is the release. Both
+ * patterns are also the path guard: only six capitals or digits and a release id can reach a
+ * file name, so `../`, `/`, NUL or a newline never touch the filesystem.
+ */
 const DIRECTORY_TYPE = /^[A-Z0-9]{6}_(D\d{2}[A-Z])$/;
+const RELEASE = /^D\d{2}[A-Z]$/;
 
 /** The release of a directory message type (`ORDERS_D01B` gives `D01B`), else undefined. */
 export function directoryRelease(messageType: string): string | undefined {
@@ -50,6 +55,7 @@ export function findDirectoryPack(
   roots: readonly string[] = directoryPackRoots(),
   files: PackFiles = nodePackFiles,
 ): string | undefined {
+  if (!RELEASE.test(release)) return undefined;
   return roots.map((r) => join(r, release)).find((d) => files.exists(join(d, PACK_MANIFEST)));
 }
 

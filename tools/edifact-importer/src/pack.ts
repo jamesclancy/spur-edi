@@ -37,7 +37,13 @@ export const manifestSchema = z.object({
   source: z.object({
     label: z.string().min(1),
     page: z.url(),
-    downloads: z.array(z.object({ url: z.url(), name: z.string().min(1) })),
+    downloads: z.array(
+      z.object({
+        url: z.url(),
+        name: z.string().min(1),
+        members: z.array(z.string().min(1)).optional(),
+      }),
+    ),
     serviceSegments: z.string().min(1),
     files: z.array(z.object({ name: z.string().min(1), sha256: sha, required: z.boolean() })),
   }),

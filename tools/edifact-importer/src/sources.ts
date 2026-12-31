@@ -38,8 +38,12 @@ export interface ReleaseConfig {
   release: string;
   /** UNECE page for the release. */
   page: string;
-  /** Archives the fetch script downloads; each unpacks to the source files. */
-  downloads: { url: string; name: string }[];
+  /**
+   * Archives the fetch script downloads; each unpacks to the source files. `members` limits
+   * what an archive may supply (D01B takes only PART4_D.ZIP and UNSL.ZIP from d96a.zip, whose
+   * own UNCL.ZIP must not replace the D.01B one).
+   */
+  downloads: { url: string; name: string; members?: string[] }[];
   /** Top-level source files the import reads. */
   required: string[];
   /** Other files UNECE ships with the release; checked when present, never needed. */
@@ -187,7 +191,11 @@ export const RELEASES: Record<string, ReleaseConfig> = {
     // PART4_D.ZIP and UNSL.ZIP from the D.96A archive.
     downloads: [
       { url: 'https://service.unece.org/trade/untdid/d01b/d01b.zip', name: 'd01b.zip' },
-      { url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip', name: 'd96a.zip' },
+      {
+        url: 'https://service.unece.org/trade/untdid/d96a/d96a.zip',
+        name: 'd96a.zip',
+        members: ['PART4_D.ZIP', 'UNSL.ZIP'],
+      },
     ],
     required: [
       'EDCD.ZIP',

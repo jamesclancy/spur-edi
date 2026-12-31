@@ -148,6 +148,36 @@ describe('WP-826 AC3 per-message loading of directory packs', () => {
     ]);
   });
 
+  it('WP-826 REQ-GRM-021 message types and releases that could leave the pack folder touch no file', () => {
+    const root = fixtureRoot(['D01B']);
+    const { files, touched } = recording();
+    const source = directoryPackSource({ roots: [root], files });
+    const badTypes = [
+      '../../x_D01B',
+      '../D01B/ZZPING_D01B',
+      '/abs/x_D01B',
+      `${root}/D01B/ZZPING_D01B`,
+      'ZZPI\0G_D01B',
+      'ZZPING_D01B\0',
+      'ZZ/ING_D01B',
+      'ab/cdefgh_D01B',
+      'ZZPING_D01B\n',
+      'zzping_D01B',
+      'ZZPING_d01b',
+      'ZZPING_D01B/..',
+    ];
+    for (const type of badTypes) {
+      expect(directoryRelease(type), JSON.stringify(type)).toBeUndefined();
+      expect(source('edifact', type), JSON.stringify(type)).toBeUndefined();
+    }
+    const badReleases = ['../D01B', '/D01B', 'D01B/..', 'D01B\0', 'D01B\n', 'd01b', 'D1B', ''];
+    for (const release of badReleases)
+      expect(findDirectoryPack(release, [root], files), JSON.stringify(release)).toBeUndefined();
+    expect(touched).toEqual([]);
+    // The well-formed type still resolves through the same source.
+    expect(source('edifact', 'ZZPING_D01B')?.messageType).toBe('ZZPING_D01B');
+  });
+
   it('WP-826 REQ-GRM-021 a grammar file naming another message type is not served', () => {
     const root = fixtureRoot(['D01B']);
     writeFileSync(join(root, 'D01B', 'ZZPONG_D01B.json'), grammar('ZZPING_D01B'));
