@@ -2,7 +2,7 @@
 // template import uses it first; the EDIFACT import (WP-918) later. Each list is looked up by its
 // code among the tenant's lists, archived ones included, because a code is unique among both. A
 // new list is created; one that exists is left as it is unless the user picks replace
-// (SPEC-Q-1135). Every save goes through `upsertCodeList`, and a list above the row-save limit
+// (Q-1135). Every save goes through `upsertCodeList`, and a list above the row-save limit
 // gets its entries through the CSV import route the Code lists screen documents. One failed list
 // never stops the others.
 import type { GeneratedCodeList } from '@spur/grammar';

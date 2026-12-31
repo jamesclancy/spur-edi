@@ -3,7 +3,7 @@
 - Raised by: Builder (WP-916), 2026-12-31
 - Spec: WP-916 Deliverable 1 ("offers keep, replace or skip for one that exists") and AC2 ("not
   changed unless the user picks replace. Skip leaves it as it was")
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -27,4 +27,12 @@ differ, which is the default, and what is offered for a code the tenant does not
 
 ## Conservative reading taken
 
-Option 1. `apps/web/src/lib/grammars/code-list-saver.ts` is marked `// SPEC-Q-1135`.
+Option 1. `apps/web/src/lib/grammars/code-list-saver.ts` is marked `// Q-1135`.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31.
+
+Accepted option 1: keep and skip both leave the existing list unchanged and differ only in the
+reported result ("kept as it was" or "skipped"); keep is the default, and new lists are always
+created.
