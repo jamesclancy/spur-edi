@@ -1,4 +1,5 @@
 import { SystemClock } from '@spur/adapters-local';
+import { z } from 'zod';
 import { parseHostedEnv } from './config.ts';
 import { createHostedHandler, type HostedHandler, type HostedLog } from './hosted.ts';
 import { createTokenChecker } from './hosted-auth.ts';
@@ -11,26 +12,54 @@ import { createTokenChecker } from './hosted-auth.ts';
 // live in the instance's memory: a request that reaches another instance gets 404 and the client
 // starts a new session.
 
-export interface McpHttpEvent {
-  rawPath: string;
-  rawQueryString?: string;
-  headers?: Record<string, string | undefined>;
-  body?: string;
-  isBase64Encoded?: boolean;
-  requestContext: { domainName?: string; http: { method: string } };
-}
+// An HTTP header name (RFC 9110 token) and a value without the line breaks or NUL a Request refuses.
+const headerName = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
+const headerValue = z.string().regex(/^[^\r\n\0]*$/);
+const headerMap = z.record(headerName, headerValue.optional());
+const stringMap = z.record(z.string(), z.string().optional());
+const listMap = z.record(z.string(), z.array(z.string()).optional());
+// Request paths are absolute, so they can't move the URL's host (`@evil.test`, `//evil.test`).
+const path = z.string().regex(/^\/(?!\/)/);
+const method = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
+const domainName = z.string().regex(/^[A-Za-z0-9.-]+(:\d+)?$/);
+
+/** An HTTP API event (payload format 2.0), the fields the adapter reads. */
+const httpEventSchema = z.object({
+  rawPath: path,
+  rawQueryString: z.string().optional(),
+  headers: headerMap.optional(),
+  body: z.string().optional(),
+  isBase64Encoded: z.boolean().optional(),
+  requestContext: z.object({
+    domainName: domainName.optional(),
+    http: z.object({ method }),
+  }),
+});
 
 /** A REST API Lambda proxy event (payload format 1.0), as the WP-820 route sends it. */
-export interface McpRestEvent {
-  httpMethod: string;
-  path: string;
-  headers?: Record<string, string | undefined> | null;
-  multiValueHeaders?: Record<string, string[] | undefined> | null;
-  queryStringParameters?: Record<string, string | undefined> | null;
-  multiValueQueryStringParameters?: Record<string, string[] | undefined> | null;
-  body?: string | null;
-  isBase64Encoded?: boolean;
-  requestContext: { domainName?: string };
+const restEventSchema = z.object({
+  httpMethod: method,
+  path,
+  headers: headerMap.nullish(),
+  multiValueHeaders: z.record(headerName, z.array(headerValue).optional()).nullish(),
+  queryStringParameters: stringMap.nullish(),
+  multiValueQueryStringParameters: listMap.nullish(),
+  body: z.string().nullish(),
+  isBase64Encoded: z.boolean().nullish(),
+  requestContext: z.object({ domainName: domainName.nullish() }),
+});
+
+export type McpHttpEvent = z.input<typeof httpEventSchema>;
+export type McpRestEvent = z.input<typeof restEventSchema>;
+
+/**
+ * The event, if it is a well-formed REST or HTTP API event, else undefined (WP-820: Zod at the
+ * boundary). A REST event is told apart by its `httpMethod`.
+ */
+export function parseEvent(input: unknown): McpHttpEvent | McpRestEvent | undefined {
+  const isRestShape = typeof input === 'object' && input !== null && 'httpMethod' in input;
+  const parsed = (isRestShape ? restEventSchema : httpEventSchema).safeParse(input);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** The payload 2.0 shape of a REST event: lists of values are joined as HTTP joins them. */
@@ -60,7 +89,7 @@ function fromRest(event: McpRestEvent): McpHttpEvent {
     ...(event.body == null ? {} : { body: event.body }),
     isBase64Encoded: event.isBase64Encoded === true,
     requestContext: {
-      ...(event.requestContext.domainName === undefined
+      ...(event.requestContext.domainName == null
         ? {}
         : { domainName: event.requestContext.domainName }),
       http: { method: event.httpMethod },
@@ -77,7 +106,7 @@ export interface McpHttpResult {
   isBase64Encoded: false;
 }
 
-/** The web Request an event describes. */
+/** The web Request a well-formed event describes; `handleEvent` checks events with `parseEvent`. */
 export function eventToRequest(input: McpHttpEvent | McpRestEvent): Request {
   const event = isRest(input) ? fromRest(input) : input;
   const query = event.rawQueryString ? `?${event.rawQueryString}` : '';
@@ -97,12 +126,41 @@ export function eventToRequest(input: McpHttpEvent | McpRestEvent): Request {
   });
 }
 
-/** Runs one event through `handler`, buffering the response. */
+const badRequest = (): McpHttpResult => ({
+  statusCode: 400,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: -32600, message: 'Bad Request' },
+  }),
+  isBase64Encoded: false,
+});
+
+/**
+ * Runs one event through `handler`, buffering the response. An event that is not a well-formed
+ * REST or HTTP API event, or that no Request can be built from, is answered 400 with a generic
+ * body and logged by reason only: nothing it carried reaches `log` or the answer.
+ */
 export async function handleEvent(
   handler: HostedHandler,
-  event: McpHttpEvent | McpRestEvent,
+  input: unknown,
+  log: HostedLog = () => {},
 ): Promise<McpHttpResult> {
-  const request = eventToRequest(event);
+  const event = parseEvent(input);
+  let request: Request | undefined;
+  if (event !== undefined) {
+    try {
+      request = eventToRequest(event);
+    } catch {
+      // The schema rules out what the Request constructor refuses; this is a backstop.
+      request = undefined;
+    }
+  }
+  if (request === undefined) {
+    log({ event: 'request', outcome: 'refused', reason: 'malformed_event' });
+    return badRequest();
+  }
   const response =
     request.method === 'GET' && request.headers.has('mcp-session-id')
       ? new Response(null, { status: 405, headers: { allow: 'POST, DELETE' } })
@@ -131,7 +189,7 @@ export const lambdaLog: HostedLog = ({ event, outcome, reason }) =>
   );
 
 /** The Lambda handler: configuration from the environment, read once per instance. */
-export async function handler(event: McpHttpEvent | McpRestEvent): Promise<McpHttpResult> {
+export async function handler(event: unknown): Promise<McpHttpResult> {
   if (shared === undefined) {
     const config = parseHostedEnv(process.env);
     const clock = new SystemClock();
@@ -145,5 +203,5 @@ export async function handler(event: McpHttpEvent | McpRestEvent): Promise<McpHt
       log: lambdaLog,
     });
   }
-  return handleEvent(shared, event);
+  return handleEvent(shared, event, lambdaLog);
 }
