@@ -1,0 +1,38 @@
+{
+  "name": "@spur/starter-kit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "The starter kit (WP-909): invented partners, channels, routes, grammars, mappings with test cases and a code list, built into one config bundle that a new tenant imports with the existing preview and apply flow.",
+  "scripts": {
+    "build": "node src/cli/build.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
+  },
+  "dependencies": {
+    "@spur/domain": "workspace:*",
+    "@spur/grammar": "workspace:*",
+    "@spur/grammar-packs": "workspace:*",
+    "@spur/script-runtime": "workspace:*",
+    "uuid": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/api": "workspace:*",
+    "@spur/channels": "workspace:*",
+    "@spur/db": "workspace:*",
+    "@spur/engine": "workspace:*",
+    "@spur/ports": "workspace:*",
+    "@spur/tsconfig": "workspace:*",
+    "@spur/worker": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

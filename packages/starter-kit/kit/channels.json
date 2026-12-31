@@ -1,0 +1,147 @@
+[
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-CSV-JSON-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: CSV orders to JSON, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/csv-to-json/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-CSV-JSON-OUT",
+    "direction": "out",
+    "filenameTemplate": "{businessRef}.json",
+    "name": "Kit: CSV orders to JSON, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/csv-to-json/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-FIXED-CSV-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: Fixed-width orders to CSV, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/fixed-to-csv/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-FIXED-CSV-OUT",
+    "direction": "out",
+    "filenameTemplate": "{businessRef}.csv",
+    "name": "Kit: Fixed-width orders to CSV, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/fixed-to-csv/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-JSON-XML-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: JSON orders to XML, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/json-to-xml/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-JSON-XML-OUT",
+    "direction": "out",
+    "filenameTemplate": "{businessRef}.xml",
+    "name": "Kit: JSON orders to XML, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/json-to-xml/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-X12-JSON-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: Demo X12 orders to JSON, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/x12-to-json/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-X12-JSON-OUT",
+    "direction": "out",
+    "filenameTemplate": "{businessRef}.json",
+    "name": "Kit: Demo X12 orders to JSON, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/x12-to-json/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-XML-PASS-IN",
+    "direction": "in",
+    "filenameTemplate": null,
+    "name": "Kit: XML orders checked and forwarded without a mapping, inbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/xml-passthrough/in",
+      "postAction": "delete"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  },
+  {
+    "active": true,
+    "archive": false,
+    "code": "KIT-XML-PASS-OUT",
+    "direction": "out",
+    "filenameTemplate": null,
+    "name": "Kit: XML orders checked and forwarded without a mapping, outbound folder",
+    "scheduleCron": null,
+    "settings": {
+      "folder": "/tmp/spur-starter-kit/xml-passthrough/out"
+    },
+    "timezone": "UTC",
+    "type": "localdir"
+  }
+]

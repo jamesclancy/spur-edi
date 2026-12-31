@@ -1,0 +1,72 @@
+[
+  {
+    "active": true,
+    "alt": "",
+    "code": "csv/kit_order_v1//*/*/*/*",
+    "fromEditype": "csv",
+    "fromGroup": null,
+    "fromMessageType": "kit_order_v1",
+    "fromPartner": null,
+    "mapping": "KIT-CSV-TO-JSON",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": null
+  },
+  {
+    "active": true,
+    "alt": "",
+    "code": "fixed/kit_order_v1//*/*/*/*",
+    "fromEditype": "fixed",
+    "fromGroup": null,
+    "fromMessageType": "kit_order_v1",
+    "fromPartner": null,
+    "mapping": "KIT-FIXED-TO-CSV",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": null
+  },
+  {
+    "active": true,
+    "alt": "",
+    "code": "json/kit_order_v1//*/*/*/*",
+    "fromEditype": "json",
+    "fromGroup": null,
+    "fromMessageType": "kit_order_v1",
+    "fromPartner": null,
+    "mapping": "KIT-JSON-TO-XML",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": null
+  },
+  {
+    "active": true,
+    "alt": "",
+    "code": "x12/ZZ_DEMO_ORDER//*/KIT-BUYERS/*/*",
+    "fromEditype": "x12",
+    "fromGroup": "KIT-BUYERS",
+    "fromMessageType": "ZZ_DEMO_ORDER",
+    "fromPartner": null,
+    "mapping": "KIT-X12-TO-JSON",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": null
+  },
+  {
+    "active": true,
+    "alt": "",
+    "code": "x12/ZZ_DEMO_ORDER//KIT-SOUTH/*/*/*",
+    "fromEditype": "x12",
+    "fromGroup": null,
+    "fromMessageType": "ZZ_DEMO_ORDER",
+    "fromPartner": "KIT-SOUTH",
+    "mapping": "KIT-X12-SOUTH-TO-JSON",
+    "pinnedVersion": null,
+    "priority": 0,
+    "toGroup": null,
+    "toPartner": null
+  }
+]

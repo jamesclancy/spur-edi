@@ -1,0 +1,4 @@
+{
+  "from": { "editype": "json", "messageType": "kit_order_v1" },
+  "to": { "editype": "xml", "messageType": "kit_order_v1" }
+}

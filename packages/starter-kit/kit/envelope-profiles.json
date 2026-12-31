@@ -1,0 +1,33 @@
+[
+  {
+    "code": "*/x12",
+    "editype": "x12",
+    "partner": null,
+    "settings": {
+      "acknowledgementRequested": false,
+      "applicationSenderCode": "KITHOME",
+      "authorizationInformation": "          ",
+      "authorizationQualifier": "00",
+      "editype": "x12",
+      "gsVersion": "005010",
+      "repetitionSeparator": "^",
+      "securityInformation": "          ",
+      "securityQualifier": "00",
+      "senderId": "KITHOME",
+      "senderQualifier": "ZZ",
+      "separators": { "component": ":", "element": "*", "segment": "~" },
+      "version": "00501"
+    }
+  },
+  {
+    "code": "KIT-SOUTH/x12",
+    "editype": "x12",
+    "partner": "KIT-SOUTH",
+    "settings": {
+      "applicationReceiverCode": "KITSOUTH",
+      "editype": "x12",
+      "receiverId": "KITSOUTH",
+      "receiverQualifier": "ZZ"
+    }
+  }
+]

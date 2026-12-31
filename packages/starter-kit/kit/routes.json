@@ -1,0 +1,167 @@
+[
+  {
+    "active": true,
+    "code": "KIT-CSV-JSON",
+    "inbound": [
+      {
+        "channel": "KIT-CSV-JSON-IN",
+        "editype": "csv",
+        "fixedFromPartner": "KIT-NORTH",
+        "fixedToPartner": "KIT-HOME",
+        "messageType": "kit_order_v1",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "translate",
+    "name": "Kit: CSV orders to JSON",
+    "outbound": [
+      {
+        "channel": "KIT-CSV-JSON-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  },
+  {
+    "active": true,
+    "code": "KIT-FIXED-CSV",
+    "inbound": [
+      {
+        "channel": "KIT-FIXED-CSV-IN",
+        "editype": "fixed",
+        "fixedFromPartner": "KIT-SOUTH",
+        "fixedToPartner": "KIT-HOME",
+        "messageType": "kit_order_v1",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "translate",
+    "name": "Kit: Fixed-width orders to CSV",
+    "outbound": [
+      {
+        "channel": "KIT-FIXED-CSV-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  },
+  {
+    "active": true,
+    "code": "KIT-JSON-XML",
+    "inbound": [
+      {
+        "channel": "KIT-JSON-XML-IN",
+        "editype": "json",
+        "fixedFromPartner": "KIT-NORTH",
+        "fixedToPartner": "KIT-HOME",
+        "messageType": "kit_order_v1",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "translate",
+    "name": "Kit: JSON orders to XML",
+    "outbound": [
+      {
+        "channel": "KIT-JSON-XML-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  },
+  {
+    "active": true,
+    "code": "KIT-X12-JSON",
+    "inbound": [
+      {
+        "channel": "KIT-X12-JSON-IN",
+        "editype": "x12",
+        "fixedFromPartner": null,
+        "fixedToPartner": null,
+        "messageType": "ZZ_DEMO_ORDER",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "translate",
+    "name": "Kit: Demo X12 orders to JSON",
+    "outbound": [
+      {
+        "channel": "KIT-X12-JSON-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  },
+  {
+    "active": true,
+    "code": "KIT-XML-PASS",
+    "inbound": [
+      {
+        "channel": "KIT-XML-PASS-IN",
+        "editype": "xml",
+        "fixedFromPartner": "KIT-NORTH",
+        "fixedToPartner": "KIT-HOME",
+        "messageType": "kit_order_v1",
+        "seq": 1,
+        "unknownPartnerPolicy": "error"
+      }
+    ],
+    "mode": "passthrough",
+    "name": "Kit: XML orders checked and forwarded without a mapping",
+    "outbound": [
+      {
+        "channel": "KIT-XML-PASS-OUT",
+        "editype": null,
+        "envelopeProfile": null,
+        "mergePolicy": {
+          "kind": "none"
+        },
+        "messageType": null,
+        "seq": 1,
+        "testIndicator": null,
+        "toGroup": null,
+        "toPartner": null
+      }
+    ],
+    "settings": {}
+  }
+]
