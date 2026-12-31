@@ -525,10 +525,9 @@ describe('WP-922 AC5 a drop on a mapped field changes only the target field', ()
   it(
     `WP-922 AC5 REQ-WEB-024 Q-1171 replace or combine prints a script that compiles and differs only in the target field (${dragRuns} cases)`,
     async () => {
-      const tally = { cases: 0, dropped: 0, inLoop: 0, combined: 0, variables: 0 };
+      const tally = { dropped: 0, inLoop: 0, combined: 0, variables: 0 };
       await fc.assert(
         fc.asyncProperty(dropCase, async (c) => {
-          tally.cases += 1;
           const { source, graph, target, scope, to, drop, value, choice } = planDrop(c);
           const state = writeState(graph, { scope, to, write: target.at });
           if (isEditFailure(state as never) || !('mapped' in state) || !state.mapped) {
@@ -562,10 +561,11 @@ describe('WP-922 AC5 a drop on a mapped field changes only the target field', ()
           if (scope.length > 0) tally.inLoop += 1;
           if (choice.mode === 'combine') tally.combined += 1;
         }),
-        // One fixed case in the loop, dropping a variable with a combine, runs first on every seed.
+        // One fixed case in the loop, dropping a variable with a combine, runs first on every seed;
+        // fast-check counts it in numRuns.
         { numRuns: dragRuns, ...replay, examples: [[EXAMPLE]] },
       );
-      expect(tally.dropped).toBe(tally.cases);
+      expect(tally.dropped).toBe(dragRuns);
       expect(tally.inLoop).toBeGreaterThan(0);
       expect(tally.combined).toBeGreaterThan(0);
       expect(tally.variables).toBeGreaterThan(0);
@@ -576,20 +576,26 @@ describe('WP-922 AC5 a drop on a mapped field changes only the target field', ()
 
 // WP-922b: at the shared shard's case count the generator must reach a field in a loop, a variable
 // and a combine on every seed, or the guards above fail at random (main run 53050515356). Larger
-// counts only add cases, so it always samples the shard's 60, also in the property jobs.
+// counts only add cases, so it always samples the shard's 60, also in the property jobs. A seed
+// stops at its first case of each kind, and only a case that asks for a missing kind is planned.
 const SHARD_RUNS = 60;
 describe('WP-922b AC5 the drop generator reaches every kind of case on any seed', () => {
   it(`WP-922b AC5 REQ-WEB-024 every ${SHARD_RUNS}-case run reaches a loop, a variable and a combine (200 seeds)`, async () => {
     const short: number[] = [];
     for (let seed = 1; seed <= 200; seed++) {
-      const kinds = { inLoop: 0, variables: 0, combined: 0 };
+      const kinds = { inLoop: false, variable: false, combined: false };
       for (const c of await fc.sample(dropCase, { numRuns: SHARD_RUNS, seed })) {
+        const asksLoop = !kinds.inLoop && c.inLoop;
+        const asksVariable = !kinds.variable && DROPS[c.pickDrop]?.kind === 'variable';
+        const asksCombine = !kinds.combined && CHOICES[c.pickChoice]?.mode === 'combine';
+        if (!asksLoop && !asksVariable && !asksCombine) continue;
         const plan = planDrop(c);
-        if (plan.scope.length > 0) kinds.inLoop += 1;
-        if (plan.drop.kind === 'variable') kinds.variables += 1;
-        if (plan.choice.mode === 'combine') kinds.combined += 1;
+        if (plan.scope.length > 0) kinds.inLoop = true;
+        if (plan.drop.kind === 'variable') kinds.variable = true;
+        if (plan.choice.mode === 'combine') kinds.combined = true;
+        if (kinds.inLoop && kinds.variable && kinds.combined) break;
       }
-      if (Object.values(kinds).some((n) => n === 0)) short.push(seed);
+      if (!(kinds.inLoop && kinds.variable && kinds.combined)) short.push(seed);
     }
     expect(short, 'seeds whose cases miss a kind').toEqual([]);
   }, 120_000);
