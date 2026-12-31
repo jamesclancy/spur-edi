@@ -13,7 +13,10 @@ export interface WebmTrack {
 export interface WebmInfo {
   docType: string;
   tracks: WebmTrack[];
-  /** The longer of the Info duration and the last block's timecode, in milliseconds. */
+  /**
+   * The longer of the Info duration and the last block's timecode, in milliseconds, counting only
+   * finite, non-negative values; undefined when neither gives one.
+   */
   durationMs?: number;
 }
 
@@ -108,8 +111,13 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
     }
     at = end;
   }
+  if (!(scale > 0)) return { error: `timecode scale ${scale} is not a positive number` };
   const toMs = (ticks: number) => (ticks * scale) / 1_000_000;
-  const candidates = [duration, lastBlock].filter((v): v is number => v !== undefined);
+  // A NaN, infinite or negative duration says nothing about the clip's length, so only finite,
+  // non-negative values count; with none left the duration is unknown and the clip is refused.
+  const candidates = [duration, lastBlock].filter(
+    (v): v is number => v !== undefined && Number.isFinite(v) && v >= 0,
+  );
   const info: WebmInfo = { docType, tracks };
   if (candidates.length > 0) info.durationMs = toMs(Math.max(...candidates));
   return info;

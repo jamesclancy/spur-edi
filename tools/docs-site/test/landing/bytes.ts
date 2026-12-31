@@ -80,6 +80,10 @@ export interface WebmOptions {
   durationMs?: number;
   /** Timecode of the last block, in milliseconds. */
   lastBlockMs?: number;
+  /** Writes no Cluster, so the file has no block timecodes. */
+  noBlocks?: boolean;
+  /** TimecodeScale in nanoseconds per tick; 1,000,000 when undefined. */
+  timecodeScale?: number;
   /** Adds a Void element so the file reaches about this many bytes. */
   padTo?: number;
 }
@@ -90,7 +94,7 @@ export function webm(options: WebmOptions = {}): Buffer {
   const info = el(
     0x1549a966,
     Buffer.concat([
-      el(0x2ad7b1, uint(1_000_000)),
+      el(0x2ad7b1, uint(options.timecodeScale ?? 1_000_000)),
       ...(options.durationMs === undefined ? [] : [el(0x4489, float64(options.durationMs))]),
     ]),
   );
@@ -116,8 +120,8 @@ export function webm(options: WebmOptions = {}): Buffer {
     0x1f43b675,
     Buffer.concat([el(0xe7, uint(0)), block(0), block(Math.min(last, 30_000))]),
   );
-  let body = Buffer.concat([info, tracks, cluster]);
-  if (last > 30_000) {
+  let body = Buffer.concat(options.noBlocks === true ? [info, tracks] : [info, tracks, cluster]);
+  if (last > 30_000 && options.noBlocks !== true) {
     const later = el(0x1f43b675, Buffer.concat([el(0xe7, uint(last)), block(0)]));
     body = Buffer.concat([body, later]);
   }

@@ -151,8 +151,12 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'bad.json'), '{');
     writeFileSync(join(dir, 'empty.json'), '{}');
-    expect(readGuideIndex(join(dir, 'bad.json'))).toMatchObject({ problem: /not valid JSON/ });
-    expect(readGuideIndex(join(dir, 'empty.json'))).toMatchObject({ problem: /no pages list/ });
+    expect(readGuideIndex(join(dir, 'bad.json'))).toEqual({
+      problem: expect.stringMatching(/bad\.json: not valid JSON/),
+    });
+    expect(readGuideIndex(join(dir, 'empty.json'))).toEqual({
+      problem: expect.stringMatching(/empty\.json: no pages list$/),
+    });
   });
 
   it('REQ-WEB-018 writeLanding replaces the output directory', () => {
@@ -428,6 +432,67 @@ describe('AC4 no third party (REQ-WEB-018)', () => {
     ).toBe(true);
   });
 
+  const NS =
+    'xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" xmlns:h="http://www.w3.org/1999/xhtml"';
+  it.each([
+    [
+      'an SVG-namespace s:script',
+      '<s:script>alert(1)</s:script>',
+      /a prefixed element \(s:script\)/,
+    ],
+    [
+      'an SVG-namespace s:foreignObject',
+      '<s:foreignObject/>',
+      /a prefixed element \(s:foreignObject\)/,
+    ],
+    [
+      'an XHTML-namespace h:script',
+      '<h:script>alert(1)</h:script>',
+      /a prefixed element \(h:script\)/,
+    ],
+    [
+      'an event attribute on a prefixed element',
+      '<s:rect s:onclick="x()"/>',
+      /an event attribute \(s:onclick\)/,
+    ],
+    ['a prefixed event attribute', '<rect x:onload="x()"/>', /an event attribute \(x:onload\)/],
+    [
+      'animate targeting href',
+      '<a href="#g"><animate attributeName="href" to="javascript:alert(1)"/></a>',
+      /an animation of href/,
+    ],
+    [
+      'set targeting xlink:href',
+      '<a xlink:href="#g"><set attributeName="xlink:href" to="javascript:alert(1)"/></a>',
+      /an animation of xlink:href/,
+    ],
+    [
+      'a prefixed external href',
+      '<use x:href="https://img.example.com/a.svg#p"/>',
+      /an external reference \(x:href=/,
+    ],
+  ])('REQ-WEB-018 AC4 an SVG holding %s is refused', (_name, inner, message) => {
+    const problems = svgProblems('a.svg', `<svg ${NS} viewBox="0 0 1 1">${inner}</svg>`);
+    expect(
+      problems.some((p) => message.test(p)),
+      problems.join('; '),
+    ).toBe(true);
+    const svg = readFileSync(join(fullFixture, 'assets/how-it-works.svg'), 'utf8').replace(
+      '</svg>',
+      `${inner}\n</svg>`,
+    );
+    const built = build(fixture(() => {}, { 'assets/how-it-works.svg': svg })).problems;
+    expect(
+      built.some((p) => p.startsWith('assets/how-it-works.svg: SVG holds') && message.test(p)),
+    ).toBe(true);
+  });
+
+  it('REQ-WEB-018 AC4 an animation of another attribute is allowed', () => {
+    expect(
+      svgProblems('a.svg', '<svg><rect><animate attributeName="opacity" to="0"/></rect></svg>'),
+    ).toEqual([]);
+  });
+
   it('REQ-WEB-018 AC4 local references inside an SVG are allowed', () => {
     expect(
       svgProblems(
@@ -618,10 +683,67 @@ describe('AC10 clip rules (Q-1161)', () => {
     expect(readWebm(webm({ codec: 'V_VP9', durationMs: 10 }))).toMatchObject({
       tracks: [{ codec: 'V_VP9' }],
     });
-    expect(readWebm(webm().subarray(0, 60))).toMatchObject({ error: /runs past the end/ });
-    expect(readWebm(Buffer.concat([webm().subarray(0, 5), Buffer.from([0])]))).toMatchObject({
-      error: /malformed/,
+  });
+
+  it('Q-1161 readWebm refuses truncated and malformed input with the exact reason', () => {
+    // An empty EBML header, then a Void element that declares 100 bytes but holds 3.
+    const pastEnd = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0xec, 0xe4, 1, 2, 3]);
+    expect(readWebm(pastEnd)).toEqual({ error: 'element ec runs past the end' });
+    expect(readWebm(webm().subarray(0, 60))).toEqual({
+      error: expect.stringMatching(/^malformed element size at byte \d+$/),
     });
+    // An empty EBML header, then a zero byte, which no element id starts with.
+    expect(readWebm(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x00]))).toEqual({
+      error: 'malformed element id at byte 5',
+    });
+    expect(readWebm(Buffer.from('RIFF'))).toEqual({ error: 'not an EBML file' });
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['negative', -50_000],
+  ])('Q-1161 Q-1162 a %s Info duration is ignored; the last block decides', (_name, durationMs) => {
+    expect(readWebm(webm({ durationMs, lastBlockMs: 45_000 }))).toEqual({
+      docType: 'webm',
+      tracks: [{ type: 1, codec: 'V_VP8' }],
+      durationMs: 45_000,
+    });
+    const problems = build(
+      fixture(() => {}, { 'assets/route-clip.webm': webm({ durationMs, lastBlockMs: 45_000 }) }),
+    ).problems;
+    expect(problems).toEqual([
+      'assets/route-clip.webm: clip duration 45.0 s is over the budget (under 20.0 s)',
+    ]);
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['negative', -50_000],
+  ])(
+    'Q-1161 a %s Info duration with no blocks is unknown and fails the build',
+    (_name, durationMs) => {
+      const bytes = webm({ durationMs, noBlocks: true });
+      expect(readWebm(bytes)).toEqual({ docType: 'webm', tracks: [{ type: 1, codec: 'V_VP8' }] });
+      expect(build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems).toEqual([
+        'assets/route-clip.webm: duration unknown',
+      ]);
+    },
+  );
+
+  it('Q-1161 Q-1162 a zero timecode scale is refused, so it cannot shrink a duration', () => {
+    expect(readWebm(webm({ durationMs: 45_000, timecodeScale: 0 }))).toEqual({
+      error: 'timecode scale 0 is not a positive number',
+    });
+  });
+
+  it('Q-1162 a clip whose Info duration is over 20 s fails even when its blocks end sooner', () => {
+    const bytes = webm({ durationMs: 20_001, lastBlockMs: 1_000 });
+    expect(readWebm(bytes)).toMatchObject({ durationMs: 20_001 });
+    expect(build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems).toEqual([
+      'assets/route-clip.webm: clip duration 20.0 s is over the budget (under 20.0 s)',
+    ]);
   });
 
   it('Q-1161 clipProblems names a missing video track, an extra track and an unknown duration', () => {
@@ -721,6 +843,16 @@ describe('AC6 size budget (Q-1162)', () => {
     expect(total.problems).toEqual([
       'clips: clips total 5600.0 KB is over the budget (under 5000.0 KB)',
     ]);
+  });
+
+  it('Q-1162 AC6 a clip duration that is not a finite, non-negative number fails the budget', () => {
+    for (const durationMs of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+      expect(checkBudget({ ...ok, clips: [clip(0, 1000, durationMs)] }).problems).toEqual([
+        expect.stringMatching(
+          /^assets\/c0\.webm: clip duration .* is over the budget \(under 20\.0 s\)$/,
+        ),
+      ]);
+    }
   });
 
   it('Q-1162 AC6 a clip over 20 seconds or 1.5 MB fails in the real build with its duration or size', () => {

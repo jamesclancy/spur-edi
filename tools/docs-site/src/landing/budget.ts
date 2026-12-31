@@ -89,7 +89,11 @@ export function checkBudget(input: BudgetInput, budget = LANDING_BUDGET): Budget
     if (clip.bytes >= budget.clipBytes) {
       over(clip.file, 'clip size', kb(clip.bytes), kb(budget.clipBytes));
     }
-    if (clip.durationMs >= budget.clipMs) {
+    // A duration that is not a finite, non-negative number cannot prove the clip is short enough.
+    if (
+      !(Number.isFinite(clip.durationMs) && clip.durationMs >= 0) ||
+      clip.durationMs >= budget.clipMs
+    ) {
       over(clip.file, 'clip duration', seconds(clip.durationMs), seconds(budget.clipMs));
     }
   }

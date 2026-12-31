@@ -19,18 +19,35 @@ export function pngSize(buf: Buffer): Size | undefined {
 /** A URL that stays inside the SVG: empty or a fragment. */
 const isLocalRef = (value: string) => value.trim() === '' || value.trim().startsWith('#');
 
+/** An optional namespace prefix, such as `s:` or `xlink:`. */
+const PREFIX = '(?:[A-Za-z_][\\w.-]*:)?';
+
 /**
- * Problems that make an SVG unsafe to ship: script, foreignObject, event attributes, a DOCTYPE or
- * entity, a reference outside the file, or a style that imports or loads anything.
+ * Problems that make an SVG unsafe to ship: script, foreignObject, any namespace-prefixed element
+ * (a prefix can bind the SVG or XHTML namespace and so smuggle a script in), event attributes with
+ * or without a prefix, an animation that rewrites a link, a DOCTYPE or entity, a reference outside
+ * the file, or a style that imports or loads anything.
  */
 export function svgProblems(file: string, svg: string): string[] {
   const problems: string[] = [];
   const add = (what: string) => problems.push(`${file}: SVG holds ${what}`);
   if (/<script[\s>/]/i.test(svg)) add('a script element');
   if (/<foreignObject[\s>/]/i.test(svg)) add('a foreignObject element');
+  for (const match of svg.matchAll(/<([A-Za-z_][\w.-]*:[A-Za-z_][\w.-]*)/g)) {
+    add(`a prefixed element (${match[1]}); write SVG elements without a namespace prefix`);
+  }
   if (/<!DOCTYPE|<!ENTITY/i.test(svg)) add('a DOCTYPE or entity declaration');
-  for (const match of svg.matchAll(/\s(on[a-z]+)\s*=/gi)) add(`an event attribute (${match[1]})`);
-  for (const match of svg.matchAll(/\s((?:xlink:)?href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+  for (const match of svg.matchAll(new RegExp(`\\s(${PREFIX}on[a-z]+)\\s*=`, 'gi'))) {
+    add(`an event attribute (${match[1]})`);
+  }
+  for (const match of svg.matchAll(
+    new RegExp(`\\sattributeName\\s*=\\s*["'](${PREFIX}href)["']`, 'gi'),
+  )) {
+    add(`an animation of ${match[1]}`);
+  }
+  for (const match of svg.matchAll(
+    new RegExp(`\\s(${PREFIX}href)\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'gi'),
+  )) {
     const value = match[2] ?? match[3] ?? '';
     if (!isLocalRef(value)) add(`an external reference (${match[1]}="${value}")`);
   }
