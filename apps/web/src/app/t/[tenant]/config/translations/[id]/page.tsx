@@ -19,7 +19,8 @@ export default async function TranslationRulePage({ params }: Props) {
   const refused = await scopedRefusal(tenant, ['config', 'translations']);
   if (refused) return refused;
   const [data, choices] = await Promise.all([
-    serverQuery(ConfigTranslationRulesQuery, { filter: null }, { tenant }),
+    // CR-087: an archived rule keeps its page, with Restore.
+    serverQuery(ConfigTranslationRulesQuery, { filter: null, includeArchived: true }, { tenant }),
     loadRoutingChoices(tenant),
   ]);
   const rule = data.translationRules.find((r) => r.id === id);

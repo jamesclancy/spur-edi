@@ -33,13 +33,13 @@ const schemas = buildFormSchemas(createFormRegistry(), {
 
 // The bug report's partner: no ack SLA of its own and no attributes.
 const partner: PartnerRow = {
+  archivedAt: null,
   id: '01940000-0000-7000-8000-000000002003',
   code: 'BIGBOX',
   name: 'BigBox',
   isSelf: false,
   active: true,
   ackSlaMinutes: null,
-  archivedAt: null,
   attributes: {},
   identifiers: [{ standard: 'x12', qualifier: 'ZZ', value: 'globex-bigbox' }],
   groups: [{ id: 'g1', code: 'TRADING', name: 'Trading partners' }],
@@ -47,6 +47,7 @@ const partner: PartnerRow = {
 };
 
 const channel: ChannelRow = {
+  archivedAt: null,
   id: 'c1',
   code: 'GLOBEX-SFTP',
   name: 'Globex SFTP',
@@ -68,6 +69,7 @@ const channel: ChannelRow = {
 };
 
 const rule: RuleRow = {
+  archivedAt: null,
   id: 't-2',
   fromEditype: 'EDIFACT',
   fromMessageType: 'ORDERS',
@@ -83,6 +85,7 @@ const rule: RuleRow = {
 };
 
 const codeList: CodeListRow = {
+  archivedAt: null,
   id: 'cl-1',
   code: 'UOM',
   name: 'Units of measure',

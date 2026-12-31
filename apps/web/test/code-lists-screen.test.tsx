@@ -39,6 +39,7 @@ vi.mock('../src/components/client-graphql', () => ({
 }));
 
 const uom: CodeListRow = {
+  archivedAt: null,
   id: 'cl-1',
   code: 'UOM',
   name: 'Units of measure',

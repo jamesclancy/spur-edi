@@ -18,7 +18,12 @@ export default async function ChannelPage({ params }: Props) {
   if (!membership) return null; // the tenant layout shows the not-authorized page
   const refused = await scopedRefusal(tenant, ['config', 'channels']);
   if (refused) return refused;
-  const data = await serverQuery(ConfigChannelsQuery, { direction: null }, { tenant });
+  // CR-087: an archived channel keeps its page, with Restore.
+  const data = await serverQuery(
+    ConfigChannelsQuery,
+    { direction: null, includeArchived: true },
+    { tenant },
+  );
   const channel = data.channels.find((c) => c.id === id);
   if (!channel) {
     return (

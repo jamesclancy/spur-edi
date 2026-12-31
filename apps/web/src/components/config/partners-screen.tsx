@@ -16,6 +16,7 @@ import {
 import Link from 'next/link';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
+import { notArchived } from '../../lib/archive';
 import { copyPartner, type PartnerCopy } from '../../lib/config/copy';
 import {
   ConfigMemberPickerQuery,
@@ -29,6 +30,7 @@ import { configItemHref } from '../../lib/config-paths';
 import type { ChecklistItem } from '../../lib/go-live';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { GoLiveChecklist } from './go-live-checklist';
@@ -49,6 +51,8 @@ export interface PartnerGroupSummary {
   name: string;
   members: PartnerOption[];
   memberIds: string[];
+  /** CR-087: set when the group is archived (listed only with "Show archived"). */
+  archivedAt?: string | null;
 }
 
 export interface PartnersScreenProps {
@@ -98,21 +102,27 @@ export function PartnersScreen(props: PartnersScreenProps) {
           },
         ]}
         toolbar={
-          <RoleGate capability="editConfig">
-            <Button onClick={() => setDialog({ kind: 'partner' })}>New partner</Button>
-          </RoleGate>
+          <>
+            <RoleGate capability="editConfig">
+              <Button onClick={() => setDialog({ kind: 'partner' })}>New partner</Button>
+            </RoleGate>
+            <ShowArchivedToggle />
+          </>
         }
         columns={[
           {
             id: 'code',
             header: 'Code',
             cell: ({ row }) => (
-              <Link
-                className={cn('underline', focusRing)}
-                href={configItemHref(tenant, 'partner', row.original.id)}
-              >
-                {row.original.code}
-              </Link>
+              <>
+                <Link
+                  className={cn('underline', focusRing)}
+                  href={configItemHref(tenant, 'partner', row.original.id)}
+                >
+                  {row.original.code}
+                </Link>
+                <ArchivedBadge archivedAt={row.original.archivedAt} />
+              </>
             ),
           },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
@@ -153,15 +163,23 @@ export function PartnersScreen(props: PartnersScreenProps) {
                 >
                   {canEdit ? 'Edit' : 'View'}
                 </Button>
-                <RoleGate capability="editConfig">
-                  <Button
-                    variant="danger"
-                    aria-label={`Delete ${row.original.code}`}
-                    onClick={() => setDialog({ kind: 'delete', partner: row.original })}
-                  >
-                    Delete
-                  </Button>
-                </RoleGate>
+                <ArchiveActions
+                  kind="PARTNER"
+                  id={row.original.id}
+                  label={row.original.code}
+                  archivedAt={row.original.archivedAt}
+                />
+                {row.original.archivedAt == null && (
+                  <RoleGate capability="editConfig">
+                    <Button
+                      variant="danger"
+                      aria-label={`Delete ${row.original.code}`}
+                      onClick={() => setDialog({ kind: 'delete', partner: row.original })}
+                    >
+                      Delete
+                    </Button>
+                  </RoleGate>
+                )}
               </div>
             ),
           },
@@ -176,16 +194,25 @@ export function PartnersScreen(props: PartnersScreenProps) {
             <li key={g.id} className="flex items-center gap-2">
               <span>
                 {g.name} ({g.code}): {g.memberIds.length} members
+                <ArchivedBadge archivedAt={g.archivedAt} />
               </span>
-              <RoleGate capability="editConfig">
-                <Button
-                  variant="ghost"
-                  aria-label={`Edit group ${g.code}`}
-                  onClick={() => setDialog({ kind: 'group', group: g })}
-                >
-                  Edit
-                </Button>
-              </RoleGate>
+              {g.archivedAt == null && (
+                <RoleGate capability="editConfig">
+                  <Button
+                    variant="ghost"
+                    aria-label={`Edit group ${g.code}`}
+                    onClick={() => setDialog({ kind: 'group', group: g })}
+                  >
+                    Edit
+                  </Button>
+                </RoleGate>
+              )}
+              <ArchiveActions
+                kind="PARTNER_GROUP"
+                id={g.id}
+                label={`group ${g.code}`}
+                archivedAt={g.archivedAt}
+              />
             </li>
           ))}
         </ul>
@@ -284,7 +311,7 @@ function PartnerEditor({
       </TabsList>
       <TabsContent value="partner">{form}</TabsContent>
       <TabsContent value="groups">
-        <MembershipForm partner={partner} groups={groups} />
+        <MembershipForm partner={partner} groups={notArchived(groups)} />
       </TabsContent>
       <TabsContent value="envelopes">
         <EnvelopeProfiles partner={partner} schemas={envelopeSchemas} />
@@ -316,23 +343,34 @@ export function PartnerItem({
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Partner {props.partner.code}</h1>
-      <CloneAction
-        kind="partner"
-        code={props.partner.code}
-        archived={props.partner.archivedAt != null}
-        description="Code, name and identifiers are left for you to enter. Groups and envelope profiles are not copied."
-      >
-        {(onCreated) => (
-          <PartnerEditor
-            partnerSchema={props.partnerSchema}
-            envelopeSchemas={props.envelopeSchemas}
-            groups={props.groups}
-            copy={copyPartner(props.partner, props.partnerSchema)}
-            onSaved={onCreated}
-          />
-        )}
-      </CloneAction>
+      <h1 className="text-2xl font-semibold">
+        Partner {props.partner.code}
+        <ArchivedBadge archivedAt={props.partner.archivedAt} />
+      </h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <ArchiveActions
+          kind="PARTNER"
+          id={props.partner.id}
+          label={props.partner.code}
+          archivedAt={props.partner.archivedAt}
+        />
+        <CloneAction
+          kind="partner"
+          code={props.partner.code}
+          archived={props.partner.archivedAt != null}
+          description="Code, name and identifiers are left for you to enter. Groups and envelope profiles are not copied."
+        >
+          {(onCreated) => (
+            <PartnerEditor
+              partnerSchema={props.partnerSchema}
+              envelopeSchemas={props.envelopeSchemas}
+              groups={props.groups}
+              copy={copyPartner(props.partner, props.partnerSchema)}
+              onSaved={onCreated}
+            />
+          )}
+        </CloneAction>
+      </div>
       {goLive !== undefined && <GoLiveChecklist checklist={goLive} />}
       <PartnerEditor {...props} />
     </div>
@@ -425,7 +463,9 @@ function EnvelopeProfiles({
   const { send, done } = useConfigClient();
   const id = useId();
   const editypes = Object.keys(schemas);
-  const missing = editypes.filter((e) => !partner.envelopeProfiles.some((p) => p.editype === e));
+  // CR-087: archived profiles (the item page lists them) do not count; a new one may replace them.
+  const active = notArchived(partner.envelopeProfiles);
+  const missing = editypes.filter((e) => !active.some((p) => p.editype === e));
   const [adding, setAdding] = useState<string | null>(null);
   const save =
     (editype: string, profileId?: string) =>
@@ -448,17 +488,28 @@ function EnvelopeProfiles({
     <div className="flex flex-col gap-6">
       {partner.envelopeProfiles.map((p) => (
         <section key={p.id} aria-label={`${p.editype} envelope profile`}>
-          <h3 className="mb-2 font-medium">{p.editype}</h3>
+          <div className="mb-2 flex items-center gap-2">
+            <h3 className="font-medium">
+              {p.editype}
+              <ArchivedBadge archivedAt={p.archivedAt} />
+            </h3>
+            <ArchiveActions
+              kind="ENVELOPE_PROFILE"
+              id={p.id}
+              label={`${partner.code} ${p.editype} envelope profile`}
+              archivedAt={p.archivedAt}
+            />
+          </div>
           <SchemaForm
             schema={blank(p.editype)}
             label={`${p.editype} envelope profile`}
             value={p.settings as Record<string, unknown>}
-            readOnly={!canEdit}
+            readOnly={!canEdit || p.archivedAt != null}
             onSubmit={save(p.editype, p.id)}
           />
         </section>
       ))}
-      {partner.envelopeProfiles.length === 0 && (
+      {active.length === 0 && (
         <p className="text-sm text-fg-muted">No envelope profiles; tenant defaults apply.</p>
       )}
       {canEdit && missing.length > 0 && (

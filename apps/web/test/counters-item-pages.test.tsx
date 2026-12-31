@@ -146,13 +146,13 @@ const schemas = buildFormSchemas(createFormRegistry(), {
 });
 
 const partner: PartnerRow = {
+  archivedAt: null,
   id: 'p1',
   code: 'GLOBEX',
   name: 'Globex',
   isSelf: false,
   active: true,
   ackSlaMinutes: 60,
-  archivedAt: null,
   attributes: {},
   identifiers: [{ standard: 'X12', qualifier: 'ZZ', value: 'GLOBEX' }],
   groups: [{ id: 'g1', code: 'RETAIL', name: 'Retail' }],
@@ -172,6 +172,7 @@ const groups = [
 ];
 
 const channel: ChannelRow = {
+  archivedAt: null,
   id: 'c1',
   code: 'GLOBEX-SFTP',
   name: 'Globex SFTP',

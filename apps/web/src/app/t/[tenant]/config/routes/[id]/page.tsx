@@ -19,7 +19,8 @@ export default async function RoutePage({ params }: Props) {
   const refused = await scopedRefusal(tenant, ['config', 'routes']);
   if (refused) return refused;
   const [data, choices] = await Promise.all([
-    serverQuery(ConfigRoutesQuery, undefined, { tenant }),
+    // CR-087: an archived route keeps its page, with Restore.
+    serverQuery(ConfigRoutesQuery, { includeArchived: true }, { tenant }),
     loadRoutingChoices(tenant),
   ]);
   const route = data.routes.find((r) => r.id === id);

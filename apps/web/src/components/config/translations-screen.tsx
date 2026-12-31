@@ -19,6 +19,7 @@ import {
 } from '../../lib/rule-forms';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -64,21 +65,27 @@ export function TranslationsScreen({ rules, choices }: TranslationsScreenProps) 
           },
         ]}
         toolbar={
-          <RoleGate capability="editConfig">
-            <Button onClick={() => setDialog({})}>New rule</Button>
-          </RoleGate>
+          <>
+            <RoleGate capability="editConfig">
+              <Button onClick={() => setDialog({})}>New rule</Button>
+            </RoleGate>
+            <ShowArchivedToggle />
+          </>
         }
         columns={[
           {
             id: 'message',
             header: 'Message',
             cell: ({ row }) => (
-              <Link
-                className={cn('underline', focusRing)}
-                href={configItemHref(tenant, 'rule', row.original.id)}
-              >
-                {row.original.fromEditype} {row.original.fromMessageType}
-              </Link>
+              <>
+                <Link
+                  className={cn('underline', focusRing)}
+                  href={configItemHref(tenant, 'rule', row.original.id)}
+                >
+                  {row.original.fromEditype} {row.original.fromMessageType}
+                </Link>
+                <ArchivedBadge archivedAt={row.original.archivedAt} />
+              </>
             ),
           },
           { accessorKey: 'alt', header: 'Alt', enableSorting: false },
@@ -103,13 +110,21 @@ export function TranslationsScreen({ rules, choices }: TranslationsScreenProps) 
             id: 'actions',
             header: 'Actions',
             cell: ({ row }) => (
-              <Button
-                variant="secondary"
-                aria-label={`${canEdit ? 'Edit' : 'View'} ${ruleLabel(row.original, choices)}`}
-                onClick={() => setDialog({ rule: row.original })}
-              >
-                {canEdit ? 'Edit' : 'View'}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  aria-label={`${canEdit ? 'Edit' : 'View'} ${ruleLabel(row.original, choices)}`}
+                  onClick={() => setDialog({ rule: row.original })}
+                >
+                  {canEdit ? 'Edit' : 'View'}
+                </Button>
+                <ArchiveActions
+                  kind="TRANSLATION_RULE"
+                  id={row.original.id}
+                  label={ruleLabel(row.original, choices)}
+                  archivedAt={row.original.archivedAt}
+                />
+              </div>
             ),
           },
         ]}
@@ -232,8 +247,17 @@ export function RuleItem({ rule, choices }: { rule: RuleRow; choices: RoutingCho
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">
         Translation rule {rule.fromEditype} {rule.fromMessageType}
+        <ArchivedBadge archivedAt={rule.archivedAt} />
       </h1>
       <p className="text-sm text-fg-muted">{ruleLabel(rule, choices)}</p>
+      <div>
+        <ArchiveActions
+          kind="TRANSLATION_RULE"
+          id={rule.id}
+          label={ruleLabel(rule, choices)}
+          archivedAt={rule.archivedAt}
+        />
+      </div>
       <RuleForm rule={rule} choices={choices} />
     </div>
   );

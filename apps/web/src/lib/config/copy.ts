@@ -216,6 +216,8 @@ export function copyRoute(route: RouteShape): RouteCopy {
     name: '',
     mode: route.mode,
     active: route.active,
+    // A copy is a new, unarchived route (CR-087).
+    archivedAt: null,
     settings: deepCopy(route.settings),
     inbound: legs(route.inbound),
     outbound: legs(route.outbound),

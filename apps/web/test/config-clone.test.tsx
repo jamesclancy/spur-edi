@@ -74,6 +74,7 @@ const partner: PartnerRow = {
 };
 
 const channel: ChannelRow = {
+  archivedAt: null,
   id: 'c1',
   code: 'GLOBEX-SFTP',
   name: 'Globex SFTP',

@@ -14,6 +14,7 @@ import { configItemHref } from '../../lib/config-paths';
 import type { ChannelFormSchema } from '../../lib/form-schemas';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
@@ -68,21 +69,27 @@ export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsS
           { id: 'type', label: 'Type', options: types.map((t) => ({ value: t, label: t })) },
         ]}
         toolbar={
-          <RoleGate capability="editConfig">
-            <Button onClick={() => setDialog({ kind: 'create' })}>New channel</Button>
-          </RoleGate>
+          <>
+            <RoleGate capability="editConfig">
+              <Button onClick={() => setDialog({ kind: 'create' })}>New channel</Button>
+            </RoleGate>
+            <ShowArchivedToggle />
+          </>
         }
         columns={[
           {
             id: 'code',
             header: 'Code',
             cell: ({ row }) => (
-              <Link
-                className={cn('underline', focusRing)}
-                href={configItemHref(tenant, 'channel', row.original.id)}
-              >
-                {row.original.code}
-              </Link>
+              <>
+                <Link
+                  className={cn('underline', focusRing)}
+                  href={configItemHref(tenant, 'channel', row.original.id)}
+                >
+                  {row.original.code}
+                </Link>
+                <ArchivedBadge archivedAt={row.original.archivedAt} />
+              </>
             ),
           },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
@@ -132,6 +139,12 @@ export function ChannelsScreen({ channels, egressAddresses, schemas }: ChannelsS
                       onChange={(state) => setTest(channel.id, state)}
                     />
                   </RoleGate>
+                  <ArchiveActions
+                    kind="CHANNEL"
+                    id={channel.id}
+                    label={channel.code}
+                    archivedAt={channel.archivedAt}
+                  />
                 </div>
               );
             },
@@ -300,23 +313,35 @@ export function ChannelItem({
   const kind = `${channel.direction === 'IN' ? 'Inbound' : 'Outbound'} ${channel.type} channel`;
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Channel {channel.code}</h1>
+      <h1 className="text-2xl font-semibold">
+        Channel {channel.code}
+        <ArchivedBadge archivedAt={channel.archivedAt} />
+      </h1>
       <p className="text-sm text-fg-muted">{kind}</p>
-      <CloneAction
-        kind="channel"
-        code={channel.code}
-        description={`${kind}. Code, name, host, user and paths are left for you to enter. No secret is copied: an Admin sets it after saving (REQ-CH-004).`}
-      >
-        {(onCreated) => (
-          <ChannelForm
-            schemas={schemas}
-            type={channel.type}
-            direction={channel.direction}
-            copy={copyChannel(channel, schemaFor(schemas, channel.type, channel.direction))}
-            onSaved={onCreated}
-          />
-        )}
-      </CloneAction>
+      <div className="flex flex-wrap items-center gap-2">
+        <ArchiveActions
+          kind="CHANNEL"
+          id={channel.id}
+          label={channel.code}
+          archivedAt={channel.archivedAt}
+        />
+        <CloneAction
+          kind="channel"
+          code={channel.code}
+          archived={channel.archivedAt != null}
+          description={`${kind}. Code, name, host, user and paths are left for you to enter. No secret is copied: an Admin sets it after saving (REQ-CH-004).`}
+        >
+          {(onCreated) => (
+            <ChannelForm
+              schemas={schemas}
+              type={channel.type}
+              direction={channel.direction}
+              copy={copyChannel(channel, schemaFor(schemas, channel.type, channel.direction))}
+              onSaved={onCreated}
+            />
+          )}
+        </CloneAction>
+      </div>
       <ChannelForm
         schemas={schemas}
         type={channel.type}

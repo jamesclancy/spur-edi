@@ -118,7 +118,7 @@ export function ruleParties(r: RuleLike, c: RoutingChoices): string {
 }
 
 /** One line naming a rule: message, parties, mapping and priority. */
-export function ruleLabel(r: RuleRow, c: RoutingChoices): string {
+export function ruleLabel(r: Omit<RuleRow, 'archivedAt'>, c: RoutingChoices): string {
   const alt = r.alt ? ` alt ${r.alt}` : '';
   const mapping = labelOf(c.mappings, r.mapping.id) ?? r.mapping.id;
   return `${r.fromEditype} ${r.fromMessageType}${alt}, ${ruleParties(r, c)}, ${mapping}, priority ${r.priority}`;

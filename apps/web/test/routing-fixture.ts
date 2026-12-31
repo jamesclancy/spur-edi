@@ -28,6 +28,7 @@ export const choices: RoutingChoices = {
 };
 
 export const route: RouteRow = {
+  archivedAt: null,
   id: 'r-1',
   code: 'GLOBEX-ORDERS',
   name: 'Globex orders',

@@ -5,8 +5,13 @@ import { graphql } from '../gql';
 // REQ-API-007, Q-179: the cost rule counts a variable `first` as its declared default, or as 200
 // without one, which would cost 21,001 with this selection. The default keeps it at 5,251.
 export const ConfigPartnersQuery = graphql(`
-  query ConfigPartners($filter: PartnerFilter, $first: Int = 50, $after: String) {
-    partners(filter: $filter, first: $first, after: $after) {
+  query ConfigPartners(
+    $filter: PartnerFilter
+    $first: Int = 50
+    $after: String
+    $includeArchived: Boolean = false
+  ) {
+    partners(filter: $filter, first: $first, after: $after, includeArchived: $includeArchived) {
       pageInfo {
         hasNextPage
         endCursor
@@ -18,8 +23,8 @@ export const ConfigPartnersQuery = graphql(`
           name
           isSelf
           active
-          ackSlaMinutes
           archivedAt
+          ackSlaMinutes
           attributes
           identifiers {
             standard
@@ -35,6 +40,7 @@ export const ConfigPartnersQuery = graphql(`
             id
             editype
             settings
+            archivedAt
           }
         }
       }
@@ -50,8 +56,8 @@ export const ConfigPartnerQuery = graphql(`
       name
       isSelf
       active
-      ackSlaMinutes
       archivedAt
+      ackSlaMinutes
       attributes
       identifiers {
         standard
@@ -63,10 +69,11 @@ export const ConfigPartnerQuery = graphql(`
         code
         name
       }
-      envelopeProfiles {
+      envelopeProfiles(includeArchived: true) {
         id
         editype
         settings
+        archivedAt
       }
     }
   }
@@ -76,8 +83,8 @@ export const ConfigPartnerQuery = graphql(`
 // Q-193: `members` is a plain list and counts as 10, so a page costs well under the 10,000 limit
 // (query-cost.test.ts checks it).
 export const ConfigPartnerGroupsQuery = graphql(`
-  query ConfigPartnerGroups($after: String) {
-    partnerGroups(first: 200, after: $after) {
+  query ConfigPartnerGroups($after: String, $includeArchived: Boolean = false) {
+    partnerGroups(first: 200, after: $after, includeArchived: $includeArchived) {
       pageInfo {
         hasNextPage
         endCursor
@@ -87,6 +94,7 @@ export const ConfigPartnerGroupsQuery = graphql(`
           id
           code
           name
+          archivedAt
           members {
             id
             code
@@ -176,8 +184,8 @@ export const UpsertEnvelopeProfileMutation = graphql(`
 `);
 
 export const ConfigChannelsQuery = graphql(`
-  query ConfigChannels($direction: Direction) {
-    channels(direction: $direction) {
+  query ConfigChannels($direction: Direction, $includeArchived: Boolean = false) {
+    channels(direction: $direction, includeArchived: $includeArchived) {
       id
       code
       name
@@ -190,6 +198,7 @@ export const ConfigChannelsQuery = graphql(`
       filenameTemplate
       archive
       active
+      archivedAt
       lastSuccessAt
     }
     egressAddresses

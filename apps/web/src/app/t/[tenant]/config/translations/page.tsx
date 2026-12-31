@@ -1,6 +1,7 @@
 import { TranslationsScreen } from '../../../../../components/config/translations-screen';
 import { scopedRefusal } from '../../../../../components/screen-placeholder';
 import type { Editype } from '../../../../../gql/graphql';
+import { showArchived } from '../../../../../lib/archive';
 import { EDITYPES } from '../../../../../lib/routing-forms';
 import { ConfigTranslationRulesQuery } from '../../../../../lib/rule-documents';
 import { serverQuery } from '../../../../../server/graphql';
@@ -36,6 +37,7 @@ export default async function TranslationsPage({ params, searchParams }: Props) 
           fromMessageType: one(query.messageType),
           active: active === 'true' ? true : active === 'false' ? false : undefined,
         },
+        includeArchived: showArchived(query),
       },
       { tenant },
     ),

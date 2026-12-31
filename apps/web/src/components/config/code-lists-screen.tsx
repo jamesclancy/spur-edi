@@ -40,6 +40,7 @@ import { CreateConfigUploadMutation } from '../../lib/routing-documents';
 import { stageUpload } from '../../lib/uploads';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
 
@@ -61,21 +62,27 @@ export function CodeListsScreen({ lists }: { lists: CodeListRow[] }) {
         pageInfo={{ hasNextPage: false }}
         filters={[{ id: 'search', label: 'Search' }]}
         toolbar={
-          <RoleGate capability="editCodeList">
-            <Button onClick={() => setDialog({})}>New code list</Button>
-          </RoleGate>
+          <>
+            <RoleGate capability="editCodeList">
+              <Button onClick={() => setDialog({})}>New code list</Button>
+            </RoleGate>
+            <ShowArchivedToggle />
+          </>
         }
         columns={[
           {
             id: 'code',
             header: 'Code',
             cell: ({ row }) => (
-              <Link
-                className={cn('underline', focusRing)}
-                href={configItemHref(tenant, 'codeList', row.original.id)}
-              >
-                {row.original.code}
-              </Link>
+              <>
+                <Link
+                  className={cn('underline', focusRing)}
+                  href={configItemHref(tenant, 'codeList', row.original.id)}
+                >
+                  {row.original.code}
+                </Link>
+                <ArchivedBadge archivedAt={row.original.archivedAt} />
+              </>
             ),
           },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
@@ -89,13 +96,21 @@ export function CodeListsScreen({ lists }: { lists: CodeListRow[] }) {
             id: 'actions',
             header: 'Actions',
             cell: ({ row }) => (
-              <Button
-                variant="secondary"
-                aria-label={`${canEdit ? 'Edit' : 'View'} ${row.original.code}`}
-                onClick={() => setDialog({ list: row.original })}
-              >
-                {canEdit ? 'Edit' : 'View'}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  aria-label={`${canEdit ? 'Edit' : 'View'} ${row.original.code}`}
+                  onClick={() => setDialog({ list: row.original })}
+                >
+                  {canEdit ? 'Edit' : 'View'}
+                </Button>
+                <ArchiveActions
+                  kind="CODE_LIST"
+                  id={row.original.id}
+                  label={row.original.code}
+                  archivedAt={row.original.archivedAt}
+                />
+              </div>
             ),
           },
         ]}
@@ -178,7 +193,18 @@ export function CodeListItem({ list, entries, pageInfo }: CodeListItemProps) {
   const close = () => setDialog(null);
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Code list {list.code}</h1>
+      <h1 className="text-2xl font-semibold">
+        Code list {list.code}
+        <ArchivedBadge archivedAt={list.archivedAt} />
+      </h1>
+      <div>
+        <ArchiveActions
+          kind="CODE_LIST"
+          id={list.id}
+          label={list.code}
+          archivedAt={list.archivedAt}
+        />
+      </div>
       <section aria-labelledby="details-heading" className="flex flex-col gap-2">
         <h2 id="details-heading" className="text-lg font-semibold">
           Details

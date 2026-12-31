@@ -25,6 +25,7 @@ import {
 import { stageUpload } from '../../lib/uploads';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
+import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
 import { CloneAction } from './clone-action';
 import { ConfigDialog } from './config-dialog';
 import { useConfigClient } from './use-config-client';
@@ -61,21 +62,27 @@ export function RoutesScreen({ routes, choices }: RoutesScreenProps) {
           },
         ]}
         toolbar={
-          <RoleGate capability="editConfig">
-            <Button onClick={() => setDialog({ kind: 'route' })}>New route</Button>
-          </RoleGate>
+          <>
+            <RoleGate capability="editConfig">
+              <Button onClick={() => setDialog({ kind: 'route' })}>New route</Button>
+            </RoleGate>
+            <ShowArchivedToggle />
+          </>
         }
         columns={[
           {
             id: 'code',
             header: 'Code',
             cell: ({ row }) => (
-              <Link
-                className={cn('underline', focusRing)}
-                href={configItemHref(tenant, 'route', row.original.id)}
-              >
-                {row.original.code}
-              </Link>
+              <>
+                <Link
+                  className={cn('underline', focusRing)}
+                  href={configItemHref(tenant, 'route', row.original.id)}
+                >
+                  {row.original.code}
+                </Link>
+                <ArchivedBadge archivedAt={row.original.archivedAt} />
+              </>
             ),
           },
           { accessorKey: 'name', header: 'Name', enableSorting: false },
@@ -120,6 +127,12 @@ export function RoutesScreen({ routes, choices }: RoutesScreenProps) {
                     Dry run
                   </Button>
                 </RoleGate>
+                <ArchiveActions
+                  kind="ROUTE"
+                  id={row.original.id}
+                  label={row.original.code}
+                  archivedAt={row.original.archivedAt}
+                />
               </div>
             ),
           },
@@ -326,14 +339,28 @@ export function RouteItem({ route, choices }: { route: RouteRow; choices: Routin
   const canEdit = useCan('editConfig');
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Route {route.code}</h1>
-      <CloneAction
-        kind="route"
-        code={route.code}
-        description={cloneRouteText(archivedLegCount(route))}
-      >
-        {(onCreated) => <RouteForm copy={copyRoute(route)} choices={choices} onSaved={onCreated} />}
-      </CloneAction>
+      <h1 className="text-2xl font-semibold">
+        Route {route.code}
+        <ArchivedBadge archivedAt={route.archivedAt} />
+      </h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <ArchiveActions
+          kind="ROUTE"
+          id={route.id}
+          label={route.code}
+          archivedAt={route.archivedAt}
+        />
+        <CloneAction
+          kind="route"
+          code={route.code}
+          archived={route.archivedAt != null}
+          description={cloneRouteText(archivedLegCount(route))}
+        >
+          {(onCreated) => (
+            <RouteForm copy={copyRoute(route)} choices={choices} onSaved={onCreated} />
+          )}
+        </CloneAction>
+      </div>
       <RouteForm route={route} choices={choices} />
       {canEdit && (
         <section className="flex flex-col gap-2">

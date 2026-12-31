@@ -1,5 +1,6 @@
 import { RoutesScreen } from '../../../../../components/config/routes-screen';
 import { scopedRefusal } from '../../../../../components/screen-placeholder';
+import { showArchived } from '../../../../../lib/archive';
 import { ConfigRoutesQuery } from '../../../../../lib/routing-documents';
 import { serverQuery } from '../../../../../server/graphql';
 import { loadRoutingChoices } from '../../../../../server/routing-options';
@@ -24,7 +25,7 @@ export default async function RoutesPage({ params, searchParams }: Props) {
   const refused = await scopedRefusal(tenant, ['config', 'routes']);
   if (refused) return refused;
   const [data, choices] = await Promise.all([
-    serverQuery(ConfigRoutesQuery, undefined, { tenant }),
+    serverQuery(ConfigRoutesQuery, { includeArchived: showArchived(query) }, { tenant }),
     loadRoutingChoices(tenant),
   ]);
   const search = one(query.search)?.toLowerCase();

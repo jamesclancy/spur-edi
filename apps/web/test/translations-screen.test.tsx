@@ -70,6 +70,7 @@ const generic: RuleRow = {
   pinnedVersion: null,
   priority: 0,
   active: true,
+  archivedAt: null,
 };
 const globexRule: RuleRow = {
   ...generic,

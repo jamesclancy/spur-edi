@@ -27,7 +27,11 @@ export const RoutingOptionsQuery = graphql(`
 // REQ-API-007, Q-193: `groups` and `envelopeProfiles` count as 10 each under every partner, so a
 // page of 200 with channels and mappings costs 11,683, over the 10,000 limit. Partners are read in
 // their own query, 100 a page (6,001), and the loader pages through all of them.
-/** The partners, and their groups and envelope profiles, that the route and rule forms offer. */
+/**
+ * The partners, and their groups and envelope profiles, that the route and rule forms offer. The
+ * lists leave archived items out (REQ-API-012), but `groups` names archived groups too, so they
+ * carry `archivedAt` for the picker to drop them.
+ */
 export const RoutingPartnersQuery = graphql(`
   query RoutingPartners($after: String) {
     partners(first: 100, after: $after) {
@@ -44,6 +48,7 @@ export const RoutingPartnersQuery = graphql(`
             id
             code
             name
+            archivedAt
           }
           envelopeProfiles {
             id
@@ -56,13 +61,14 @@ export const RoutingPartnersQuery = graphql(`
 `);
 
 export const ConfigRoutesQuery = graphql(`
-  query ConfigRoutes {
-    routes {
+  query ConfigRoutes($includeArchived: Boolean = false) {
+    routes(includeArchived: $includeArchived) {
       id
       code
       name
       mode
       active
+      archivedAt
       settings
       inbound {
         id
