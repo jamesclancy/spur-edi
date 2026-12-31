@@ -1,4 +1,4 @@
-import { type CompleteEnvelopeSettings, SpurError, X12_FUNCTIONAL_IDS } from '@spur/domain';
+import { type CompleteEnvelopeSettings, SpurError, x12FunctionalId } from '@spur/domain';
 import {
   type CodecRegistry,
   type EdifactInterchangeHeader,
@@ -139,9 +139,9 @@ function stamp(at: Date): { date: string; time: string } {
 }
 
 /**
- * GS01 of a document's transaction set (REQ-ENV-001), or CONFIG_INVALID: the derived id of 850, 810,
- * 856, 997 and 999 first, then the profile's `functionalIds`. SPEC-Q-335: point 2. The profile cannot
- * change a derived id; the schema refuses those keys.
+ * GS01 of a document's transaction set (REQ-ENV-001), or CONFIG_INVALID: the profile's
+ * `functionalIds` entry, then the derived id of 850, 810, 856, 997 and 999 (`x12FunctionalId`).
+ * SPEC-Q-335, SPEC-Q-1193: the schema refuses entries for derived sets.
  */
 export function functionalId(
   { tree, grammar: { grammar, records } }: Content,
@@ -150,13 +150,7 @@ export function functionalId(
   const st = firstRecord(tree, 'ST');
   const written = st?.f[records.get('ST')?.fields?.[0]?.id ?? 'ST01'];
   const set = typeof written === 'string' ? written : grammar.syntax?.transactionSetId;
-  const key = set ?? '';
-  const derived = Object.hasOwn(X12_FUNCTIONAL_IDS, key) ? X12_FUNCTIONAL_IDS[key] : undefined;
-  const id =
-    derived ??
-    (functionalIds !== undefined && Object.hasOwn(functionalIds, key)
-      ? functionalIds[key]
-      : undefined);
+  const id = x12FunctionalId(set, functionalIds);
   if (id !== undefined) return id;
   throw new SpurError(
     'CONFIG_INVALID',

@@ -72,7 +72,8 @@ partner's override with the partner's identifiers.
   "acknowledgementRequested": false,
   "separators": { "element": "*", "component": ":", "segment": "~" },
   "applicationSenderCode": "SPURDEMO",
-  "gsVersion": "005010"
+  "gsVersion": "005010",
+  "functionalIds": { "ZZ1": "ZZ" }
 }
 ```
 
@@ -100,8 +101,7 @@ the partner's counters gave these numbers:
 {
   "receivedAt": "2026-12-21T09:30:00Z",
   "test": true,
-  "numbers": { "isa": "000000042", "gs": "17", "st": "0007" },
-  "functionalId": "ZZ"
+  "numbers": { "isa": "000000042", "gs": "17", "st": "0007" }
 }
 ```
 
@@ -142,10 +142,17 @@ What to notice:
 - ISA09, ISA10, GS04 and GS05 are the time the inbound file was received, in UTC, so a re-run after
   a crash writes the same bytes.
 - The writer fills the counts (SE01, GE01, IEA01) and repeats the control numbers in the trailers.
-- GS01 is `ZZ`. Spur derives GS01 from the transaction set for the sets below; any other set takes
-  it from [`functionalIds`](reference/envelopes.md#x12-functionalIds), keyed by its three-digit set
-  id. A set with no GS01 fails with `CONFIG_INVALID`. The demo set has no three-digit id, so the
-  example gives GS01 directly.
+- GS01 is `ZZ` because the tenant default's
+  [`functionalIds`](reference/envelopes.md#x12-functionalIds) gives `ZZ` to the demo set `ZZ1`.
+  Spur derives GS01 from the transaction set only for the sets in the table below. Any other set,
+  including a set you invent, takes it from that map, keyed by the transaction set id (three
+  upper-case letters or digits, the ST01 value), with GS01 as the value (two upper-case letters or
+  digits). A set with no GS01 fails with `CONFIG_INVALID` before any control number is used.
+- The map cannot change a derived GS01: a profile that lists one of the sets in the table is
+  refused. `FA` is never allowed as a value, because it marks a group of acknowledgements, and
+  Spur never acknowledges those.
+- The map is a nested object, so a higher layer that sets it replaces it whole. To add one set on
+  the partner's profile, repeat the entries it should keep.
 
 | Transaction set | GS01 |
 | --- | --- |

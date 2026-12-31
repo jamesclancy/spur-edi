@@ -389,7 +389,9 @@ batch (see "Merge batches").
   is never reset (Q-274, Q-335). Merged files use the same limits.
 - **GS01.** 850, 810, 856, 997 and 999 have derived functional ids (`PO`, `IN`, `SH`, `FA`) that a
   profile cannot change. Other X12 transaction sets take theirs from `functionalIds`, a map from the
-  transaction set id to GS01, for example `{ "855": "PR" }`. A set in neither is `CONFIG_INVALID`.
+  transaction set id to GS01, for example `{ "855": "PR", "ZZ1": "ZZ" }`; an invented set id is fine
+  and `FA` is refused (Q-1193). `x12FunctionalId` in `@spur/domain` resolves it. A set in neither is
+  `CONFIG_INVALID`.
   A merged file has one group per GS01, in order of first use.
 - **Layers.** Both fields are nested objects: a higher profile layer replaces either as a whole, like
   `separators` (Q-335).
