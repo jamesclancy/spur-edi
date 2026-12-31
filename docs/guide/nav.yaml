@@ -1,0 +1,46 @@
+# Navigation of the user guide (WP-901): sections and page order. Every page under docs/guide must
+# be listed here, and every entry must have a page, or `pnpm docs:build` fails.
+title: Spur user guide
+home: index.md
+sections:
+  - title: Concepts
+    pages:
+      - concepts.md
+  - title: Getting started
+    pages:
+      - getting-started.md
+  - title: Channels
+    pages:
+      - channels/index.md
+  - title: Envelopes and acknowledgements
+    pages:
+      - envelopes.md
+      - acknowledgements.md
+  - title: Mappings
+    pages:
+      - mappings/index.md
+      - mappings/visual.md
+  - title: Grammars
+    pages:
+      - grammars/index.md
+      - grammars/x12.md
+      - grammars/edifact.md
+  - title: Promotion and onboarding
+    pages:
+      - promotion.md
+      - onboarding.md
+  - title: Starter kit
+    pages:
+      - starter-kit.md
+  - title: Administration
+    pages:
+      - admin/access.md
+      - admin/sign-in.md
+  - title: Integration
+    pages:
+      - integrate/webhooks.md
+      - integrate/sync-api.md
+      - integrate/mcp.md
+  - title: Reference
+    pages:
+      - reference/index.md
