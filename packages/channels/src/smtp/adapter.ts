@@ -29,13 +29,17 @@ export const SMTP_CHANNEL_TYPE = 'smtp';
 export const SMTP_DEFAULT_PORTS = { tls: 465, starttls: 587 } as const;
 
 const addresses = z.array(z.email()).min(1).max(50);
+const subjectHelp =
+  'Subject line. May use {partner}, {messageType}, {controlRef}, {businessRef}, {artifactId}, {date:YYYYMMDD} and {time:HHmmss}; {counter} is not allowed. Default {artifactId}.';
 
 export const smtpOutboundSettingsSchema = z.strictObject({
   ...commonOutboundShape,
   ...mailConnectionShape,
-  from: z.email(),
-  to: addresses,
-  cc: addresses.optional(),
+  from: z.email().describe('Sender address of each mail.'),
+  to: addresses.describe(
+    'Recipient addresses, 1 to 50. Each mail carries the file as one attachment.',
+  ),
+  cc: addresses.optional().describe('Copy recipient addresses, 1 to 50.'),
   /** REQ-CH-001 placeholders except `{counter}`. */
   subject: z
     .string()
@@ -45,8 +49,13 @@ export const smtpOutboundSettingsSchema = z.strictObject({
     .superRefine((value, ctx) => {
       const issue = subjectTemplateIssue(value);
       if (issue !== undefined) ctx.addIssue({ code: 'custom', message: issue });
-    }),
-  body: z.string().max(10_000).default(''),
+    })
+    .describe(subjectHelp),
+  body: z
+    .string()
+    .max(10_000)
+    .default('')
+    .describe('Plain text body of each mail, up to 10000 characters. Default empty.'),
 });
 export type SmtpOutboundSettings = z.infer<typeof smtpOutboundSettingsSchema>;
 

@@ -16,7 +16,9 @@ export const mappingCodeSchema = z.string().trim().min(1, 'Must not be empty').m
 export const hookReferenceSchema = withoutSecretKeys(
   z.strictObject({
     /** The code of the tenant's mapping that holds the hook script. */
-    mapping: mappingCodeSchema,
+    mapping: mappingCodeSchema.describe(
+      "Code of the tenant's mapping that holds the hook script. Its latest published version runs.",
+    ),
   }),
 );
 export type HookReference = z.infer<typeof hookReferenceSchema>;

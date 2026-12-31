@@ -45,19 +45,30 @@ const headersSchema = z
     'Reserved header; use the auth setting or contentType instead',
   );
 
+const authKind = <K extends string>(kind: K, description: string) =>
+  z.literal(kind).describe(description);
+
 export const httpOutAuthSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('none') }),
-  z.strictObject({ kind: z.literal('basic') }),
-  z.strictObject({ kind: z.literal('bearer') }),
+  z.strictObject({ kind: authKind('none', 'No authentication.') }),
   z.strictObject({
-    kind: z.literal('oauth2ClientCredentials'),
+    kind: authKind('basic', 'Basic auth with the username and password secrets.'),
+  }),
+  z.strictObject({ kind: authKind('bearer', 'A bearer token from the token secret.') }),
+  z.strictObject({
+    kind: authKind(
+      'oauth2ClientCredentials',
+      'OAuth2 client credentials: a token is fetched from authUrl with the clientId and clientSecret secrets.',
+    ),
     // The OAuth2 token endpoint. Named `authUrl` because settings keys containing "token" are
     // treated as secrets (REQ-DB-006).
-    authUrl: httpUrl,
+    authUrl: httpUrl.describe(
+      'URL of the OAuth2 token endpoint. Must be https under runtime aws; no credentials in the URL.',
+    ),
     scopes: z
       .array(z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/))
       .max(50)
-      .default([]),
+      .default([])
+      .describe('OAuth2 scopes asked for with the token, up to 50. Default none.'),
   }),
 ]);
 export type HttpOutAuth = z.infer<typeof httpOutAuthSchema>;
@@ -66,27 +77,79 @@ export type HttpOutAuth = z.infer<typeof httpOutAuthSchema>;
 export const httpOutSettingsSchema = z
   .strictObject({
     ...commonOutboundShape,
-    url: httpUrl,
-    method: z.enum(['POST', 'PUT']).default('POST'),
-    headers: headersSchema.default({}),
+    url: httpUrl.describe(
+      'Partner URL each file is sent to. Must be https under runtime aws; no credentials in the URL. Redirects are not followed.',
+    ),
+    method: z
+      .enum(['POST', 'PUT'])
+      .default('POST')
+      .describe('HTTP method: POST or PUT. Default POST.'),
+    headers: headersSchema
+      .default({})
+      .describe(
+        'Extra request headers by name, up to 50. Authorization, Content-Type and other headers the channel sets itself are refused.',
+      ),
     contentType: z
       .string()
       .min(1)
       .max(200)
       .regex(/^[\x20-\x7e]+$/)
-      .default('application/octet-stream'),
-    successCodes: z.array(z.number().int().min(100).max(599)).min(1).max(100).optional(),
-    timeoutSeconds: z.number().int().positive().max(600).default(30),
+      .default('application/octet-stream')
+      .describe('Content-Type header of each request. Default application/octet-stream.'),
+    successCodes: z
+      .array(z.number().int().min(100).max(599))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('HTTP status codes that count as delivered. Unset means 200 to 299.'),
+    timeoutSeconds: z
+      .number()
+      .int()
+      .positive()
+      .max(600)
+      .default(30)
+      .describe('Seconds to wait for each response. Default 30, at most 600.'),
     /** Retries within one send for connection errors, 429 and 5xx. */
-    maxRetries: z.number().int().nonnegative().max(10).default(3),
-    retryDelaySeconds: z.number().nonnegative().max(300).default(2),
-    auth: httpOutAuthSchema.default({ kind: 'none' }),
+    maxRetries: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(10)
+      .default(3)
+      .describe(
+        'Retries within one send after a connection error, a 429 or a 5xx response. Default 3, at most 10.',
+      ),
+    retryDelaySeconds: z
+      .number()
+      .nonnegative()
+      .max(300)
+      .default(2)
+      .describe('Seconds to wait before the first retry. Default 2, at most 300.'),
+    auth: httpOutAuthSchema
+      .default({ kind: 'none' })
+      .describe(
+        'How Spur authenticates: none, basic, bearer or OAuth2 client credentials. The credentials are secret fields. Default none.',
+      ),
     /** Store the response body as an inbound artifact (synchronous acknowledgements). */
-    storeResponse: z.boolean().default(false),
+    storeResponse: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Store the response body as an inbound file, for a partner that answers with a synchronous acknowledgement. Default off.',
+      ),
     /** The inbound channel stored responses are attributed to; required with storeResponse. */
-    responseChannelId: idSchema.optional(),
+    responseChannelId: idSchema
+      .optional()
+      .describe(
+        'The inbound channel a stored response is received on. Required when the response is stored.',
+      ),
     /** What the connection test does: a HEAD or OPTIONS probe of `url`, or a token fetch. */
-    testProbe: z.enum(['HEAD', 'OPTIONS', 'token']).default('HEAD'),
+    testProbe: z
+      .enum(['HEAD', 'OPTIONS', 'token'])
+      .default('HEAD')
+      .describe(
+        'What the connection test sends: a HEAD or OPTIONS request to the URL, or an OAuth2 token fetch. Default HEAD.',
+      ),
   })
   .superRefine((s, ctx) => {
     if (s.storeResponse && s.responseChannelId === undefined) {

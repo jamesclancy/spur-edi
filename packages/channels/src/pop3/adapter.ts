@@ -27,7 +27,12 @@ export const pop3InboundSettingsSchema = inboundSettingsSchema({
   ...mailConnectionShape,
   ...mailInboundShape,
   /** POP3 can only delete a message or leave it and remember its UIDL. */
-  postAction: z.enum(['delete', 'leave']).default('leave'),
+  postAction: z
+    .enum(['delete', 'leave'])
+    .default('leave')
+    .describe(
+      'What happens to a message once all its attachments are stored: delete it, or leave it and remember it. Default leave.',
+    ),
 });
 export type Pop3InboundSettings = z.infer<typeof pop3InboundSettingsSchema>;
 
