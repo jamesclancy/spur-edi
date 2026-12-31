@@ -50,8 +50,9 @@ which the MFA policy applies.
 
 ## Hosted server (WP-819)
 
-`spur-mcp-http` (local Node server) and `src/hosted-lambda.ts` (`handler`, for API Gateway HTTP API
-events; the function, route and WAF are WP-820's) serve the same tools over the protocol's
+`spur-mcp-http` (local Node server) and `src/hosted-lambda.ts` (`handler`, for API Gateway REST API
+proxy events as the WP-820 route sends them, and HTTP API events; the function, route and WAF are
+WP-820's, `infra/cdk/src/stacks/mcp-stack.ts`) serve the same tools over the protocol's
 streamable HTTP transport, except the local tools (`test_mapping_folder`, `validate_grammar_file`).
 The hosted server is off by default in every deployment (Q-956).
 
