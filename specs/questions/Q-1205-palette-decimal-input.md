@@ -4,7 +4,7 @@
 - Spec: REQ-WEB-023; WP-923 deliverable 1 ("the input converts as the step form's `buildValue` does
   for that function (for example a decimal read for `fmt.decimal`), or the edit is refused with the
   reason when the value cannot be the function's input")
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -35,8 +35,14 @@ already there. What should happen when that expression is a decimal read (`inn.d
 Option 1: it keeps the wrapped text unchanged, converts only where the conversion is exact and
 the WP names it, and refuses the rest with the reason. A value whose type the canvas cannot tell
 (a code expression, `ctx.now()`, a state read) is treated as text that may be missing, as the step
-form treats a variable. Marked `SPEC-Q-1205` in `packages/mapping-graph/src/nodes.ts` (`asInput`).
+form treats a variable. Marked `SPEC-Q-1205` (now `Q-1205`, decided) in `packages/mapping-graph/src/nodes.ts` (`asInput`).
 
 ## Decision needed
 
 Before the P9 visual mapper is released to users.
+
+## Decision
+
+Decided by the spec owner on 2026-12-31: option 1, the reading taken, as written ("Accept"). A
+decimal read is converted with `x?.toFixed() ?? null` only for "Round a decimal"
+(`ctx.fmt.decimal`); any other value that is not text is refused with the reason.

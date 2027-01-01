@@ -533,8 +533,8 @@ const NULL: Expr = { kind: 'lit', value: null };
  * The input of `fn` for `e`, converted as `buildValue` converts a value for that function: a
  * text parameter of `fmt.pad`, `ctx.codes` and `state.get` gets `?? ''` for a value that may be
  * missing; `fmt.date` and `fmt.decimal` take one that may be missing as it is. A decimal read
- * becomes text for `fmt.decimal` (`?.toFixed() ?? null`, SPEC-Q-1205). Anything else that is
- * not text (a number, a record, true or false) is refused with the reason.
+ * becomes text for `fmt.decimal` (`?.toFixed() ?? null`; Q-1205, decided 2026-12-31). Anything
+ * else that is not text (a number, a record, true or false) is refused with the reason.
  */
 function asInput(graph: MappingGraph, fn: WrapSpec['fn'], e: Expr): Expr | EditFailure {
   const kind = valueKind(graph, e);
