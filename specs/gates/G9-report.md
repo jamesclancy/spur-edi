@@ -84,18 +84,21 @@ the product released or production-ready (Q-1092).
 - `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 REQ-WEB-007 the landing page has no WCAG 2.2 AA axe violation in the ${colorScheme} theme"
 - `apps/web/e2e/landing.spec.ts` › "REQ-WEB-007 WP-1001 AC5 ${name}: every link and clip control is reached by Tab with visible focus"
 - `apps/web/e2e/landing.spec.ts` › "REQ-WEB-007 WP-1001 AC5 ${name}: the skip link is first and moves focus to main"
-- `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 REQ-WEB-007 the skip link is first, moves focus to main, and Tab reaches every link and clip control with visible focus"
+- `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 WP-1006 AC8 REQ-WEB-007 the skip link is first, moves focus to main, and Tab reaches every link, clip control and transcript with visible focus"
 - `tools/docs-site/test/landing.test.ts` › "REQ-WEB-007 AC3 the built page has lang, one h1, one h2 per part, a skip link and landmarks"
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-007 WP-1003 AC7 the diagram has a title, a desc and a text list that says the same"
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-007 WP-1003 AC7 every link text says where the link goes"
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-007 WP-1003 AC7 heading levels do not skip"
-- `tools/docs-site/test/landing.test.ts` › "Q-1161 AC10 a clip renders with controls, muted, playsinline, preload none, poster, caption and steps"
-- `tools/docs-site/test/landing.test.ts` › "Q-1161 AC10 reduced motion hides the video and shows the poster, without script"
+- `tools/docs-site/test/landing.test.ts` › "Q-1161 WP-1006 AC8 a clip renders with controls, sound, captions, playsinline, preload none, poster, caption, steps and transcript"
+- `tools/docs-site/test/landing.test.ts` › "Q-1161 AC10 WP-1006 AC8 reduced motion hides the video and shows the poster, without script"
 - `tools/docs-site/test/landing.test.ts` › "Q-1161 AC10 a clip without a poster or without a text alternative fails with the file and key"
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-007 Q-1161 WP-1003 AC7 every clip on the page has steps tied to it, and a poster for reduced motion"
-- `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 AC6 Q-1161 clips are muted, never autoplay, load only when started and stay in budget"
+- `apps/web/e2e/welcome.spec.ts` › "WP-1006 AC8 REQ-WEB-020 clips never autoplay, load only when started, play with sound and show their captions"
 - `apps/web/e2e/landing.spec.ts` › "Q-1161 WP-1001 AC5 with reduced motion each clip shows its poster and no video is visible"
-- `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 Q-1161 with reduced motion each clip shows its poster and no video is visible"
+- `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC5 WP-1006 AC8 Q-1161 with reduced motion each clip shows its poster, steps and transcript and no video is visible"
+- `apps/web/test/landing-clips.test.ts` › "REQ-WEB-020 WP-1006 AC4 every clip has its narration, and each scripted step a line, in order"
+- `apps/web/test/landing-clips.test.ts` › "REQ-WEB-020 WP-1006 AC7 each line of each clip has a region whose text is at least 16 px at its scale"
+- `tools/docs-site/test/landing-shots.test.ts` › "WCAG 1.2.2 WP-1006 AC3 the caption check parses WebVTT and checks each cue"
 - Console journeys on the commit: runbook step G9-03.
 - Keyboard-only and reduced-motion pass in both themes: runbook step G9-06.
 - Screen reader pass: runbook step G9-07.
@@ -106,10 +109,10 @@ the product released or production-ready (Q-1092).
 
 ### Item 5: size budget per theme, clips included; shots and clips from the script, regenerated
 
-- `tools/docs-site/test/landing.test.ts` › "Q-1162 AC6 the budget constant holds the decided numbers"
+- `tools/docs-site/test/landing.test.ts` › "Q-1162 WP-1006 AC2 the budget constant holds the decided numbers, with CR-178 clip limits"
 - `tools/docs-site/test/landing.test.ts` › "Q-1162 AC6 HTML and CSS over budget fail with the file and size"
 - `tools/docs-site/test/landing.test.ts` › "Q-1162 AC6 stills over 2 MB or over 12 per theme fail with the theme and value"
-- `tools/docs-site/test/landing.test.ts` › "Q-1162 AC6 a fifth clip, a clip over 1.5 MB or 20 s and clips over 5 MB fail"
+- `tools/docs-site/test/landing.test.ts` › "WP-1006 AC2 a fifth clip, a clip of 6 MB or 90 s and clips of 18 MB fail"
 - `tools/docs-site/test/landing.test.ts` › "Q-1162 AC6 the build reports each file, each clip duration and the totals per theme"
 - `apps/web/e2e/welcome.spec.ts` › "WP-1004 AC6 AC7 Q-1162 REQ-WEB-020 page load in the ${colorScheme} theme stays in budget, loads no clip and serves manifest bytes"
 - `tools/docs-site/test/landing-shots.test.ts` › "REQ-WEB-020 WP-1002 AC2 the committed assets match their manifest and the page builds"
@@ -119,9 +122,12 @@ the product released or production-ready (Q-1092).
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-020 WP-1003 AC6 every image is a manifest shot or the diagram, and no clip is added by hand"
 - `apps/web/test/landing-shots.test.ts` › "REQ-WEB-020 WP-1002 AC1 the lists are valid: six to eight shots in both themes, at most four clips"
 - `apps/web/test/landing-shots.test.ts` › "REQ-WEB-020 WP-1002 Q-1218 the capture refuses to start when CI or GITHUB_ACTIONS is set"
-- `tools/repo-checks/test/workflow-check.test.ts` › "WP-1002 Q-1218 a workflow that runs the landing capture fails: %s"
+- `apps/web/e2e/welcome.spec.ts` › "WP-1006 AC9 Q-1259 a clip is a static file: video/webm, byte ranges and the security headers, signed out"
+- `tools/docs-site/test/landing-shots.test.ts` › "REQ-WEB-020 WP-1006 AC3 a narration file whose hash differs from the manifest fails as stale"
+- `apps/web/test/landing-clips.test.ts` › "REQ-WEB-020 WP-1006 AC6 Q-1257 with no ffmpeg on PATH the script fails before capture with the install command"
+- `tools/repo-checks/test/workflow-check.test.ts` › "WP-1002 WP-1006 AC10 Q-1218 a workflow that runs the landing capture fails: %s"
 - The capture itself: `apps/web/e2e/landing/capture.spec.ts` › "WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the starter kit on the local stack"
-- No new dependency for clips: runbook step G9-02.
+- The clip tools are those of CR-178 (the voice runtime is the only new, dev-only dependency): runbook step G9-02.
 - The set regenerated from the reviewed commit, locally, and each still and clip checked against
   its screen, caption and steps: runbook step G9-04.
 - Record (placeholder: filled from G9-04: the manifest's commit, capture time, counts and totals
@@ -237,6 +243,36 @@ when the code is wrong. The register's own backings are checked by
 | `start-tutorial` | Build a first route in 15 minutes… | `apps/web/e2e/journeys/12-getting-started.spec.ts` | None |
 | `start-kit` | Import the starter kit and try its… | `docs/guide/starter-kit.md`, `packages/starter-kit/test/build.test.ts` | None |
 | `start-guide` | Read the user guide from the start. | `docs/guide/index.md` | None |
+| `clip-build-route-open-form-1` | We select New route on the Routes list. | `docs/guide/concepts.md#routes`, `apps/web/src/components/config` (narration, WP-1006) | None |
+| `clip-build-route-open-form-2` | A route ties the legs that collect files to the legs… | `docs/guide/concepts.md#routes` (narration, WP-1006) | None |
+| `clip-build-route-code-name-1` | We type a code and a name for the route. | `docs/guide/concepts.md#routes`, `apps/web/src/components/config` (narration, WP-1006) | None |
+| `clip-build-route-code-name-2` | The name says what it does: CSV orders to JSON. | `apps/web/e2e/landing/capture.spec.ts` (narration, WP-1006) | None |
+| `clip-build-route-inbound-leg-1` | We add an inbound leg. | `docs/guide/concepts.md#routes` (narration, WP-1006) | None |
+| `clip-build-route-inbound-leg-2` | It names the channel files arrive on, their format and… | `docs/guide/concepts.md#routes`, `packages/starter-kit/kit/routes.json` (narration, WP-1006) | None |
+| `clip-build-route-outbound-leg-1` | We add an outbound leg. | `docs/guide/concepts.md#routes` (narration, WP-1006) | None |
+| `clip-build-route-outbound-leg-2` | It sends each result on through the kit JSON channel. | `packages/starter-kit/kit/routes.json` (narration, WP-1006) | None |
+| `clip-build-route-review-1` | We look over the two legs together. | `apps/web/e2e/landing/capture.spec.ts` (narration, WP-1006) | None |
+| `clip-build-route-review-2` | A route can collect from several inbound legs and send… | `docs/guide/concepts.md#routes` (narration, WP-1006) | None |
+| `clip-build-route-close-1` | We close the form without saving, so the starter kit… | `apps/web/e2e/landing/capture.spec.ts` (narration, WP-1006) | None |
+| `clip-edit-mapping-open-list-1` | We start on the Mappings list. | `docs/guide/mappings/index.md` (narration, WP-1006) | None |
+| `clip-edit-mapping-open-list-2` | A mapping is a TypeScript script that turns one document… | `docs/guide/mappings/index.md#how-a-mapping-runs` (narration, WP-1006) | None |
+| `clip-edit-mapping-open-mapping-1` | We open the kit mapping that turns a CSV order into… | `docs/guide/starter-kit.md#what-is-inside`, `packages/starter-kit/kit/mappings.json` (narration, WP-1006) | None |
+| `clip-edit-mapping-open-mapping-2` | The studio opens on its script in the Code tab. | `docs/guide/mappings/visual.md#the-visual-mapping-canvas` (narration, WP-1006) | None |
+| `clip-edit-mapping-visual-tab-1` | We switch to the Visual tab. | `docs/guide/mappings/visual.md#code-and-visual-over-one-draft` (narration, WP-1006) | None |
+| `clip-edit-mapping-visual-tab-2` | It shows the same script as numbered steps on a canvas,… | `docs/guide/mappings/visual.md#the-visual-mapping-canvas`, `docs/guide/mappings/visual.md#what-the-canvas-shows` (narration, WP-1006) | None |
+| `clip-edit-mapping-canvas-1` | We move to the first node and go down with the arrow… | `docs/guide/mappings/visual.md#keyboard` (narration, WP-1006) | None |
+| `clip-edit-mapping-canvas-2` | Read nodes take fields from the input, and target nodes… | `docs/guide/mappings/visual.md#what-the-canvas-shows` (narration, WP-1006) | None |
+| `clip-edit-mapping-keyboard-1` | We keep moving from node to node. | `docs/guide/mappings/visual.md#keyboard` (narration, WP-1006) | None |
+| `clip-edit-mapping-keyboard-2` | Everything the canvas does with a mouse can be done from… | `docs/guide/mappings/visual.md#keyboard` (narration, WP-1006) | None |
+| `clip-edit-mapping-wrap-up-1` | An edit on the canvas changes the script at once, and… | `docs/guide/mappings/visual.md#code-and-visual-over-one-draft` (narration, WP-1006) | None |
+| `clip-track-document-open-inbound-1` | We start on the Inbound list. | `docs/guide/concepts.md#artifacts-runs-and-traces`, `apps/web/src/components/inbound-screen.tsx` (narration, WP-1006) | None |
+| `clip-track-document-open-inbound-2` | It shows each file Spur received, with its stage and its… | `apps/web/src/components/inbound-screen.tsx` (narration, WP-1006) | None |
+| `clip-track-document-open-trace-1` | We open the trace of the kit file kit-orders.csv from… | `apps/web/src/components/inbound-screen.tsx`, `packages/starter-kit/samples/csv-to-json` (narration, WP-1006) | None |
+| `clip-track-document-lineage-1` | The trace shows the file's lineage, from the file… | `docs/guide/concepts.md#artifacts-runs-and-traces` (narration, WP-1006) | None |
+| `clip-track-document-documents-1` | The file held two kit orders, so Spur parsed two… | `packages/starter-kit/expected/csv-to-json` (narration, WP-1006) | None |
+| `clip-track-document-outputs-1` | At the end of the lineage are the two JSON files Spur… | `packages/starter-kit/expected/csv-to-json`, `docs/guide/concepts.md#artifacts-runs-and-traces` (narration, WP-1006) | None |
+| `clip-track-document-details-1` | We select a node to read its details beside the graph. | `apps/web/src/components/trace/node-details.tsx` (narration, WP-1006) | None |
+| `clip-track-document-wrap-up-1` | Stored files never change, and a retry makes new… | `docs/guide/concepts.md#artifacts-runs-and-traces` (narration, WP-1006) | None |
 | `table:Admin` | Admin: Yes, Yes, Yes, Yes | `packages/ui/src/roles.ts`, `tools/docs-site/test/landing-content.test.ts` (each Yes and No against the console rules and the section 15 matrix) | None |
 | `table:Developer` | Developer: Yes, Yes, Yes, No | `packages/ui/src/roles.ts` (`setChannelSecret`, `manageUsers` and `manageApiKeys` are Admin) | None |
 | `table:Operator` | Operator: Yes, Yes, No, No | `packages/ui/src/roles.ts` (`downloadPayload`, `retry`, `resend` are Operator; `editConfig` Developer) | None |

@@ -174,7 +174,7 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
 
 /**
  * A narrated clip's tracks (CR-178 section 2): exactly one VP9 video track and exactly one Opus
- * audio track, mono or stereo, at 48 kHz.
+ * audio track, mono or stereo, at 48 kHz. SPEC-Q-1260: WebM only, with no MP4 second source.
  */
 export const CLIP_VIDEO_CODEC = 'V_VP9';
 export const CLIP_AUDIO_CODEC = 'A_OPUS';
