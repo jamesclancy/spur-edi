@@ -111,6 +111,9 @@ catalog:
   node-cron: 4.6.0
   nodemailer: 10.6.10
   openid-client: 6.9.1
+  # CR-178, WP-1006: the landing clips' local voice (Kokoro-82M weights) in tools/landing-voice only;
+  # dev dependency, pure JavaScript and WebAssembly, MIT, no install script.
+  onnxruntime-web: 1.31.1
   pg: 8.23.1
   # ADR-004, WP-202: mapping sandbox (QuickJS WASM, asyncify release variant).
   quickjs-emscripten: 0.32.0

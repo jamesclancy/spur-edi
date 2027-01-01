@@ -1,0 +1,25 @@
+{
+  "name": "@spur/landing-voice",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Local text-to-speech for the landing clips: Spur's own inference on the published Kokoro-82M weights, lexicon lookup and WebVTT writer (WP-1006, CR-178)",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "lexicon": "node src/cli/lexicon.ts"
+  },
+  "dependencies": {
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@spur/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "onnxruntime-web": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
