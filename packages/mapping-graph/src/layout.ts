@@ -68,14 +68,32 @@ export const layoutChecksum = (nodes: string): string => hex(fnv(nodes, 0x811c9d
 /** Whether a comment's text is marked as a layout block. */
 export const isLayoutMarker = (comment: string): boolean => MARKER.test(comment);
 
-/** The block's `nodes` text: positions in the order of `keys`, then any others. */
+const isCoordinate = (n: unknown): n is number =>
+  Number.isInteger(n) && Math.abs(n as number) <= MAX_COORDINATE;
+
+/** Whether a key is a node key (16 lower-case hex digits), as the schema reads it. */
+export const isNodeKey = (key: string): boolean => KEY.test(key);
+
+/**
+ * The positions the block may hold: hash keys and integer coordinates, as `layoutBlockSchema`
+ * reads them. Anything else is never printed (review of #55): a key could close the comment.
+ */
+function usable(positions: Positions): Array<[string, Point]> {
+  return Object.entries(positions).filter(
+    ([k, p]) => isNodeKey(k) && isCoordinate(p?.x) && isCoordinate(p?.y),
+  );
+}
+
+const hasUsable = (positions: Positions | undefined): positions is Positions =>
+  positions !== undefined && usable(positions).length > 0;
+
+/** The block's `nodes` text: usable positions in the order of `keys`, then any others. */
 function nodesText(positions: Positions, keys: readonly string[] = []): string {
-  const order = [
-    ...new Set([...keys.filter((k) => Object.hasOwn(positions, k)), ...Object.keys(positions)]),
-  ];
+  const entries = new Map(usable(positions));
+  const order = [...new Set([...keys.filter((k) => entries.has(k)), ...entries.keys()])];
   const nodes: Record<string, [number, number]> = {};
   for (const k of order) {
-    const p = positions[k] as Point;
+    const p = entries.get(k) as Point;
     nodes[k] = [p.x, p.y];
   }
   return JSON.stringify(nodes);
@@ -87,7 +105,10 @@ export const positionsText = (positions: Positions): string => nodesText(positio
 /** The block's comment for `positions`, nodes in the order of `keys` (step order). */
 export function printLayoutBlock(positions: Positions, keys: readonly string[] = []): string {
   const nodes = nodesText(positions, keys);
-  return `/* spur-layout v${VERSION} {"nodes":${nodes},"sum":"${layoutChecksum(nodes)}"} */`;
+  const body = ` spur-layout v${VERSION} {"nodes":${nodes},"sum":"${layoutChecksum(nodes)}"} `;
+  // A last guard: the block never closes its own comment early.
+  if (body.includes('*/')) throw new Error('a layout block may not contain the end of a comment');
+  return `/*${body}*/`;
 }
 
 /** The positions a block comment holds, or why it cannot be used. */
@@ -131,7 +152,7 @@ export interface FoundBlock {
  * Finds the block in a parsed source: `exportEnd` is where the default export ends and `markers`
  * every comment marked as a block, in order. The fixed place is the last comment of the file, on
  * a line of its own after the export, with only white space after it. A marked comment anywhere
- * else is left as ordinary comment text and reported; a rewrite never removes it (SPEC-Q-1212).
+ * else is left as ordinary comment text and reported; a rewrite never removes it (Q-1212, decided 2027-01-01).
  */
 export function findLayoutBlock(
   source: string,
@@ -141,8 +162,7 @@ export function findLayoutBlock(
   const last = markers.at(-1);
   if (!last) return {};
   const before = source.slice(exportEnd, last.start);
-  const fixed =
-    last.start >= exportEnd && /\n[ \t]*$/.test(before) && /^\s*$/.test(source.slice(last.end));
+  const fixed = /\n[ \t]*$/.test(before) && /^\s*$/.test(source.slice(last.end));
   let block: FoundBlock['block'];
   if (fixed) {
     const nl = source.lastIndexOf('\n', last.start);
@@ -179,8 +199,8 @@ export function layoutTail(graph: MappingGraph, tail: string, from: number): str
   if (positions === undefined ? parsed === undefined : positionsText(positions) === parsed) {
     return tail;
   }
-  const empty = positions === undefined || Object.keys(positions).length === 0;
-  const text = empty ? '' : printLayoutBlock(positions);
+  const empty = !hasUsable(positions);
+  const text = hasUsable(positions) ? printLayoutBlock(positions) : '';
   const block = layout?.block;
   if (block) {
     return empty
@@ -194,9 +214,7 @@ export function layoutTail(graph: MappingGraph, tail: string, from: number): str
 
 /** The block as the library style prints it after the module, with its line break, or ''. */
 export const layoutLines = (graph: MappingGraph): string =>
-  graph.positions && Object.keys(graph.positions).length > 0
-    ? `${printLayoutBlock(graph.positions)}\n`
-    : '';
+  hasUsable(graph.positions) ? `${printLayoutBlock(graph.positions)}\n` : '';
 
 // ---- node keys ----
 
@@ -285,14 +303,19 @@ interface PositionFailure {
  * `keys` lists every node key of the canvas in step order. Positions whose key is not in `keys`
  * are dropped, and positions are rounded to integers. When the block would exceed
  * `LAYOUT_BLOCK_MAX_BYTES`, the positions of the last nodes in step order are dropped and
- * `positionsDropped` says how many. SPEC-Q-1211: the library cannot list the canvas's nodes (they
- * are made in apps/web), so the caller passes their keys.
+ * `positionsDropped` says how many. A key that is not a `nodeKey` hash is refused (review of
+ * #55). Q-1211 (decided 2027-01-01): the library cannot list the canvas's nodes (they are made in
+ * apps/web), so the caller passes their keys.
  */
 export function setPositions(
   graph: MappingGraph,
   changes: PositionChanges,
   keys: readonly string[],
 ): MappingGraph | PositionFailure {
+  const bad = [...keys, ...Object.keys(changes)].find((k) => !isNodeKey(k));
+  if (bad !== undefined) {
+    return { kind: 'failure', reason: 'a node key must be 16 lower-case hex digits (nodeKey)' };
+  }
   const current = graph.positions ?? {};
   const next: Record<string, Point> = {};
   for (const k of new Set(keys)) {

@@ -31,6 +31,7 @@ export {
 export {
   findLayoutBlock,
   isLayoutMarker,
+  isNodeKey,
   type KeyedNode,
   LAYOUT_BLOCK_MAX_BYTES,
   layoutBlockSchema,

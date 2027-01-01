@@ -4,7 +4,7 @@
 - Spec: REQ-WEB-025; WP-924 deliverables 2, 4, 5 and 6 ("positions whose key no node has are
   dropped whenever the block is rewritten"; a rewrite over the cap "drops the positions of the
   nodes furthest down the step order"; `setPositions(graph, changes)`); Q-1170
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -36,8 +36,14 @@ Option 1. One walk makes the nodes (the canvas), the library only hashes and sto
 removed nodes go at the next move or reset, as the WP says, and never at an unrelated edit or a
 library-style print. `nodeKey` also takes an optional `within` (the variable, target or action a
 value's node feeds), so the same read in two steps gets two keys that a step move never swaps.
-Marked `SPEC-Q-1211` in `packages/mapping-graph/src/layout.ts` (`setPositions`).
+Marked `Q-1211` (decided) in `packages/mapping-graph/src/layout.ts` (`setPositions`).
 
 ## Decision needed
 
 Before WP-924b is built.
+
+## Decision
+
+Decided by the spec owner on 2027-01-01: option 1, the reading taken, as written ("Accept").
+`setPositions(graph, changes, keys)` takes the canvas's node keys in step order; positions of keys
+not in that list are dropped, and over the 64 KiB cap the last keys in the list are dropped first.

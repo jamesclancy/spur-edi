@@ -1,3 +1,4 @@
+import { compileMapping } from '@spur/script-runtime';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -464,6 +465,32 @@ describe('WP-924 AC5 node keys', () => {
     );
   });
 
+  it('WP-924 AC5 Q-1211 the same read in two steps gets two keys, and each keeps its key across a move', () => {
+    const graph = graphOf(
+      script([["const v0 = inn.value('BGM', '1004');"], ["const w1 = inn.value('BGM', '1004');"]]),
+    );
+    const reads = (g: MappingGraph) =>
+      new Map(
+        keyedNodes(g)
+          .filter(
+            (n) => n.kind === 'read' && n.step.kind === 'bind' && /^[vw]\d$/.test(n.step.name),
+          )
+          .map((n) => [(n.step as { name: string }).name, n.key]),
+      );
+    const before = reads(graph);
+    expect(before.size).toBe(2);
+    expect(before.get('v0')).not.toBe(before.get('w1'));
+    const at = listSteps(graph).find((s) => s.step.kind === 'bind' && s.step.name === 'v0')
+      ?.at as number[];
+    const to = (at.at(-1) as number) + 1;
+    expect(moveTargets(graph, at).allowed).toContain(to);
+    const moved = moveStep(graph, at, to);
+    if (isEditFailure(moved)) throw new Error(moved.reason);
+    const names = listSteps(moved).flatMap((s) => (s.step.kind === 'bind' ? [s.step.name] : []));
+    expect(names.indexOf('v0')).toBeGreaterThan(names.indexOf('w1'));
+    expect(reads(moved)).toEqual(before);
+  });
+
   it('WP-924 AC5 keys of other steps stay the same across a WP-922 drop and a WP-923 wrap', () => {
     const source = script([
       ["const v0 = inn.value('BGM', '1004');"],
@@ -522,6 +549,60 @@ describe('WP-924 AC5 node keys', () => {
     expect(Object.keys(again.positions ?? {})).toHaveLength(
       Object.keys(positions).length - gone.length,
     );
+  });
+});
+
+// Review of #55, required change 1: a key that is not a hash could close the comment and inject
+// code. Keys are checked on write, and no printer path writes a key or position the schema would
+// refuse, so the block never holds `*/`.
+describe('WP-924 D1 AC3 a key that is not a hash never reaches the script', () => {
+  const EVIL = '*/;globalThis.pwned=1;/*';
+  const inside = (printed: string): string => {
+    const start = printed.lastIndexOf('/* spur-layout');
+    return start < 0 ? '' : printed.slice(start + 2, printed.indexOf('*/', start + 2) + 2);
+  };
+  // Fails when a printed script holds a comment end inside its block or compiles to the injected code.
+  const safe = async (printed: string) => {
+    expect(printed).not.toContain('pwned');
+    const block = inside(printed);
+    if (block !== '') expect(block.slice(0, -2)).not.toContain('*/');
+    const compiled = await compileMapping({ entry: { path: 'mapping.ts', source: printed } });
+    expect(compiled.ok).toBe(true);
+    if (compiled.ok) expect(compiled.compiledJs).not.toContain('pwned');
+    expect(isParseFailure(parseMapping(printed))).toBe(false);
+  };
+
+  it('WP-924 D1 AC3 setPositions refuses the `*/` key from the review and any key that is not 16 hex digits', () => {
+    const graph = graphOf(sample);
+    const good = keysOf(graph)[0] as string;
+    for (const bad of [EVIL, 'BGM 1004', good.toUpperCase(), `${good}0`]) {
+      expect(isEditFailure(setPositions(graph, { [bad]: { x: 1, y: 2 } }, [bad]))).toBe(true);
+      expect(isEditFailure(setPositions(graph, { [bad]: { x: 1, y: 2 } }, [good]))).toBe(true);
+      expect(isEditFailure(setPositions(graph, {}, [good, bad]))).toBe(true);
+    }
+  });
+
+  it('WP-924 D1 AC3 no printer path writes a bad key or position, with or without the original', async () => {
+    const graph = graphOf(sample);
+    const good = keysOf(graph)[0] as string;
+    const positions = {
+      [EVIL]: { x: 1, y: 2 },
+      'not a key': { x: 3, y: 4 },
+      [good]: { x: 5, y: 6 },
+      [keysOf(graph)[1] as string]: { x: 0.5, y: 1e9 },
+    };
+    const forged: MappingGraph = { ...graph, positions };
+    for (const printed of [printMapping(forged, { original: sample }), printMapping(forged)]) {
+      await safe(printed);
+      expect(graphOf(printed).positions).toEqual({ [good]: { x: 5, y: 6 } });
+    }
+    const block = printLayoutBlock(positions);
+    expect(block.slice(2, -2)).not.toContain('*/');
+    expect(block).not.toContain('pwned');
+    // With only bad keys, no block is written at all.
+    const onlyBad: MappingGraph = { ...graph, positions: { [EVIL]: { x: 1, y: 2 } } };
+    expect(printMapping(onlyBad, { original: sample })).toBe(sample);
+    expect(printMapping(onlyBad)).toBe(printMapping(graph));
   });
 });
 

@@ -3,7 +3,7 @@
 - Raised by: Builder (WP-924), 2026-12-31
 - Spec: REQ-WEB-025; WP-924 deliverable 3 ("a marked block elsewhere is left as ordinary comment
   text"); WP-924b deliverable 4 ("the next node move or Reset rewrites it"); Q-1170
-- Status: open
+- Status: answered
 
 ## Question
 
@@ -27,9 +27,15 @@ comments, so the warning goes away?
 ## Conservative reading taken
 
 Option 1: the library never deletes text the user wrote outside the block, as deliverable 3
-says. The warning names the cause. Marked `SPEC-Q-1212` in `packages/mapping-graph/src/layout.ts`
+says. The warning names the cause. Marked `Q-1212` (decided) in `packages/mapping-graph/src/layout.ts`
 (`findLayoutBlock`).
 
 ## Decision needed
 
 Before WP-924b is built (its warning text can tell the user to remove the extra comment).
+
+## Decision
+
+Decided by the spec owner on 2027-01-01: option 1, the reading taken, as written ("Accept"). A
+marked comment that is not at the fixed place is never removed by a move or a Reset; WP-924b's
+warning tells the user to remove it.
