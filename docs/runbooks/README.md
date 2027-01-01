@@ -48,6 +48,10 @@ Procedures that belong to no alarm, each on the runbook test's reasoned list:
   clean-checkout guide build, the stack journeys and integration suites, the getting-started
   tutorial timed with a person new to Spur, the nightly property run and the accuracy review
   (WP-911).
+- [g9-verification.md](g9-verification.md): the G9 steps a person runs on the public landing
+  page: CI on the gate commit, the clean-checkout builds, the console journeys, the regenerated
+  screenshots, the page served signed out, the keyboard, reduced motion and screen-reader passes,
+  clip playback in three browsers and the review table (WP-1005).
 - [control-number-gaps.md](control-number-gaps.md): why a merged file that fails with
   `FILE_TOO_LARGE` leaves a gap in a partner's control numbers, and how to close it (WP-715).
 
