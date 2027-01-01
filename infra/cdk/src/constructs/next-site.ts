@@ -6,8 +6,11 @@ import {
   AllowedMethods,
   CachePolicy,
   Distribution,
+  HeadersFrameOption,
+  HeadersReferrerPolicy,
   HttpVersion,
   OriginRequestPolicy,
+  ResponseHeadersPolicy,
   SecurityPolicyProtocol,
   ViewerProtocolPolicy,
 } from 'aws-cdk-lib/aws-cloudfront';
@@ -33,6 +36,21 @@ import { OTEL_WRAPPER, SECRETS_EXTENSION, tracingOptions } from './spur-function
 
 /** Where the static assets sit in the bucket; CloudFront's S3 origin path. */
 export const ASSETS_PREFIX = '_assets';
+
+/**
+ * WP-1006 (SPEC-Q-1259): the landing page's narrated clips, served as static files from the
+ * assets bucket rather than through the server (apps/web/public/welcome/assets/clips, copied by
+ * the console's codegen under content-hashed names).
+ */
+export const CLIPS_PATH = 'welcome/assets/clips/*';
+
+/**
+ * The console's security headers for the clips (apps/web/src/server/security-headers.ts, with
+ * the landing page's no-script policy), since the proxy does not see requests CloudFront answers
+ * from the bucket.
+ */
+export const CLIPS_CSP =
+  "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 /** The OpenNext build's output (`apps/web/.open-next`), as CDK code and asset sources. */
 export interface NextSiteCode {
@@ -137,6 +155,25 @@ export class NextSite extends Construct {
     const assetsOrigin = S3BucketOrigin.withOriginAccessControl(this.bucket, {
       originPath: `/${ASSETS_PREFIX}`,
     });
+    // SPEC-Q-1259: the clips' headers, set at the edge.
+    const clipsHeaders = new ResponseHeadersPolicy(this, 'ClipsHeaders', {
+      responseHeadersPolicyName: `${props.name}-clips`,
+      comment: `${props.name}: the landing clips' security headers`,
+      securityHeadersBehavior: {
+        contentSecurityPolicy: { contentSecurityPolicy: CLIPS_CSP, override: true },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: HeadersFrameOption.DENY, override: true },
+        referrerPolicy: {
+          referrerPolicy: HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+        strictTransportSecurity: {
+          accessControlMaxAge: Duration.seconds(31_536_000),
+          includeSubdomains: true,
+          override: true,
+        },
+      },
+    });
     this.distribution = new Distribution(this, 'Distribution', {
       comment: `${props.name}: console`,
       domainNames: [props.domainName],
@@ -164,6 +201,16 @@ export class NextSite extends Construct {
           allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
           cachePolicy: CachePolicy.CACHING_OPTIMIZED,
           compress: true,
+        },
+        // WP-1006 (SPEC-Q-1259): the content-hashed landing clips, with range requests from S3.
+        [CLIPS_PATH]: {
+          origin: assetsOrigin,
+          viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
+          cachePolicy: CachePolicy.CACHING_OPTIMIZED,
+          responseHeadersPolicy: clipsHeaders,
+          // WebM is already compressed.
+          compress: false,
         },
       },
     });

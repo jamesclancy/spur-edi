@@ -6,7 +6,7 @@ import { axeAnalyze, watchCspViolations } from './helpers.ts';
 
 // WP-1004 (REQ-WEB-018, REQ-WEB-002, REQ-WEB-007, REQ-WEB-019, REQ-WEB-020, Q-1160, Q-1161,
 // Q-1162): the landing page the console serves under /welcome, signed out, beside the guide under
-// /docs. The clip checks run over every clip the served page has, and the docs-site fixture's clip
+// /docs. WP-1006 (CR-178, Q-1259): the clips are narrated and captioned, and served as static files. The clip checks run over every clip the served page has, and the docs-site fixture's clip
 // is checked by landing.spec.ts.
 
 const PAGE = '/welcome/index.html';
@@ -14,10 +14,10 @@ const FILES: Readonly<Record<string, string>> = site.files;
 const assets = new URL('../../../docs/landing/assets/', import.meta.url);
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-// SPEC-Q-1162: the size budget per theme.
+// SPEC-Q-1162: the size budget per theme; the clip limits as CR-178 changed them (WP-1006).
 const PAGE_BUDGET = 2 * 1024 * 1024;
-const CLIPS_BUDGET = 5 * 1024 * 1024;
-const CLIP_BUDGET = 1.5 * 1024 * 1024;
+const CLIPS_BUDGET = 18_000_000;
+const CLIP_BUDGET = 6_000_000;
 
 interface Load {
   outside: string[];
@@ -44,12 +44,18 @@ function shotHashes(): Map<string, string> {
   if (!existsSync(file)) return hashes;
   const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
     images: { file: string; sha256: string }[];
-    clips: { file: string; sha256: string; poster: { file: string; sha256: string } }[];
+    clips: {
+      file: string;
+      sha256: string;
+      poster: { file: string; sha256: string };
+      captions?: { file: string; sha256: string };
+    }[];
   };
   for (const entry of manifest.images) hashes.set(entry.file, entry.sha256);
   for (const entry of manifest.clips) {
     hashes.set(entry.file, entry.sha256);
     hashes.set(entry.poster.file, entry.poster.sha256);
+    if (entry.captions) hashes.set(entry.captions.file, entry.captions.sha256);
   }
   return hashes;
 }
@@ -191,7 +197,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('WP-1004 AC5 AC6 Q-1161 clips are muted, never autoplay, load only when started and stay in budget', async ({
+test('WP-1006 AC8 REQ-WEB-020 clips never autoplay, load only when started, play with sound and show their captions', async ({
   page,
 }) => {
   const clipBytes = new Map<string, number>();
@@ -208,9 +214,12 @@ test('WP-1004 AC5 AC6 Q-1161 clips are muted, never autoplay, load only when sta
   for (let i = 0; i < count; i += 1) {
     const video = videos.nth(i);
     expect(await video.getAttribute('autoplay')).toBeNull();
+    expect(await video.getAttribute('loop')).toBeNull();
+    expect(await video.getAttribute('muted')).toBeNull();
     expect(await video.getAttribute('preload')).toBe('none');
-    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
+    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(false);
     expect(await video.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
+    await expect(video.locator('track[kind="captions"][srclang="en"][default]')).toHaveCount(1);
   }
   await page.waitForLoadState('networkidle');
   expect([...clipBytes.keys()]).toEqual([]);
@@ -219,17 +228,55 @@ test('WP-1004 AC5 AC6 Q-1161 clips are muted, never autoplay, load only when sta
     await video.scrollIntoViewIfNeeded();
     await video.evaluate((v) => (v as HTMLVideoElement).play());
     await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState)).toBe(4);
-    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
+    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(false);
+    // The caption track is showing, with the narration's cues.
+    await expect
+      .poll(() =>
+        video.evaluate((v) => {
+          const track = (v as HTMLVideoElement).textTracks[0];
+          return track === undefined ? 'none' : `${track.mode} ${track.cues?.length ?? 0}`;
+        }),
+      )
+      .toMatch(/^showing [1-9]\d*$/);
   }
   let total = 0;
   for (const [path, bytes] of clipBytes) {
+    expect(path).toMatch(/^\/welcome\/assets\/clips\/[a-z0-9-]+\.[0-9a-f]{12}\.webm$/);
     expect(bytes, path).toBeLessThan(CLIP_BUDGET);
     total += bytes;
   }
   expect(total).toBeLessThan(CLIPS_BUDGET);
 });
 
-test('WP-1004 AC5 Q-1161 with reduced motion each clip shows its poster and no video is visible', async ({
+test('WP-1006 AC9 Q-1259 a clip is a static file: video/webm, byte ranges and the security headers, signed out', async ({
+  page,
+  request,
+}) => {
+  await page.goto(PAGE);
+  const sources = await page
+    .locator('video source, video[src]')
+    .evaluateAll((els) =>
+      els.map((el) => new URL(el.getAttribute('src') ?? '', document.baseURI).pathname),
+    );
+  expect(sources.length).toBeGreaterThan(0);
+  for (const path of sources) {
+    expect(path).toMatch(/^\/welcome\/assets\/clips\/[a-z0-9-]+\.[0-9a-f]{12}\.webm$/);
+    const whole = await request.get(path);
+    expect(whole.status(), path).toBe(200);
+    const headers = whole.headers();
+    expect(headers['content-type'], path).toMatch(/^video\/webm/);
+    expect(headers['accept-ranges'], path).toBe('bytes');
+    expect(headers['x-frame-options'], path).toBe('DENY');
+    expect(headers['x-content-type-options'], path).toBe('nosniff');
+    expect(headers['content-security-policy'], path).toMatch(/default-src 'self'/);
+    expect(headers['set-cookie'], path).toBeUndefined();
+    const part = await request.get(path, { headers: { range: 'bytes=0-9' } });
+    expect(part.status(), path).toBe(206);
+    expect((await part.body()).equals((await whole.body()).subarray(0, 10)), path).toBe(true);
+  }
+});
+
+test('WP-1004 AC5 WP-1006 AC8 Q-1161 with reduced motion each clip shows its poster, steps and transcript and no video is visible', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -242,11 +289,17 @@ test('WP-1004 AC5 Q-1161 with reduced motion each clip shows its poster and no v
     await poster.scrollIntoViewIfNeeded();
     await expect(poster).toBeVisible();
   }
+  const transcripts = page.locator('details.clip-transcript');
+  expect(await transcripts.count()).toBe(await videos.count());
+  for (const transcript of await transcripts.all()) {
+    await transcript.locator('summary').click();
+    await expect(transcript.locator('p').first()).toBeVisible();
+  }
 });
 
-const TARGETS = 'a[href]:not(video a), video[controls]';
+const TARGETS = 'a[href]:not(video a), video[controls], details.clip-transcript > summary';
 
-test('WP-1004 AC5 REQ-WEB-007 the skip link is first, moves focus to main, and Tab reaches every link and clip control with visible focus', async ({
+test('WP-1004 AC5 WP-1006 AC8 REQ-WEB-007 the skip link is first, moves focus to main, and Tab reaches every link, clip control and transcript with visible focus', async ({
   page,
 }) => {
   await page.goto(PAGE);

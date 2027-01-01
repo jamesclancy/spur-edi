@@ -13,3 +13,5 @@ osv-results.json
 # UN/EDIFACT directory packs generated locally by tools/edifact-importer from a UNECE download
 # (Q-1095): the UNECE licence does not allow distributing them, so they are never committed.
 packages/grammar-packs/edifact/D[0-9][0-9][A-Z]/
+# WP-1006 (Q-1259): the landing clips the console's codegen copies from docs/landing to serve statically.
+apps/web/public/welcome/
