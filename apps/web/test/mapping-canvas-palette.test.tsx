@@ -82,8 +82,14 @@ const release = (el: HTMLElement) =>
   });
 const form = (label: string) => screen.getByRole('dialog', { name: `Insert ${label}` });
 
-function Stateful({ onChange }: { onChange: (g: MappingGraph) => void }) {
-  const [g, setG] = useState(graph);
+function Stateful({
+  onChange,
+  start = graph,
+}: {
+  onChange: (g: MappingGraph) => void;
+  start?: MappingGraph;
+}) {
+  const [g, setG] = useState(start);
   return (
     <MappingCanvas
       graph={g}
@@ -280,8 +286,17 @@ describe('WP-923 AC6 single pointer and keyboard: place mode', () => {
     const user = userEvent.setup();
     render(<Stateful onChange={onChange} />);
     await user.click(insertButton('Read saved state'));
+    expect(card('header · orderNumber').dataset.drop).toBe('allowed');
+    expect(screen.getByText(/^Placing Read saved state: /)).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(status()).toBe('Left place mode for Read saved state. Nothing changed.');
+    // Place mode really ended: no target is marked, the placing line is gone, and a click on an
+    // output field opens no form.
+    for (const c of screen.getAllByTestId('canvas-node')) expect(c.dataset.drop).toBeUndefined();
+    expect(screen.queryByText(/^Placing /)).toBeNull();
+    fireEvent.click(wrapperOf('header · orderNumber') as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
     await user.click(insertButton('Read saved state'));
     fireEvent.click(wrapperOf('header · orderNumber') as HTMLElement);
     const dialog = form('Read saved state');
@@ -333,6 +348,50 @@ describe('WP-923 AC6 single pointer and keyboard: place mode', () => {
       expect(onChange, label).toHaveBeenCalledTimes(1);
       expect(printMapping(onChange.mock.calls[0]?.[0])).not.toBe(PRINTED);
     }
+  });
+});
+
+describe('WP-923 deliverable 3 refused targets are dimmed and say why', () => {
+  const counted = graphOf(`import { defineMapping } from '@spur/mapping-sdk';
+
+export default defineMapping({
+  from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
+  to: { editype: 'json', messageType: 'acme_order_v1' },
+  map(inn, ctx) {
+    const out = ctx.newDoc();
+    out.set('header', { lines: inn.count('SG25'), orderNumber: inn.value('BGM', '1004') });
+    return out;
+  },
+});
+`);
+  const WHY = 'ctx.fmt.date takes text, and that value is a number';
+
+  it('WP-923 a number field is refused while a function is dragged, and says why when pointed at', () => {
+    render(<Stateful onChange={vi.fn()} start={counted} />);
+    pickUp('Format a date');
+    expect(card('header · lines').dataset.drop).toBe('refused');
+    expect(card('header · orderNumber').dataset.drop).toBe('allowed');
+    moveOver(card('header · lines'));
+    expect(card('header · lines').dataset.drop).toBe('refused');
+    expect(card('header · lines').textContent).toContain(`Cannot take it: ${WHY}`);
+    expect(status()).toBe(`Format a date cannot go on header · lines in step 2: ${WHY}.`);
+    release(card('header · lines'));
+    expect(status()).toBe(
+      `Not inserted: Format a date cannot go on header · lines in step 2: ${WHY}.`,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('WP-923 in place mode a refused field is dimmed with its reason, and choosing it opens no form', async () => {
+    const user = userEvent.setup();
+    render(<Stateful onChange={vi.fn()} start={counted} />);
+    await user.click(insertButton('Format a date'));
+    expect(card('header · lines').dataset.drop).toBe('refused');
+    expect(card('header · lines').textContent).toContain(`Cannot take it: ${WHY}`);
+    expect(card('header · orderNumber').dataset.drop).toBe('allowed');
+    fireEvent.click(wrapperOf('header · lines') as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status()).toBe(`Format a date cannot go on header · lines in step 2: ${WHY}.`);
   });
 });
 
