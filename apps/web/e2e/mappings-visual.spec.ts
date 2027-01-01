@@ -241,7 +241,16 @@ test('WP-854 AC10 from an empty mapping, a field dragged from the input pane to 
   const orderNumber = output.locator('[data-key="header#orderNumber"]');
   await expect(orderNumber).toHaveAttribute('data-required', 'missing');
   await input.locator('[data-key="BGM"]').click();
-  await input.locator('[data-key="BGM#1004"]').dragTo(orderNumber);
+  // The drag as the browser dispatches it (HTML5 drag and drop: dragstart on the handle, then
+  // dragenter, dragover and drop on the target, sharing one DataTransfer). Playwright's mouse drag
+  // does not start native HTML5 drags here reliably, so the events are dispatched directly.
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  const handle = input.locator('[data-key="BGM#1004"]');
+  await handle.dispatchEvent('dragstart', { dataTransfer: transfer });
+  for (const type of ['dragenter', 'dragover', 'drop']) {
+    await orderNumber.dispatchEvent(type, { dataTransfer: transfer });
+  }
+  await handle.dispatchEvent('dragend', { dataTransfer: transfer });
   await expect(
     page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
   ).toBeVisible();
