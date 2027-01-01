@@ -12,6 +12,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { buildLanding } from '../src/landing/build.ts';
 import { svgTitleDesc } from '../src/landing/images.ts';
+import { narrationFile, parseNarration } from '../src/landing/narration.ts';
 import { type LandingSource, parseLanding } from '../src/landing/source.ts';
 import { buildSite } from '../src/site.ts';
 import {
@@ -142,6 +143,13 @@ function pageSentences(): { sentences: Sentence[]; unfinished: string[] } {
       if (block.kind !== 'diagram') continue;
       const svg = readFileSync(join(landingDir, 'assets', block.diagram.file), 'utf8');
       add(`assets/${block.diagram.file} desc`, svgTitleDesc(svg).desc ?? '', true);
+    }
+    // WP-1006: each clip's narration is page text too, as its transcript and steps.
+    for (const block of part.blocks) {
+      if (block.kind !== 'clip') continue;
+      const file = narrationFile(block.clip.file.replace(/^clips\/(.*)\.webm$/, '$1'));
+      const { narration } = parseNarration(readFileSync(join(landingDir, file), 'utf8'), file);
+      for (const line of narration?.lines ?? []) add(file, line.say, true);
     }
   }
   return { sentences, unfinished };

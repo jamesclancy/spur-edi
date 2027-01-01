@@ -1,0 +1,29 @@
+# The narration of the build-route clip: each line is said while its step happens on screen, and
+# its first sentence is the step's text. Every sentence needs an entry in ../claims.yaml. After an
+# edit, rerun pnpm landing:clips (README.md).
+clip: build-route
+voice: kokoro/af_heart
+lines:
+  - step: open-form
+    say: We select New route on the Routes list. A route ties the legs that collect files to the legs that send the results on.
+    focus: routes-header
+    pauseAfterMs: 400
+  - step: code-name
+    say: "We type a code and a name for the route. The name says what it does: CSV orders to JSON."
+    focus: route-form-head
+    pauseAfterMs: 300
+  - step: inbound-leg
+    say: We add an inbound leg. It names the channel files arrive on, their format and message type, and the kit partners they come from and go to.
+    focus: route-form-inbound
+    pauseAfterMs: 400
+  - step: outbound-leg
+    say: We add an outbound leg. It sends each result on through the kit JSON channel.
+    focus: route-form-outbound
+    pauseAfterMs: 400
+  - step: review
+    say: We look over the two legs together. A route can collect from several inbound legs and send through several outbound legs.
+    focus: route-form-legs
+    pauseAfterMs: 400
+  - step: close
+    say: We close the form without saving, so the starter kit stays as it was.
+    focus: screen

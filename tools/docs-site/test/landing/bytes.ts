@@ -74,8 +74,13 @@ const float64 = (value: number) => {
 
 export interface WebmOptions {
   docType?: string;
+  /** The video codec; V_VP9 when undefined. */
   codec?: string;
-  audio?: boolean;
+  /** The audio tracks' codecs; one Opus track when undefined, none for []. */
+  audio?: string[];
+  /** The audio tracks' channels and sampling frequency; 1 and 48,000 when undefined. */
+  channels?: number;
+  sampleRate?: number;
   /** Duration written in the Info element, in milliseconds; omitted when undefined. */
   durationMs?: number;
   /** Timecode of the last block, in milliseconds. */
@@ -127,16 +132,28 @@ export function webm(options: WebmOptions = {}): Buffer {
             ),
           ),
         ];
-  const track = (number: number, type: number, codec: string) =>
+  const track = (number: number, type: number, codec: string, extra: Buffer[] = []) =>
     el(
       0xae,
-      Buffer.concat([el(0xd7, uint(number)), el(0x83, uint(type)), el(0x86, Buffer.from(codec))]),
+      Buffer.concat([
+        el(0xd7, uint(number)),
+        el(0x83, uint(type)),
+        el(0x86, Buffer.from(codec)),
+        ...extra,
+      ]),
     );
+  const audio = el(
+    0xe1,
+    Buffer.concat([
+      el(0xb5, float64(options.sampleRate ?? 48_000)),
+      el(0x9f, uint(options.channels ?? 1)),
+    ]),
+  );
   const tracks = el(
     0x1654ae6b,
     Buffer.concat([
-      track(1, 1, options.codec ?? 'V_VP8'),
-      ...(options.audio === true ? [track(2, 2, 'A_OPUS')] : []),
+      track(1, 1, options.codec ?? 'V_VP9'),
+      ...(options.audio ?? ['A_OPUS']).map((codec, i) => track(2 + i, 2, codec, [audio])),
     ]),
   );
   const last = options.lastBlockMs ?? 1000;

@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   mkdtempSync,
@@ -126,7 +127,9 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     };
     const listed = manifest.files.map((f) => f.path);
     expect(listed).toEqual([...result.files.keys()].filter((p) => p !== 'manifest.json'));
-    expect(listed).toContain('assets/route-clip.webm');
+    expect(listed).toContainEqual(
+      expect.stringMatching(/^assets\/route-clip\.[0-9a-f]{12}\.webm$/),
+    );
     for (const entry of manifest.files) {
       expect(entry.bytes).toBe(result.files.get(entry.path)?.length);
       expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -615,13 +618,12 @@ describe('AC7 image rules (REQ-WEB-020)', () => {
   });
 });
 
-describe('AC10 clip rules (Q-1161)', () => {
-  it('Q-1161 AC10 a clip renders with controls, muted, playsinline, preload none, poster, caption and steps', () => {
+describe('AC10 clip rules (Q-1161, CR-178)', () => {
+  it('Q-1161 WP-1006 AC8 a clip renders with controls, sound, captions, playsinline, preload none, poster, caption, steps and transcript', () => {
     const page = html(fullFixture);
     const video = /<video\b[^>]*>/.exec(page)?.[0] ?? '';
     for (const attr of [
       ' controls',
-      ' muted',
       ' playsinline',
       ' preload="none"',
       ' width="320"',
@@ -629,11 +631,15 @@ describe('AC10 clip rules (Q-1161)', () => {
     ]) {
       expect(video).toContain(attr);
     }
+    expect(video).not.toMatch(/\smuted\b/);
     expect(video).toContain('poster="assets/route-poster.png"');
     expect(video).toContain('aria-describedby="clip-1-steps"');
     expect(video).not.toMatch(/autoplay|loop/);
     expect(page).toContain(
-      '<a href="assets/route-clip.webm">Download the clip (WebM)</a>\n</video>',
+      '<track kind="captions" srclang="en" label="English" src="assets/route-clip.vtt" default>',
+    );
+    expect(page).toMatch(
+      /<a href="assets\/route-clip\.[0-9a-f]{12}\.webm">Download the clip \(WebM\)<\/a>\n<\/video>/,
     );
     expect(page).toContain('<figcaption>Building a route.</figcaption>');
     expect(page).toMatch(
@@ -642,19 +648,34 @@ describe('AC10 clip rules (Q-1161)', () => {
     expect(page).toMatch(
       /<img class="clip-poster" src="assets\/route-poster\.png" alt="[^"]+"[^>]*aria-describedby="clip-1-steps"/,
     );
+    expect(page).toContain(
+      '<details class="clip-transcript">\n<summary>Transcript: Building a route.</summary>\n<p>We open the route list. It shows two invented routes.</p>',
+    );
     expect(page).not.toMatch(/autoplay|\sloop[\s>=]/);
   });
 
-  it('Q-1161 WP-1002b AC5 a clip names its WebM file as the video source, so it can play', () => {
-    const page = html(fullFixture);
-    expect(page).toContain(
-      '<source src="assets/route-clip.webm" type="video/webm">\n<a href="assets/route-clip.webm">',
-    );
+  it('Q-1161 WP-1002b AC5 WP-1006 Q-1259 a clip names its content-hashed WebM file as the video source', () => {
+    const built = build(fullFixture);
+    const page = built.files.get('index.html')?.toString('utf8') ?? '';
+    const name = /<source src="assets\/(route-clip\.[0-9a-f]{12}\.webm)" type="video\/webm">/.exec(
+      page,
+    )?.[1];
+    expect(name).toBeDefined();
+    const bytes = built.files.get(`assets/${name}`);
+    expect(bytes).toBeDefined();
+    expect(
+      createHash('sha256')
+        .update(bytes ?? '')
+        .digest('hex')
+        .slice(0, 12),
+    ).toBe(name?.split('.')[1]);
+    expect(built.files.has('assets/route-clip.webm')).toBe(false);
+    expect(built.files.has('assets/route-clip.vtt')).toBe(true);
     const video = /<video\b[\s\S]*?<\/video>/.exec(page)?.[0] ?? '';
     expect(video.match(/<source\b/g)).toHaveLength(1);
   });
 
-  it('Q-1161 AC10 reduced motion hides the video and shows the poster, without script', () => {
+  it('Q-1161 AC10 WP-1006 AC8 reduced motion hides the video and shows the poster, without script', () => {
     const css = build(fullFixture).files.get('styles.css')?.toString() ?? '';
     expect(css).toMatch(/\.clip \.clip-poster \{ display: none; \}/);
     expect(css).toMatch(
@@ -663,19 +684,23 @@ describe('AC10 clip rules (Q-1161)', () => {
   });
 
   it.each([
-    ['an audio track', webm({ audio: true, durationMs: 1000 }), /has an audio track \(A_OPUS\)/],
+    ['no audio track', webm({ audio: [] }), /has 0 audio tracks; a clip has exactly one \(Opus\)/],
+    [
+      'two audio tracks',
+      webm({ audio: ['A_OPUS', 'A_OPUS'] }),
+      /has 2 audio tracks; a clip has exactly one \(Opus\)/,
+    ],
+    ['a non-Opus audio track', webm({ audio: ['A_VORBIS'] }), /audio codec A_VORBIS is not Opus/],
+    ['a non-VP9 video track', webm({ codec: 'V_VP8' }), /video codec V_VP8 is not VP9/],
+    ['audio at 44.1 kHz', webm({ sampleRate: 44_100 }), /audio sample rate 44100 is not 48 kHz/],
+    ['six audio channels', webm({ channels: 6 }), /audio has 6 channels; mono or stereo only/],
     ['a non-WebM file', Buffer.from('RIFF....AVI '), /not a WebM file: not an EBML file/],
     [
       'a Matroska (not WebM) document',
-      webm({ docType: 'matroska', durationMs: 1000 }),
+      webm({ docType: 'matroska' }),
       /not a WebM file: document type "matroska"/,
     ],
-    [
-      'a codec other than VP8 or VP9',
-      webm({ codec: 'V_MPEG4/ISO/AVC', durationMs: 1000 }),
-      /video codec V_MPEG4\/ISO\/AVC is not VP8 or VP9/,
-    ],
-  ])('Q-1161 AC10 a clip with %s fails the build', (_name, bytes, message) => {
+  ])('REQ-WEB-020 WP-1006 AC2 a clip with %s fails the build', (_name, bytes, message) => {
     const problems = build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems;
     expect(problems.some((p) => p.startsWith('assets/route-clip.webm: ') && message.test(p))).toBe(
       true,
@@ -705,16 +730,40 @@ describe('AC10 clip rules (Q-1161)', () => {
     ]);
   });
 
-  it('Q-1161 readWebm reads tracks and duration, from Info or from the last block', () => {
+  it('WP-1006 AC3 WCAG 1.2.2 a clip without its caption track or narration fails the build', () => {
+    const noVtt = fixture(() => {}, { 'assets/route-clip.vtt': null });
+    expect(build(noVtt).problems).toEqual([
+      'landing.yaml: parts.2.blocks.0.clip.file: missing asset assets/route-clip.vtt',
+    ]);
+    const noNarration = fixture(() => {}, { 'narration/route-clip.yaml': null });
+    expect(build(noNarration).problems).toEqual([
+      'landing.yaml: parts.2.blocks.0.clip: no narration narration/route-clip.yaml',
+    ]);
+  });
+
+  it('WP-1006 AC3 a cue that differs from the narration fails the build', () => {
+    const vtt = readFileSync(join(fullFixture, 'assets/route-clip.vtt'), 'utf8');
+    const edited = fixture(() => {}, {
+      'assets/route-clip.vtt': vtt.replace('We save the route.', 'We save the routes.'),
+    });
+    expect(build(edited).problems).toEqual([
+      'assets/route-clip.vtt: cues for save say "We save the routes.", but narration line 4 (save) says "We save the route."',
+    ]);
+  });
+
+  it('Q-1161 readWebm reads tracks, audio format and duration, from Info or from the last block', () => {
     expect(readWebm(webm({ durationMs: 4000 }))).toEqual({
       docType: 'webm',
-      tracks: [{ type: 1, codec: 'V_VP8' }],
+      tracks: [
+        { type: 1, codec: 'V_VP9' },
+        { type: 2, codec: 'A_OPUS', channels: 1, sampleRate: 48_000 },
+      ],
       durationMs: 4000,
     });
     expect(readWebm(webm({ lastBlockMs: 25_000 }))).toMatchObject({ durationMs: 25_000 });
     expect(readWebm(webm({ lastBlockMs: 45_000 }))).toMatchObject({ durationMs: 45_000 });
-    expect(readWebm(webm({ codec: 'V_VP9', durationMs: 10 }))).toMatchObject({
-      tracks: [{ codec: 'V_VP9' }],
+    expect(readWebm(webm({ codec: 'V_VP8', audio: [], durationMs: 10 }))).toMatchObject({
+      tracks: [{ codec: 'V_VP8' }],
     });
   });
 
@@ -732,21 +781,26 @@ describe('AC10 clip rules (Q-1161)', () => {
     expect(readWebm(Buffer.from('RIFF'))).toEqual({ error: 'not an EBML file' });
   });
 
+  const TRACKS = [
+    { type: 1, codec: 'V_VP9' },
+    { type: 2, codec: 'A_OPUS', channels: 1, sampleRate: 48_000 },
+  ];
+
   it.each([
     ['NaN', Number.NaN],
     ['Infinity', Number.POSITIVE_INFINITY],
     ['negative', -50_000],
   ])('Q-1161 Q-1162 a %s Info duration is ignored; the last block decides', (_name, durationMs) => {
-    expect(readWebm(webm({ durationMs, lastBlockMs: 45_000 }))).toEqual({
+    expect(readWebm(webm({ durationMs, lastBlockMs: 95_000 }))).toEqual({
       docType: 'webm',
-      tracks: [{ type: 1, codec: 'V_VP8' }],
-      durationMs: 45_000,
+      tracks: TRACKS,
+      durationMs: 95_000,
     });
     const problems = build(
-      fixture(() => {}, { 'assets/route-clip.webm': webm({ durationMs, lastBlockMs: 45_000 }) }),
+      fixture(() => {}, { 'assets/route-clip.webm': webm({ durationMs, lastBlockMs: 95_000 }) }),
     ).problems;
     expect(problems).toEqual([
-      'assets/route-clip.webm: clip duration 45.0 s is over the budget (under 20.0 s)',
+      'assets/route-clip.webm: clip duration 95.0 s is over the budget (under 90.0 s)',
     ]);
   });
 
@@ -758,7 +812,7 @@ describe('AC10 clip rules (Q-1161)', () => {
     'Q-1161 a %s Info duration with no blocks is unknown and fails the build',
     (_name, durationMs) => {
       const bytes = webm({ durationMs, noBlocks: true });
-      expect(readWebm(bytes)).toEqual({ docType: 'webm', tracks: [{ type: 1, codec: 'V_VP8' }] });
+      expect(readWebm(bytes)).toEqual({ docType: 'webm', tracks: TRACKS });
       expect(build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems).toEqual([
         'assets/route-clip.webm: duration unknown',
       ]);
@@ -771,26 +825,27 @@ describe('AC10 clip rules (Q-1161)', () => {
     });
   });
 
-  it('Q-1162 a clip whose Info duration is over 20 s fails even when its blocks end sooner', () => {
-    const bytes = webm({ durationMs: 20_001, lastBlockMs: 1_000 });
-    expect(readWebm(bytes)).toMatchObject({ durationMs: 20_001 });
+  it('Q-1162 CR-178 a clip whose Info duration is 90 s or more fails even when its blocks end sooner', () => {
+    const bytes = webm({ durationMs: 90_000, lastBlockMs: 1_000 });
+    expect(readWebm(bytes)).toMatchObject({ durationMs: 90_000 });
     expect(build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems).toEqual([
-      'assets/route-clip.webm: clip duration 20.0 s is over the budget (under 20.0 s)',
+      'assets/route-clip.webm: clip duration 90.0 s is over the budget (under 90.0 s)',
     ]);
   });
 
-  it('Q-1161 clipProblems names a missing video track, an extra track and an unknown duration', () => {
+  it('WP-1006 AC2 clipProblems names missing tracks, an extra track and an unknown duration', () => {
     expect(
       clipProblems('c.webm', { docType: 'webm', tracks: [{ type: 17, codec: 'S_TEXT/UTF8' }] }),
     ).toEqual([
-      'c.webm: has no video track',
-      'c.webm: has a track of type 17; a clip holds one video track only',
+      'c.webm: has 0 video tracks; a clip has exactly one (VP9)',
+      'c.webm: has 0 audio tracks; a clip has exactly one (Opus)',
+      'c.webm: has a track of type 17; a clip holds one video and one audio track',
       'c.webm: duration unknown',
     ]);
   });
 });
 
-describe('AC6 size budget (Q-1162)', () => {
+describe('AC6 size budget (Q-1162, CR-178)', () => {
   const ok = {
     html: { file: 'index.html', bytes: 10_000 },
     css: { file: 'styles.css', bytes: 5_000 },
@@ -802,13 +857,13 @@ describe('AC6 size budget (Q-1162)', () => {
     bytes,
     themes,
   });
-  const clip = (n: number, bytes: number, durationMs = 5000) => ({
+  const clip = (n: number, bytes: number, durationMs = 60_000) => ({
     file: `assets/c${n}.webm`,
     bytes,
     durationMs,
   });
 
-  it('Q-1162 AC6 the budget constant holds the decided numbers', () => {
+  it('Q-1162 WP-1006 AC2 the budget constant holds the decided numbers, with CR-178 clip limits', () => {
     expect(LANDING_BUDGET).toEqual({
       htmlBytes: 60_000,
       cssBytes: 20_000,
@@ -816,9 +871,9 @@ describe('AC6 size budget (Q-1162)', () => {
       stillsPerThemeBytes: 2_000_000,
       stillsPerTheme: 12,
       clips: 4,
-      clipBytes: 1_500_000,
-      clipMs: 20_000,
-      clipsTotalBytes: 5_000_000,
+      clipBytes: 6_000_000,
+      clipMs: 90_000,
+      clipsTotalBytes: 18_000_000,
     });
     expect(checkBudget(ok).problems).toEqual([]);
   });
@@ -858,53 +913,54 @@ describe('AC6 size budget (Q-1162)', () => {
     expect(many.problems).toEqual(['dark theme: still count 13 is over the budget (under 13)']);
   });
 
-  it('Q-1162 AC6 a fifth clip, a clip over 1.5 MB or 20 s and clips over 5 MB fail', () => {
+  it('WP-1006 AC2 a fifth clip, a clip of 6 MB or 90 s and clips of 18 MB fail', () => {
     const five = checkBudget({ ...ok, clips: Array.from({ length: 5 }, (_, i) => clip(i, 1000)) });
     expect(five.problems).toEqual(['assets/c4.webm: clip count 5 is over the budget (under 5)']);
-    const big = checkBudget({ ...ok, clips: [clip(0, 1_500_000)] });
+    const big = checkBudget({ ...ok, clips: [clip(0, 6_000_000)] });
     expect(big.problems).toEqual([
-      'assets/c0.webm: clip size 1500.0 KB is over the budget (under 1500.0 KB)',
+      'assets/c0.webm: clip size 6000.0 KB is over the budget (under 6000.0 KB)',
     ]);
-    const long = checkBudget({ ...ok, clips: [clip(0, 1000, 20_500)] });
+    const long = checkBudget({ ...ok, clips: [clip(0, 1000, 90_500)] });
     expect(long.problems).toEqual([
-      'assets/c0.webm: clip duration 20.5 s is over the budget (under 20.0 s)',
+      'assets/c0.webm: clip duration 90.5 s is over the budget (under 90.0 s)',
     ]);
     const total = checkBudget({
       ...ok,
-      clips: Array.from({ length: 4 }, (_, i) => clip(i, 1_400_000)),
+      clips: Array.from({ length: 4 }, (_, i) => clip(i, 4_500_000)),
     });
     expect(total.problems).toEqual([
-      'clips: clips total 5600.0 KB is over the budget (under 5000.0 KB)',
+      'clips: clips total 18000.0 KB is over the budget (under 18000.0 KB)',
     ]);
+    expect(checkBudget({ ...ok, clips: [clip(0, 5_999_999, 89_999)] }).problems).toEqual([]);
   });
 
   it('Q-1162 AC6 a clip duration that is not a finite, non-negative number fails the budget', () => {
     for (const durationMs of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
       expect(checkBudget({ ...ok, clips: [clip(0, 1000, durationMs)] }).problems).toEqual([
         expect.stringMatching(
-          /^assets\/c0\.webm: clip duration .* is over the budget \(under 20\.0 s\)$/,
+          /^assets\/c0\.webm: clip duration .* is over the budget \(under 90\.0 s\)$/,
         ),
       ]);
     }
   });
 
-  it('Q-1162 AC6 a clip over 20 seconds or 1.5 MB fails in the real build with its duration or size', () => {
+  it('WP-1006 AC2 a clip of 90 seconds or 6 MB fails in the real build with its duration or size', () => {
     const long = build(
-      fixture(() => {}, { 'assets/route-clip.webm': webm({ durationMs: 21_000 }) }),
+      fixture(() => {}, { 'assets/route-clip.webm': webm({ durationMs: 91_000 }) }),
     ).problems;
     expect(long).toEqual([
-      'assets/route-clip.webm: clip duration 21.0 s is over the budget (under 20.0 s)',
+      'assets/route-clip.webm: clip duration 91.0 s is over the budget (under 90.0 s)',
     ]);
-    const big = webm({ durationMs: 1000, padTo: 1_600_000 });
+    const big = webm({ durationMs: 1000, padTo: 6_100_000 });
     const heavy = build(fixture(() => {}, { 'assets/route-clip.webm': big })).problems;
     expect(heavy).toEqual([
-      `assets/route-clip.webm: clip size ${(big.length / 1000).toFixed(1)} KB is over the budget (under 1500.0 KB)`,
+      `assets/route-clip.webm: clip size ${(big.length / 1000).toFixed(1)} KB is over the budget (under 6000.0 KB)`,
     ]);
   });
 
   it('Q-1162 AC6 the build reports each file, each clip duration and the totals per theme', () => {
     const report = build(fullFixture).report;
-    expect(report).toContain('assets/route-clip.webm 0.2 KB, 4.0 s');
+    expect(report).toContain('assets/route-clip.webm 0.3 KB, 4.0 s');
     expect(report).toContain('light theme: 3 stills, 1.8 KB');
     expect(report).toContain('dark theme: 3 stills, 1.8 KB');
     expect(report).toContain('assets/route-poster.png 0.6 KB (light, dark)');

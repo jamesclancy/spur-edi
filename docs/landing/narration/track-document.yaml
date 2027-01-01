@@ -1,0 +1,33 @@
+# The narration of the track-document clip: each line is said while its step happens on screen, and
+# its first sentence is the step's text. Every sentence needs an entry in ../claims.yaml. After an
+# edit, rerun pnpm landing:clips (README.md).
+clip: track-document
+voice: kokoro/af_heart
+lines:
+  - step: open-inbound
+    say: We start on the Inbound list. It shows each file Spur received, with its stage and its status.
+    focus: inbound-table
+    pauseAfterMs: 700
+  - step: open-trace
+    say: We open the trace of the kit file kit-orders.csv from its row.
+    focus: inbound-table
+    pauseAfterMs: 700
+  - step: lineage
+    say: The trace shows the file's lineage, from the file received to the files sent.
+    focus: lineage-graph
+    pauseAfterMs: 700
+  - step: documents
+    say: The file held two kit orders, so Spur parsed two documents and translated each one to JSON.
+    focus: lineage-graph
+    pauseAfterMs: 700
+  - step: outputs
+    say: At the end of the lineage are the two JSON files Spur delivered, one for each order.
+    focus: lineage-graph
+    pauseAfterMs: 700
+  - step: details
+    say: We select a node to read its details beside the graph.
+    focus: node-details
+    pauseAfterMs: 700
+  - step: wrap-up
+    say: Stored files never change, and a retry makes new records, so a trace can be opened again later.
+    focus: screen

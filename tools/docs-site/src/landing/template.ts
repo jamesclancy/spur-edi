@@ -17,6 +17,8 @@ export const LANDING_RULES = `.landing-header { display: flex; flex-wrap: wrap; 
 .landing figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.5rem; }
 .landing video:focus-visible, .landing video:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .clip-steps { margin: 0.5rem 0 0; }
+.clip-transcript { margin: 0.5rem 0 0; }
+.clip-transcript summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .clip .clip-poster { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .landing .clip video { display: none; }
@@ -41,9 +43,13 @@ export interface RenderedClip {
   kind: 'clip';
   file: string;
   poster: string;
+  /** The WebVTT caption track (WP-1006). */
+  captions: string;
   size: Size;
   caption: string;
   steps: string[];
+  /** The narration lines, shown as the transcript. */
+  transcript: string[];
 }
 
 export interface RenderedDiagram {
@@ -95,9 +101,13 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
       const file = `assets/${escapeHtml(block.file)}`;
       const poster = `assets/${escapeHtml(block.poster)}`;
       const steps = block.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('\n');
+      const transcript = block.transcript.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n');
+      // WP-1006 (CR-178 sections 3 and 4): sound only on an explicit play, captions on by default,
+      // and the transcript under the clip; still no autoplay, no loop and no bytes before play.
       return `<figure class="clip">
-<video controls muted playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
+<video controls playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
 <source src="${file}" type="video/webm">
+<track kind="captions" srclang="en" label="English" src="assets/${escapeHtml(block.captions)}" default>
 <a href="${file}">Download the clip (WebM)</a>
 </video>
 <img class="clip-poster" src="${poster}" alt="${escapeHtml(`Still from the clip: ${block.caption}`)}" ${dims(block.size)} aria-describedby="${id}"${loading}>
@@ -105,6 +115,10 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
 <ol class="clip-steps" id="${id}">
 ${steps}
 </ol>
+<details class="clip-transcript">
+<summary>Transcript: ${escapeHtml(block.caption)}</summary>
+${transcript}
+</details>
 </figure>
 `;
     }

@@ -1,0 +1,16 @@
+clip: route-clip
+voice: kokoro/af_heart
+lines:
+  - step: open-list
+    say: We open the route list. It shows two invented routes.
+    focus: route-list
+  - step: new-route
+    say: We choose New route, and the form opens.
+    focus: route-form
+    pauseAfterMs: 300
+  - step: fill-in
+    say: We fill in a code and a name.
+    focus: route-form
+  - step: save
+    say: We save the route.
+    focus: screen

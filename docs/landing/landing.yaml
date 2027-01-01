@@ -31,11 +31,12 @@ parts:
           poster: clips/build-route-poster.png
           caption: "Filling in a new route."
           steps:
-            - "Open the Routes list and select New route."
-            - "Enter a code and a name."
-            - "Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners."
-            - "Add an outbound leg with the kit JSON outbound channel."
-            - "Close the form without saving."
+            - "We select New route on the Routes list."
+            - "We type a code and a name for the route."
+            - "We add an inbound leg."
+            - "We add an outbound leg."
+            - "We look over the two legs together."
+            - "We close the form without saving, so the starter kit stays as it was."
       - markdown: feature-mappings.md
       - image:
           light: shots/visual-mapper-light.png
@@ -46,10 +47,12 @@ parts:
           poster: clips/edit-mapping-poster.png
           caption: "Opening a mapping in the visual mapper."
           steps:
-            - "Open the Mappings list."
-            - "Open the kit mapping KIT-CSV-TO-JSON."
-            - "Switch to the Visual tab."
-            - "Move from node to node on the canvas with the arrow keys."
+            - "We start on the Mappings list."
+            - "We open the kit mapping that turns a CSV order into JSON."
+            - "We switch to the Visual tab."
+            - "We move to the first node and go down with the arrow keys."
+            - "We keep moving from node to node."
+            - "An edit on the canvas changes the script at once, and the Code tab shows it."
       - markdown: feature-grammars.md
       - image:
           light: shots/grammar-tree-light.png
@@ -69,9 +72,13 @@ parts:
           poster: clips/track-document-poster.png
           caption: "Tracking a kit file from Inbound to its trace."
           steps:
-            - "Open the Inbound list."
-            - "Open the trace of the kit file kit-orders.csv."
-            - "Read the lineage from the received file to the delivered files."
+            - "We start on the Inbound list."
+            - "We open the trace of the kit file kit-orders.csv from its row."
+            - "The trace shows the file's lineage, from the file received to the files sent."
+            - "The file held two kit orders, so Spur parsed two documents and translated each one to JSON."
+            - "At the end of the lineage are the two JSON files Spur delivered, one for each order."
+            - "We select a node to read its details beside the graph."
+            - "Stored files never change, and a retry makes new records, so a trace can be opened again later."
       - markdown: feature-acknowledgements.md
       - image:
           light: shots/outbound-light.png

@@ -1,0 +1,21 @@
+WEBVTT
+
+open-list.1
+00:00:00.500 --> 00:00:02.000
+We open the route list.
+
+open-list.2
+00:00:02.000 --> 00:00:03.600
+It shows two invented routes.
+
+new-route.1
+00:00:04.000 --> 00:00:06.000
+We choose New route, and the form opens.
+
+fill-in.1
+00:00:06.500 --> 00:00:08.000
+We fill in a code and a name.
+
+save.1
+00:00:08.500 --> 00:00:09.600
+We save the route.
