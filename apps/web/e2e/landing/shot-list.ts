@@ -89,7 +89,8 @@ export const SHOTS: readonly ShotEntry[] = [
     id: 'route-form',
     route: '/t/{tenant}/config/routes',
     reach: 'Open the route KIT-CSV-JSON.',
-    alt: 'The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and fixed partners, and its outbound leg.',
+    // WP-1002b: the window ends inside the inbound leg, so the alt names only what it shows.
+    alt: 'The form of the kit route KIT-CSV-JSON: its code, name and mode, and the start of its inbound leg with channel, format, message type and fixed sending partner.',
     viewport: VIEWPORT,
     themes: THEMES,
     role: 'admin',
