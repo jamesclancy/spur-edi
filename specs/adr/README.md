@@ -23,6 +23,7 @@ Status is `Proposed` until the gatekeeper sets `Accepted` at Gate G0. ADR-003, 0
 | [ADR-011](011-api-validation-and-observability-libraries.md) | API, validation and observability libraries | Accepted | G0 |
 | [ADR-012](012-x12-definitions.md) | X12 definitions | Accepted | G1 |
 | [ADR-013](013-mcp-server-sdk.md) | MCP server SDK | Accepted (2026-12-28) | Before WP-816 (Q-958) |
+| [ADR-014](014-search-on-dynamodb.md) | Search on DynamoDB (replaces ADR-005 when accepted) | Proposed | After Q-1235 to Q-1243 (WP-850) |
 
 ## Section 20 decisions
 
