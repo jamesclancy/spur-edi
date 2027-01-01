@@ -103,8 +103,8 @@ Rules for every step:
   console is not yet signed in. The stack keeps running for the whole attempt; restarting it
   restarts the attempt.
 - **Start**: when the new user opens `http://localhost:3000` in the browser, after
-  `pnpm stack:health` reported healthy. (Q-1229: `pnpm dev` starts the Compose services `pnpm stack:up`
-  starts, and the API, worker and console the tutorial needs.) Reading the guide before that moment is not timed; the
+  `pnpm stack:health` reported healthy. (Decided in Q-1229: `pnpm dev` starts the Compose services
+  `pnpm stack:up` starts, and the API, worker and console the tutorial needs.) Reading the guide before that moment is not timed; the
   page's "Before you start" and "Start the stack" sections are done by G8-05.
 - **Stop**: when `PO-7001.json` is in `.data/demo/tutorial/out` (Step 12) and its content is the
   test case's expected output. The operator checks with
