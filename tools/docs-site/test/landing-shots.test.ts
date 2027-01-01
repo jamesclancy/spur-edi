@@ -54,6 +54,7 @@ function manifestFor(files: Record<string, Buffer>): ShotsManifest {
     role: 'admin' as const,
     kitVersion: '1',
     commit: COMMIT,
+    capturedAt: '2027-01-01T08:27:00.000Z',
   };
   return {
     images: (['light', 'dark'] as const).map((theme) => ({
@@ -378,5 +379,27 @@ describe('WP-1002 AC2 AC4 AC5 the committed set', () => {
   it('REQ-WEB-020 WP-1002 AC2 the committed assets match their manifest and the page builds', () => {
     const result = buildLanding(landingDir, guide);
     expect(result.problems).toEqual([]);
+  });
+
+  it('REQ-WEB-020 WP-1002 AC2 an empty set passes: no files, with or without an empty manifest', () => {
+    expect(checkShotsManifest(new Map())).toEqual({ problems: [] });
+    const empty = Buffer.from(`${JSON.stringify({ images: [], clips: [] })}\n`);
+    const withManifest = checkShotsManifest(new Map([[SHOTS_MANIFEST, empty]]));
+    expect(withManifest.problems).toEqual([]);
+    expect(withManifest.manifest).toEqual({ images: [], clips: [] });
+    // Other assets, such as the diagram, are not the capture's and need no manifest.
+    expect(
+      checkShotsManifest(new Map([['how-it-works.svg', Buffer.from('<svg/>')]])).problems,
+    ).toEqual([]);
+  });
+
+  it('REQ-WEB-020 WP-1002 AC5 with no captured set the feature tour builds as text only', () => {
+    const result = buildLanding(landingDir, guide);
+    expect(result.problems).toEqual([]);
+    const files = [...result.files.keys()];
+    expect(files.filter((f) => /^assets\/(?:shots|clips)\//.test(f))).toEqual([]);
+    const html = result.files.get('index.html')?.toString('utf8') ?? '';
+    expect(html).toContain('Feature tour');
+    expect(html).not.toMatch(/<video|shots\//);
   });
 });
