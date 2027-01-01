@@ -197,7 +197,7 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
     await expect(tree.getByRole('treeitem').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
     // The YAML editor loads after the tree: the picture shows both.
     const editor = page.getByTestId('grammar-yaml').locator('.monaco-editor .view-lines');
-    await expect(editor).toContainText('ZZ_DEMO_ORDER', { timeout: PAGE_TIMEOUT });
+    await expect(editor).toContainText('transactionSetId: ZZ1', { timeout: PAGE_TIMEOUT });
   },
   outbound: async (page) => {
     await expect(rowOf(page, KIT_ORDER_OUTPUT)).toBeVisible();
