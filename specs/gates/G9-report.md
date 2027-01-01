@@ -26,14 +26,16 @@ the product released or production-ready (Q-1092).
 Items 1, 2 and 3 are met on `fa00024`. CI passed, the local checks passed, and a fresh clone
 builds the guide, the landing page and the console. The landing build is deterministic, and the
 page is served signed out with no script, no cookie and nothing from another origin. Item 5 is
-not met. No screenshot or clip set is committed, and the local rerun that would make one was not
-run: this machine had 9 GB of memory available, and the capture needs at least 11. So the feature
-tour is text only, and "the set was regenerated from the reviewed commit" cannot hold yet. Items
+not met. No screenshot or clip set is committed. The local capture (`pnpm landing:shots`) was run
+twice on `fa00024` with 12 GB available, and both runs failed at the same step before taking any
+picture: the starter kit import on the Config bundles screen never showed its preview, so the
+script wrote nothing. So the feature tour is text only, and "the set was regenerated from the
+reviewed commit" cannot hold yet. Items
 4 and 6 pass every automated check but wait on the spec owner: the screen reader pass for item 4
 and the reading of the review table for item 6. Approving now would accept a page that has no
 screenshots or clips and no recorded screen reader pass. The recommendation becomes GO once
-three things are done: the set is taken with `pnpm landing:shots` on a machine with enough free
-memory and committed through the script with its manifest, the spec owner records the screen
+three things are done: the capture's import step is fixed (see "Follow-ups"), the set is taken
+with `pnpm landing:shots` and committed through the script with its manifest, the spec owner records the screen
 reader pass, and the spec owner records the review table reading. The steps are listed under
 "What the spec owner needs to do".
 
@@ -148,7 +150,7 @@ reader pass, and the spec owner records the review table reading. The steps are 
   and in the local `pnpm test:e2e`: axe in both themes, keyboard, skip link, diagram text and
   reduced motion. The operator's keyboard and reduced-motion pass (G9-06) was run with an automated
   browser, not by a person; see the record below. The screen reader pass has not been done.
-  No clip is committed yet (G9-04 was not run), so G9-08 records "no clips", as the runbook says.
+  No clip is committed yet (G9-04 wrote no set), so G9-08 records "no clips", as the runbook says.
   It has to be repeated in Chrome, Firefox and Safari once a set with clips is committed.
 
 ### Item 5: size budget per theme, clips included; shots and clips from the script, regenerated
@@ -171,18 +173,31 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - No new dependency for clips: runbook step G9-02.
 - The set regenerated from the reviewed commit, locally, and each still and clip checked against
   its screen, caption and steps: runbook step G9-04.
-- Record: G9-04 not run. `free -g` before the capture showed 22 GB total and 9 GB available,
-  under the 11 GB needed, with no other agent or stack of this run in use. There is no manifest,
-  no capture time, no counts and no pull request yet. `pnpm landing:build` reports 1 still per
-  theme (the diagram, 3.0 KB) and 0 clips.
+- Record: G9-04 run on `fa00024`, with no set written.
+  - First attempt: `free -g` showed 9 GB available, under the 11 GB needed, so the step was
+    stopped before the capture.
+  - After the spec owner freed memory, `free -g` showed 12 GB available. `pnpm landing:shots
+    --check` passed: "6 shots and 3 clips checked; the kit data is invented".
+  - `pnpm landing:shots` then ran twice, each time under a 10 GB systemd scope with the Podman
+    socket. Each run started its own stack, created the fresh tenant and signed in the kit admin.
+    Both failed at the step "import the starter kit with preview and apply"
+    (`apps/web/e2e/landing/capture.spec.ts`, line 425). The `Preview of spur-starter-kit.zip`
+    region never appeared within 90 s, and the screen showed the alert "Choose a bundle file (.zip)
+    first". The script printed "the capture failed (exit 1); nothing was written".
+  - Likely cause, from the Playwright trace: the file is set and "Upload and preview" is clicked
+    about 60 ms after the page loads, before the `next dev` page has hydrated. The form's
+    uncontrolled file input is then empty when the submit handler runs, and no upload request
+    reaches the API. The same step passes in `e2e/admin.spec.ts` against the production build.
+  - So there is no manifest, no capture time, no counts and no pull request yet.
+    `pnpm landing:build` reports 1 still per theme (the diagram, 3.0 KB) and 0 clips.
 - **Result**: **Not met**. The budget part is met: `pnpm landing:build` in the clean clone reported
   `index.html` 11.5 KB (budget 60 KB) and `styles.css` 3.1 KB (budget 20 KB). It reported 1 still
   per theme, 3.0 KB each (budget 12 stills and 2 MB per theme), and 0 clips (budget 4 clips, 5 MB
   in total). No dependency was added for clips (G9-02). The capture tests and the manifest checks
   pass. The regeneration part is not met: no screenshot or clip set is committed
-  (`docs/landing/assets/shots/` does not exist), and G9-04 was not run. Before the capture,
-  `free -g` showed 9 GB available, below the 11 GB the go-ahead required, so the step was stopped
-  there as instructed.
+  (`docs/landing/assets/shots/` does not exist). G9-04 was run twice, and both runs failed in the
+  capture's starter kit import step, before any shot, so the script wrote nothing (see the record
+  below).
 
 ### Item 6: claims and clean room
 
@@ -310,7 +325,7 @@ when the code is wrong. The register's own backings are checked by
 | Clean-checkout builds, determinism, license gate and lockfile (runbook step G9-02) | Fresh `git clone` of the repository, then `git checkout fa00024`, then `pnpm install --frozen-lockfile`. `pnpm docs:build`: 22 of 22 tasks, 0 cached, exit 0; "docs: 54 pages written …; 0 planned pages left out; 2 external links (not fetched)". `pnpm landing:build` (run twice): "landing: 4 files written …; index.html 11.5 KB; styles.css 3.1 KB; assets/how-it-works.svg 3.0 KB (light, dark); light theme: 1 stills, 3.0 KB; dark theme: 1 stills, 3.0 KB; clips (both themes): 0, 0.0 KB; 0 external links (not fetched)". `cmp` of the two manifests: identical. `turbo run build --filter=@spur/web`: 24 of 24, exit 0. `pnpm license:check`: passed, 1030 versions. Lockfile: see item 1. |
 | `pnpm test:e2e` (runbook step G9-03) | "193 passed (5.5m)"; 0 failed, 0 flaky. |
 | Served page signed out on a clean local stack (runbook step G9-05, operator, automated browser) | `pnpm stack:reset`, no `.data`, `SPUR_WEB_PORT=3100 pnpm dev` (port 3000 was held by another program on this machine). `pnpm stack:health`: "all 10 services healthy". `curl -sI /welcome/index.html`: `200`, `content-security-policy: default-src 'self'; script-src 'none'; …; frame-ancestors 'none'`, `x-frame-options: DENY`, `x-content-type-options: nosniff`, `referrer-policy: strict-origin-when-cross-origin`, no `set-cookie`. `/welcome` answers `308` to `/welcome/index.html` with the same headers. `curl -sI /`: `307` to `/sign-in?returnTo=%2F`. `curl -sI /t/acme/`: `308` to `/t/acme`, which answers `307` to `/sign-in?returnTo=%2Ft%2Facme`. Each theme in a fresh Chromium context: 4 requests (`/welcome`, `/welcome/index.html`, `/welcome/styles.css`, `/welcome/assets/how-it-works.svg`), all to the console's origin; 0 cookies; 0 scripts; 0 videos. The sign-in page and the guide home each link the landing page once. All 16 distinct guide links on the page return `200`, and each anchor they name exists. |
-| Screenshot set regenerated locally from the commit (runbook step G9-04) | Not run: 9 GB available, under the 11 GB required. |
+| Screenshot set regenerated locally from the commit (runbook step G9-04) | Failed, with nothing written. Memory was 9 GB available at first (step stopped), then 12 GB. `pnpm landing:shots --check`: passed. `pnpm landing:shots` was run twice: "1 failed" at "import the starter kit with preview and apply" (the preview region was not found within 90 s); "the capture failed (exit 1); nothing was written". |
 
 Machine for the local steps: Linux x86_64 (Ubuntu 26.04.1 LTS, kernel 7.0.0), 16 cores, 22 GB
 memory, Podman 5.7.0 through its user socket, Node.js 24.22.3, pnpm 10.34.10. Heavy steps ran one
@@ -319,7 +334,8 @@ were stopped afterwards with `pnpm stack:down`.
 
 ### Flakes seen
 
-None. No test failed and none was re-run. One operator note: the first `pnpm dev` attempt stopped
+None among the tests. The G9-04 capture failed twice in the same way, so this is a defect, not a
+flake (see item 5). One operator note: the first `pnpm dev` attempt stopped
 with `EADDRINUSE :::3000`, because another program on the machine held port 3000. The rerun with
 `SPUR_WEB_PORT=3100` gave the G9-05 result above.
 
@@ -401,8 +417,9 @@ None of them is a P10 work package or changes a G9 item's evidence.
 
 ## What the spec owner needs to do
 
-1. G9-04 (item 5): on a machine where `free -g` shows at least 11 to 12 GB available, with
-   nothing else of Spur running, run `pnpm landing:shots --check`, then `pnpm landing:shots`.
+1. G9-04 (item 5): first get the capture's import step fixed (see "Follow-ups"). Then, on a
+   machine where `free -g` shows at least 11 to 12 GB available, with nothing else of Spur
+   running, run `pnpm landing:shots --check`, then `pnpm landing:shots`.
    Commit the images, clips and `docs/landing/assets/shots/manifest.json` together, as the script
    wrote them. Add the feature tour's image and clip blocks from
    `apps/web/e2e/landing/shot-list.ts`. Check each still against its screen and each clip against
@@ -420,7 +437,13 @@ None of them is a P10 work package or changes a G9 item's evidence.
 
 ## Follow-ups
 
-No new follow-up was found while measuring. One note for the report check:
+One new follow-up: the landing capture cannot import the starter kit under `next dev`. In
+`apps/web/e2e/landing/capture.spec.ts`, the step "import the starter kit with preview and apply"
+sets the bundle file and submits before the Config bundles page has hydrated, so the upload never
+starts and the capture writes nothing. A fix in WP-1002's capture would wait until the page is
+interactive before setting the file, or check that the input holds the file before clicking, and
+would start with a failing test. It needs a work package or backlog entry, because it changes
+code outside this report. One note for the report check:
 `tools/docs-site/test/g9-report.test.ts` required every Result field to be empty, which a filled
 report can never pass. This PR changes that one test so the emptiness rule applies only while the
 report is still the template ("Prepared by: (station)"). Once the report is filled in, the test
