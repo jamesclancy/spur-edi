@@ -97,6 +97,7 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
       const steps = block.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('\n');
       return `<figure class="clip">
 <video controls muted playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
+<source src="${file}" type="video/webm">
 <a href="${file}">Download the clip (WebM)</a>
 </video>
 <img class="clip-poster" src="${poster}" alt="${escapeHtml(`Still from the clip: ${block.caption}`)}" ${dims(block.size)} aria-describedby="${id}"${loading}>

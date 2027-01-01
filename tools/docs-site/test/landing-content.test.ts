@@ -3,7 +3,7 @@
 // docs/landing/claims.yaml (AC4); scans it for invented data only (AC5) and checks its link text,
 // heading levels and diagram text (AC7). The build, wording, budget and manifest checks of WP-1001
 // and WP-1002 run in landing.test.ts and landing-shots.test.ts.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Lexer, type Token, type Tokens } from 'marked';
@@ -253,6 +253,8 @@ describe('AC2 guide links (REQ-WEB-019, Q-1163)', () => {
     const pages = new Map(guide.map((p) => [p.path, p]));
     for (const href of hrefs) {
       if (href.startsWith('#')) continue;
+      // A clip's download link, checked against the manifest in the AC6 test.
+      if (/^assets\/clips\/[a-z0-9-]+\.webm$/.test(href)) continue;
       expect(href.startsWith(GUIDE), href).toBe(true);
       const [path = '', anchor] = href.slice(GUIDE.length).split('#');
       const target = pages.get(path);
@@ -537,6 +539,19 @@ function hostProblems(file: string, content: string): string[] {
 }
 
 /** What the invented-data scan finds in one text. */
+/** Every code-like word in the starter kit's invented sample files, such as an order reference. */
+const KIT_SAMPLE_CODES: ReadonlySet<string> = (() => {
+  const samples = join(repoRoot, 'packages/starter-kit/samples');
+  const codes = new Set<string>();
+  for (const folder of readdirSync(samples)) {
+    for (const name of readdirSync(join(samples, folder))) {
+      const text = readFileSync(join(samples, folder, name), 'utf8');
+      for (const m of text.matchAll(/\b[A-Z]{2,}-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g)) codes.add(m[0]);
+    }
+  }
+  return codes;
+})();
+
 function inventedDataProblems(file: string, content: string): string[] {
   const problems: string[] = [];
   // Comments in landing.yaml are build notes, not page text.
@@ -548,9 +563,12 @@ function inventedDataProblems(file: string, content: string): string[] {
   for (const m of prose.matchAll(/(?<![\w.#-])\d{3}(?![\w.-])/g)) {
     problems.push(`${file}: three-digit number "${m[0]}"`);
   }
-  // Partner codes are the starter kit's invented KIT- codes.
+  // Partner codes are the starter kit's invented KIT- codes; a screenshot's alt text may also name
+  // a business reference from the kit's sample files (WP-1002b).
   for (const m of prose.matchAll(/\b[A-Z]{2,}-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g)) {
-    if (!m[0].startsWith('KIT-')) problems.push(`${file}: partner code "${m[0]}"`);
+    if (!m[0].startsWith('KIT-') && !KIT_SAMPLE_CODES.has(m[0])) {
+      problems.push(`${file}: partner code "${m[0]}"`);
+    }
   }
   for (const m of prose.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)) {
     if (!/\.(?:example|test|invalid)$|@example\.(?:com|net|org)$/.test(m[0])) {
@@ -680,25 +698,32 @@ describe('AC5 invented data (ADR-012, Q-1095)', () => {
 
 describe('AC6 images and clips (REQ-WEB-020)', () => {
   it('REQ-WEB-020 WP-1003 AC6 every image is a manifest shot or the diagram, and no clip is added by hand', () => {
-    const images = [...page.matchAll(/<(?:img|source)\b[^>]*\s(?:src|srcset)="([^"]*)"/g)].map(
-      (m) => m[1] ?? '',
-    );
+    // A clip's video source is checked below against the manifest's clips, not as an image.
+    const images = [
+      ...page.matchAll(/<(?:img|source)\b(?![^>]*type="video\/)[^>]*\s(?:src|srcset)="([^"]*)"/g),
+    ].map((m) => m[1] ?? '');
     const manifestPath = join(landingDir, 'assets/shots/manifest.json');
     const manifest = existsSync(manifestPath)
       ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as {
           images: { file: string }[];
-          clips: { file: string; poster: string }[];
+          clips: { file: string; poster: { file: string } }[];
         })
       : { images: [], clips: [] };
     const allowed = new Set([
       'assets/how-it-works.svg',
       ...manifest.images.map((i) => `assets/${i.file}`),
-      ...manifest.clips.map((c) => `assets/${c.poster}`),
+      ...manifest.clips.map((c) => `assets/${c.poster.file}`),
     ]);
     expect(images).toContain('assets/how-it-works.svg');
     for (const src of images) expect(allowed.has(src), src).toBe(true);
     const videos = [...page.matchAll(/<video\b[\s\S]*?<\/video>/g)];
     expect(videos.length).toBeLessThanOrEqual(Math.min(4, manifest.clips.length));
+    const clipFiles = new Set(manifest.clips.map((c) => `assets/${c.file}`));
+    for (const [video] of videos) {
+      const sources = [...video.matchAll(/<source src="([^"]*)" type="video\/webm">/g)];
+      expect(sources, video).toHaveLength(1);
+      expect(clipFiles.has(sources[0]?.[1] ?? ''), video).toBe(true);
+    }
   });
 });
 

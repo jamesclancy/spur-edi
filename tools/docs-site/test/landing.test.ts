@@ -98,18 +98,24 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     execFileSync(process.execPath, [landingCli, '--index', index, '--out', second]);
     const a = readTree(first);
     const b = readTree(second);
-    // WP-1003: the real page ships the how-it-works diagram, one still that serves both themes.
-    expect([...a.keys()]).toEqual([
-      'assets/how-it-works.svg',
-      'index.html',
-      'manifest.json',
-      'styles.css',
-    ]);
+    // WP-1003: the real page ships the how-it-works diagram, one still that serves both themes;
+    // WP-1002b: and the committed screenshot set, each file the manifest lists.
+    const shots = JSON.parse(
+      readFileSync(join(landingDir, 'assets/shots/manifest.json'), 'utf8'),
+    ) as { images: { file: string }[]; clips: { file: string; poster: { file: string } }[] };
+    const generated = [
+      ...shots.images.map((i) => i.file),
+      ...shots.clips.flatMap((c) => [c.file, c.poster.file]),
+    ].map((file) => `assets/${file}`);
+    expect([...a.keys()]).toEqual(
+      ['assets/how-it-works.svg', ...generated, 'index.html', 'manifest.json', 'styles.css'].sort(),
+    );
     for (const [path, bytes] of a)
       expect(bytes.equals(b.get(path) ?? Buffer.alloc(0)), path).toBe(true);
-    expect(out).toMatch(/light theme: 1 still/);
-    expect(out).toMatch(/dark theme: 1 still/);
-    expect(out).toMatch(/clips \(both themes\): 0/);
+    const perTheme = 1 + shots.images.length / 2 + shots.clips.length;
+    expect(out).toMatch(new RegExp(`light theme: ${perTheme} stills`));
+    expect(out).toMatch(new RegExp(`dark theme: ${perTheme} stills`));
+    expect(out).toMatch(new RegExp(`clips \\(both themes\\): ${shots.clips.length}`));
   });
 
   it('REQ-WEB-018 AC1 the manifest lists each output file with its size and SHA-256', () => {
@@ -637,6 +643,15 @@ describe('AC10 clip rules (Q-1161)', () => {
       /<img class="clip-poster" src="assets\/route-poster\.png" alt="[^"]+"[^>]*aria-describedby="clip-1-steps"/,
     );
     expect(page).not.toMatch(/autoplay|\sloop[\s>=]/);
+  });
+
+  it('Q-1161 WP-1002b AC5 a clip names its WebM file as the video source, so it can play', () => {
+    const page = html(fullFixture);
+    expect(page).toContain(
+      '<source src="assets/route-clip.webm" type="video/webm">\n<a href="assets/route-clip.webm">',
+    );
+    const video = /<video\b[\s\S]*?<\/video>/.exec(page)?.[0] ?? '';
+    expect(video.match(/<source\b/g)).toHaveLength(1);
   });
 
   it('Q-1161 AC10 reduced motion hides the video and shows the poster, without script', () => {

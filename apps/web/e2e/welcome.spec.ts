@@ -6,8 +6,8 @@ import { axeAnalyze, watchCspViolations } from './helpers.ts';
 
 // WP-1004 (REQ-WEB-018, REQ-WEB-002, REQ-WEB-007, REQ-WEB-019, REQ-WEB-020, Q-1160, Q-1161,
 // Q-1162): the landing page the console serves under /welcome, signed out, beside the guide under
-// /docs. The page is text and the diagram until a screenshot set is committed; the clip checks run
-// over every clip the served page has, and the docs-site fixture's clip is checked by landing.spec.ts.
+// /docs. The clip checks run over every clip the served page has, and the docs-site fixture's clip
+// is checked by landing.spec.ts.
 
 const PAGE = '/welcome/index.html';
 const FILES: Readonly<Record<string, string>> = site.files;

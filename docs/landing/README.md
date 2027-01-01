@@ -11,8 +11,6 @@ script from the real console against the starter kit, run locally:
 pnpm landing:shots
 ```
 
-No set is committed yet, so the feature tour is text only until someone takes the first set.
-
 It starts its own local stack on random ports, creates a fresh tenant, imports the starter kit,
 drops the kit's sample files, runs the kit routes and waits until every file is delivered. Then it
 photographs each screen of the shot list in the light and dark themes, records each clip, and
@@ -41,8 +39,9 @@ and the repository checks fail if a workflow names it.
 - `pnpm landing:shots --check` checks the shot and clip lists and the kit data without a stack.
 
 The shot and clip lists, with each image's alt text and each clip's caption and steps, are in
-`apps/web/e2e/landing/shot-list.ts`. When a set is committed, add an image or clip block to the
-feature tour in `landing.yaml` for each entry, using that text; the build checks it.
+`apps/web/e2e/landing/shot-list.ts`. The feature tour in `landing.yaml` has an image or clip block
+for each entry, using that text; the build checks it, so a changed alt text, caption or step in the
+shot list needs the same change there.
 
 ## When to rerun it
 
