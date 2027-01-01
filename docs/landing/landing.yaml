@@ -3,8 +3,8 @@
 # as guide source paths (getting-started.md#anchor) and must exist in the guide's index. Every
 # sentence of the page has an entry in claims.yaml with what backs it (REQ-WEB-021); the tests in
 # tools/docs-site/test/landing-content.test.ts fail on a sentence without one.
-# No screenshot set is committed yet (WP-1002), so the feature tour is text only. When a set is
-# committed, add an image or clip block beside the feature it shows (see README.md).
+# The feature tour's images and clips come from `pnpm landing:shots` (WP-1002); each block's alt
+# text, caption and steps must match the manifest (see README.md).
 title: Spur
 summary: >-
   Spur receives business documents from trading partners, checks them, translates them between EDI
@@ -22,10 +22,61 @@ parts:
     title: Feature tour
     blocks:
       - markdown: feature-routes.md
+      - image:
+          light: shots/route-form-light.png
+          dark: shots/route-form-dark.png
+          alt: "The form of the kit route KIT-CSV-JSON: its code, name and mode, and the start of its inbound leg with channel, format, message type and fixed sending partner."
+      - clip:
+          file: clips/build-route.webm
+          poster: clips/build-route-poster.png
+          caption: "Filling in a new route."
+          steps:
+            - "Open the Routes list and select New route."
+            - "Enter a code and a name."
+            - "Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners."
+            - "Add an outbound leg with the kit JSON outbound channel."
+            - "Close the form without saving."
       - markdown: feature-mappings.md
+      - image:
+          light: shots/visual-mapper-light.png
+          dark: shots/visual-mapper-dark.png
+          alt: "The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as nodes on a canvas."
+      - clip:
+          file: clips/edit-mapping.webm
+          poster: clips/edit-mapping-poster.png
+          caption: "Opening a mapping in the visual mapper."
+          steps:
+            - "Open the Mappings list."
+            - "Open the kit mapping KIT-CSV-TO-JSON."
+            - "Switch to the Visual tab."
+            - "Move from node to node on the canvas with the arrow keys."
       - markdown: feature-grammars.md
+      - image:
+          light: shots/grammar-tree-light.png
+          dark: shots/grammar-tree-dark.png
+          alt: "The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its structure shown as a tree."
       - markdown: feature-tracking.md
+      - image:
+          light: shots/documents-search-light.png
+          dark: shots/documents-search-dark.png
+          alt: "The Documents list filtered by the business reference KN-1001, showing the kit order with that reference."
+      - image:
+          light: shots/trace-light.png
+          dark: shots/trace-dark.png
+          alt: "The trace of the kit order KN-1001: its lineage from the received CSV file kit-orders.csv to the delivered JSON file KN-1001.json."
+      - clip:
+          file: clips/track-document.webm
+          poster: clips/track-document-poster.png
+          caption: "Tracking a kit file from Inbound to its trace."
+          steps:
+            - "Open the Inbound list."
+            - "Open the trace of the kit file kit-orders.csv."
+            - "Read the lineage from the received file to the delivered files."
       - markdown: feature-acknowledgements.md
+      - image:
+          light: shots/outbound-light.png
+          dark: shots/outbound-dark.png
+          alt: "The Outbound list with the files the kit routes delivered, each with its status and acknowledgement state."
       - markdown: feature-mcp.md
   - id: how-it-works
     title: How it works
