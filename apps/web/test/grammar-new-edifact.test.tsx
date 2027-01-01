@@ -35,6 +35,8 @@ import {
 const api = vi.hoisted(() => ({
   world: undefined as World | undefined,
   ops: [] as { name: string; source: string; variables: Record<string, unknown> }[],
+  /** When set, a directory read waits for it, as a slow worker would (WP-918b). */
+  gate: null as Promise<void> | null,
 }));
 
 async function execute(doc: { toString(): string }, variables: unknown): Promise<unknown> {
@@ -68,6 +70,7 @@ vi.mock('../src/lib/grammars/edifact/client', () => ({
         const picked = await Promise.all(
           files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })),
         );
+        if (api.gate) await api.gate;
         const result = await readDirectory(picked, choices === undefined ? {} : { choices });
         session = result.session;
         return result.read;
@@ -107,6 +110,7 @@ const trZip = () => zip(nested(fixtureMembers('D96A'), archiveOf));
 beforeEach(() => {
   api.world = createMockWorld();
   api.ops = [];
+  api.gate = null;
   push.mockReset();
 });
 
@@ -128,8 +132,23 @@ async function openImport(role: Role = 'DEVELOPER') {
   return { user, dialog };
 }
 
-const messageRadio = (dialog: HTMLElement, name: RegExp) =>
-  within(within(dialog).getByRole('group', { name: 'Message type' })).getByRole('radio', { name });
+/**
+ * How long a step that follows async work (the reader, the mock API) may take to appear. The
+ * worker's result can arrive late under CI coverage load, so every such element is awaited with
+ * `findBy` and this timeout, never read at once with `getBy` (WP-918b).
+ */
+const WAIT = { timeout: 10_000 };
+
+/** The message picker, once the directory read has produced it. */
+const messagePicker = (dialog: HTMLElement) =>
+  within(dialog).findByRole('group', { name: 'Message type' }, WAIT);
+
+const messageRadio = async (dialog: HTMLElement, name: RegExp) =>
+  within(await messagePicker(dialog)).findByRole('radio', { name }, WAIT);
+
+/** A button that appears after async work. */
+const button = (root: HTMLElement, name: string) =>
+  within(root).findByRole('button', { name }, WAIT);
 
 /** Tabs forward until `target` has the focus, as a keyboard user would. */
 async function tabTo(user: ReturnType<typeof userEvent.setup>, target: HTMLElement) {
@@ -145,11 +164,11 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     vi.stubGlobal('XMLHttpRequest', xhrSpy);
     const { user, dialog } = await openImport();
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
-    await user.click(messageRadio(dialog, /^ZZMINI/));
+    await user.click(await messageRadio(dialog, /^ZZMINI/));
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
-    await within(dialog).findByText('Draft saved: edifact ZZMINI_D96A v1.');
-    await user.click(within(dialog).getByRole('button', { name: 'Also save 4 code lists' }));
-    const results = await within(dialog).findByRole('list', { name: 'Code list results' });
+    await within(dialog).findByText('Draft saved: edifact ZZMINI_D96A v1.', undefined, WAIT);
+    await user.click(await button(dialog, 'Also save 4 code lists'));
+    const results = await within(dialog).findByRole('list', { name: 'Code list results' }, WAIT);
     expect(
       within(results)
         .getAllByRole('listitem')
@@ -160,7 +179,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
       'edifact_9001: created with 4 entries.',
       'edifact_9004: created with 2 entries.',
     ]);
-    await user.click(within(dialog).getByRole('button', { name: 'Open the draft' }));
+    await user.click(await button(dialog, 'Open the draft'));
     const saved = api.world?.data[acme]?.grammars.find((g) => g.messageType === 'ZZMINI_D96A');
     expect(saved).toMatchObject({ editype: 'edifact', shared: false, status: 'draft' });
     expect(push).toHaveBeenCalledWith(`/t/acme/config/grammars/${saved?.id}`);
@@ -196,6 +215,21 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     expect(xhrSpy).not.toHaveBeenCalled();
   });
 
+  it('WP-918b the message picker appears once a slow directory read returns', async () => {
+    let release = () => {};
+    api.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { user, dialog } = await openImport();
+    await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
+    expect((await within(dialog).findByRole('status', {}, WAIT)).textContent).toMatch(
+      /Reading 1 file/,
+    );
+    expect(within(dialog).queryByRole('group', { name: 'Message type' })).toBeNull();
+    release();
+    expect(((await messageRadio(dialog, /^ZZMINI/)) as HTMLInputElement).disabled).toBe(false);
+  });
+
   it('WP-918 AC3 Q-1117 skipped messages show their missing segments and cannot be picked', async () => {
     const members = fixtureMembers('D96A', (name, text) =>
       name.startsWith('ZZMINI')
@@ -210,7 +244,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
       within(dialog).getByLabelText(FILES),
       zipFile('tr.zip', zip(nested(members, archiveOf))),
     );
-    const skipped = messageRadio(dialog, /^ZZMINI/);
+    const skipped = await messageRadio(dialog, /^ZZMINI/);
     expect((skipped as HTMLInputElement).disabled).toBe(true);
     expect(skipped.closest('label')?.textContent).toMatch(/skipped: no file defines UGH/);
     await user.click(skipped);
@@ -218,21 +252,22 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     expect(
       (within(dialog).getByRole('button', { name: 'Create draft' }) as HTMLInputElement).disabled,
     ).toBe(true);
-    expect((messageRadio(dialog, /^ZZTEST/) as HTMLInputElement).disabled).toBe(false);
+    expect(((await messageRadio(dialog, /^ZZTEST/)) as HTMLInputElement).disabled).toBe(false);
   });
 
   it('WP-918 AC3 the message picker can be searched', async () => {
     const { user, dialog } = await openImport();
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
-    await user.type(within(dialog).getByRole('searchbox', { name: 'Search messages' }), 'test');
-    const group = within(dialog).getByRole('group', { name: 'Message type' });
+    const search = await within(dialog).findByRole('searchbox', { name: 'Search messages' }, WAIT);
+    await user.type(search, 'test');
+    const group = await messagePicker(dialog);
     expect(
       within(group)
         .getAllByRole('radio')
         .map((r) => r.getAttribute('value')),
     ).toEqual(['ZZTEST_D96A']);
-    await user.clear(within(dialog).getByRole('searchbox', { name: 'Search messages' }));
-    await user.type(within(dialog).getByRole('searchbox', { name: 'Search messages' }), 'nope');
+    await user.clear(search);
+    await user.type(search, 'nope');
     expect(within(dialog).getByText('No message matches the search.')).toBeTruthy();
   });
 
@@ -243,7 +278,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
       within(dialog).getByLabelText(FILES),
       zipFile('ed.zip', zip(nested(own, archiveOf))),
     );
-    const prompt = await within(dialog).findByRole('region', { name: 'Files needed' });
+    const prompt = await within(dialog).findByRole('region', { name: 'Files needed' }, WAIT);
     expect(prompt.textContent).toMatch(/syntax rules/);
     expect(prompt.textContent).toMatch(/service code list/);
     for (const archive of ['PART4_D.ZIP', 'UNSL.ZIP'])
@@ -253,14 +288,14 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     const add = within(prompt).getByLabelText('Add files');
     await tabTo(user, add);
     await user.upload(add, zipFile('service.zip', zip(nested(other, archiveOf))));
-    const radio = messageRadio(dialog, /^ZZORDR/);
+    const radio = await messageRadio(dialog, /^ZZORDR/);
     await tabTo(user, radio);
     await user.keyboard(' ');
     expect((radio as HTMLInputElement).checked).toBe(true);
     expect(within(dialog).getByText(/Syntax rules come from service\.zip/)).toBeTruthy();
     await tabTo(user, within(dialog).getByRole('button', { name: 'Create draft' }));
     await user.keyboard('{Enter}');
-    await within(dialog).findByText('Draft saved: edifact ZZORDR_D01B v1.');
+    await within(dialog).findByText('Draft saved: edifact ZZORDR_D01B v1.', undefined, WAIT);
     expect(mutations()[0]?.variables.input).toMatchObject({ messageType: 'ZZORDR_D01B' });
   });
 
@@ -270,15 +305,17 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
       zipFile('tr.zip', trZip()),
       zipFile('zz.zip', zip(nested(release99Z(), archiveOf))),
     ]);
-    const choose = await within(dialog).findByRole('group', { name: /Choose the release/ });
+    const choose = await within(dialog).findByRole('group', { name: /Choose the release/ }, WAIT);
     const radio = within(choose).getByRole('radio', { name: /D\.99Z/ });
     await tabTo(user, within(choose).getAllByRole('radio')[0] as HTMLElement);
     await user.keyboard('{ArrowDown}');
     expect((radio as HTMLInputElement).checked).toBe(true);
     await tabTo(user, within(dialog).getByRole('button', { name: 'Use this choice' }));
     await user.keyboard('{Enter}');
-    expect(await within(dialog).findByText(/UN\/EDIFACT D\.99Z directory/)).toBeTruthy();
-    expect(messageRadio(dialog, /^ZZMINI/).getAttribute('value')).toBe('ZZMINI_D99Z');
+    expect(
+      await within(dialog).findByText(/UN\/EDIFACT D\.99Z directory/, undefined, WAIT),
+    ).toBeTruthy();
+    expect((await messageRadio(dialog, /^ZZMINI/)).getAttribute('value')).toBe('ZZMINI_D99Z');
     // The other release's files are named as ignored.
     expect(within(dialog).getAllByText(/another release/).length).toBeGreaterThan(0);
   });
@@ -286,7 +323,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
   it('WP-918 deliverable 2 Q-1138 a refusal, a checksum notice and an ignored program are shown', async () => {
     const { user, dialog } = await openImport();
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('x.zip', new Uint8Array(40)));
-    expect((await within(dialog).findByRole('alert')).textContent).toMatch(
+    expect((await within(dialog).findByRole('alert', {}, WAIT)).textContent).toMatch(
       /was not read: x.zip is not a zip archive/,
     );
     expect(
@@ -295,7 +332,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
 
     const download = zip({ ...nested(fixtureMembers('D96A'), archiveOf), 'PKUNZIP.EXE': exe() });
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('d.zip', download));
-    await within(dialog).findByRole('group', { name: 'Message type' });
+    await messagePicker(dialog);
     // The invented texts differ from the published files: a notice, and the import goes on.
     expect(within(dialog).getByText(/differ from the published checksums/)).toBeTruthy();
     expect(within(dialog).getByText('d.zip > PKUNZIP.EXE: a program, not opened')).toBeTruthy();
@@ -319,11 +356,11 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     api.world?.data[acme]?.grammars.push(existing as never);
     const { user, dialog } = await openImport();
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
-    await user.click(messageRadio(dialog, /^ZZMINI/));
+    await user.click(await messageRadio(dialog, /^ZZMINI/));
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
-    const alert = await within(dialog).findByRole('alert');
+    const alert = await within(dialog).findByRole('alert', {}, WAIT);
     expect(alert.textContent).toMatch(/already has edifact ZZMINI_D96A v1 \(published\)/);
-    await user.click(within(alert).getByRole('button', { name: 'Open the existing grammar' }));
+    await user.click(await button(alert, 'Open the existing grammar'));
     expect(push).toHaveBeenCalledWith(`/t/acme/config/grammars/${existing.id}`);
     expect(mutations()).toEqual([]);
   });
@@ -345,9 +382,9 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     } as never);
     const { user, dialog } = await openImport();
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
-    await user.click(messageRadio(dialog, /^ZZMINI/));
+    await user.click(await messageRadio(dialog, /^ZZMINI/));
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
-    await within(dialog).findByText(/Draft saved: edifact ZZMINI_D96A v\d+\./);
+    await within(dialog).findByText(/Draft saved: edifact ZZMINI_D96A v\d+\./, undefined, WAIT);
     expect(within(dialog).queryByRole('button', { name: 'Open the existing grammar' })).toBeNull();
     expect(mutations().map((m) => m.name)).toEqual(['SaveGrammarDraft']);
   });
@@ -374,10 +411,10 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
       within(dialog).getByLabelText(FILES),
       zipFile('ed.zip', zip(nested(own, archiveOf))),
     );
-    await within(dialog).findByRole('region', { name: 'Files needed' });
+    await within(dialog).findByRole('region', { name: 'Files needed' }, WAIT);
     await check(dialog);
     await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
-    await within(dialog).findByRole('group', { name: 'Message type' });
+    await messagePicker(dialog);
     await check(dialog);
   });
 
@@ -388,7 +425,7 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
           <GrammarList />
         </TenantProviders>,
       );
-      await waitFor(() => expect(api.ops.map((o) => o.name)).toContain('GrammarList'));
+      await waitFor(() => expect(api.ops.map((o) => o.name)).toContain('GrammarList'), WAIT);
       expect(screen.queryByRole('button', { name: 'New grammar' })).toBeNull();
       expect(screen.queryByText(OPTION)).toBeNull();
     });
