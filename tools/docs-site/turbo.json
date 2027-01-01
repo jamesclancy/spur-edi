@@ -39,6 +39,13 @@
         "$TURBO_ROOT$/packages/engine/src/dry-run/index.ts",
         "$TURBO_ROOT$/packages/engine/src/dry-run/validate.ts",
         "$TURBO_ROOT$/specs/sections/15-security-tenancy-and-access.md",
+        "$TURBO_ROOT$/tools/edifact-importer/src/**",
+        "$TURBO_ROOT$/tools/edifact-importer/test/helpers.ts",
+        "$TURBO_ROOT$/tools/edifact-importer/package.json",
+        "$TURBO_ROOT$/packages/edifact-directory/test/fixtures/**",
+        "$TURBO_ROOT$/apps/web/src/components/grammars/**",
+        "$TURBO_ROOT$/apps/web/src/lib/grammars/edifact-import.ts",
+        "$TURBO_ROOT$/apps/cli/src/**",
         "$TURBO_ROOT$/pnpm-lock.yaml",
         "$TURBO_ROOT$/pnpm-workspace.yaml"
       ],

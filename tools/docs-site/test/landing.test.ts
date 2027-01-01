@@ -192,10 +192,12 @@ describe('AC2 link check (REQ-WEB-019)', () => {
   });
 
   it('REQ-WEB-019 WP-901b a link to a planned guide page fails the landing link check', () => {
-    const planned = guideSite.planned[0];
-    expect(planned).toBeDefined();
+    // A planned page is left out of the guide's index. Once every page of the real guide is
+    // written, one written page is left out here instead, as if it were still planned (WP-919).
+    const planned = guideSite.planned[0] ?? 'grammars/edifact.md';
+    const pages = guide.filter((page) => page.source !== planned);
     const dir = fixture(() => {}, { 'who.md': `See [later](${planned}).\n` });
-    expect(build(dir).problems).toEqual([
+    expect(buildLanding(dir, pages).problems).toEqual([
       `who.md:1: parts.1.blocks.0: broken link "${planned}": no guide page ${planned} (it does not exist or is still planned)`,
     ]);
   });
