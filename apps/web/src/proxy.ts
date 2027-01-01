@@ -11,6 +11,11 @@ import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './ser
 /** Paths that need a session; sign-in, login, callback and logout stay public. */
 const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
 /**
+ * WP-910 (Q-1123): the user guide holds no tenant data, so it is read without signing in. It
+ * still gets the security headers below, like every other console response.
+ */
+const PUBLIC = /^\/docs(?:\/|$)/;
+/**
  * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
  * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
  */
@@ -47,7 +52,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const refused = pathname === GRAPHQL ? checkGraphQLRequest(request.headers, env.appOrigin) : null;
   const response = refused
     ? new NextResponse(refused.body, refused)
-    : PROTECTED.test(pathname)
+    : PROTECTED.test(pathname) && !PUBLIC.test(pathname)
       ? await protect(request)
       : NextResponse.next({ request: { headers: request.headers } });
   for (const [name, value] of securityHeaders(csp, { secure: env.secureCookies })) {
