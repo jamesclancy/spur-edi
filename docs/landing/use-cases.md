@@ -2,8 +2,8 @@ A few of the flows Spur runs. The partners and files in them are invented.
 
 **Orders, invoices and despatch advices in EDIFACT.** A retailer and its suppliers exchange them as
 UN/EDIFACT interchanges, checked against grammars the retailer generates from its own UNECE
-download. Spur acknowledges each file it receives, matches the acknowledgements that come back to
-the files it sent, and marks a late one overdue. Read
+download. Spur sends acknowledgements for the files it receives, as each partner's settings ask,
+matches the ones that come back to the files it sent, and marks a late one overdue. Read
 [UN/EDIFACT directories](grammars/edifact.md) and [acknowledgements](acknowledgements.md).
 
 **From CSV or JSON to the customer's EDI, and back.** A supplier's ERP writes orders as CSV or JSON,

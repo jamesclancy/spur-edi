@@ -456,7 +456,60 @@ function landingTexts(): Map<string, string> {
     }
   }
   texts.set('index.html', page);
+  // The register repeats each sentence; a real name there fails too.
+  texts.set(
+    'claims.yaml',
+    loadRegister()
+      .claims.map((c) => c.text)
+      .join('\n'),
+  );
   return texts;
+}
+
+/** RFC 2606 names: the example second-level domains and the reserved top-level domains. */
+const RESERVED_HOST = /(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/i;
+/** File names the page links or names, which look like host names. */
+const FILE_EXTENSION = /\.(?:md|html|svg|css|png|webm|json|ya?ml|ts|js|xml|csv|txt|zip)$/i;
+/** RFC 5737 and RFC 3849 documentation ranges. */
+const DOC_IPV4 = ['192.0.2.', '198.51.100.', '203.0.113.'];
+const DOC_IPV6 = /^2001:0?db8:/i;
+
+/** Hosts, URLs and addresses that are not reserved for documentation. */
+function hostProblems(file: string, content: string): string[] {
+  const problems: string[] = [];
+  // XML namespace names are identifiers, never fetched.
+  let text = content.replace(/\sxmlns(?::[\w-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
+  for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'<>\]]+/gi)) {
+    const url = m[0].replace(/[.,;:!?]+$/, '');
+    const host = /^[^:]+:\/\/(?:[^/@]*@)?(\[[^\]]*\]|[^/:?#]+)/.exec(url)?.[1] ?? '';
+    const ip = host.replace(/^\[|\]$/g, '');
+    const documented =
+      RESERVED_HOST.test(host) || DOC_IPV4.some((r) => ip.startsWith(r)) || DOC_IPV6.test(ip);
+    if (!documented) {
+      problems.push(`${file}: URL "${url}" has a host that is not an RFC 2606 name`);
+    }
+  }
+  text = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'<>\]]+/gi, ' ');
+  for (const m of text.matchAll(
+    /(?<![\w@./-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9](?![\w-])/gi,
+  )) {
+    const host = m[0];
+    if (FILE_EXTENSION.test(host) || RESERVED_HOST.test(host)) continue;
+    problems.push(`${file}: host "${host}" is not an RFC 2606 name`);
+  }
+  for (const m of text.matchAll(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)/g)) {
+    if (!DOC_IPV4.some((r) => m[0].startsWith(r))) {
+      problems.push(`${file}: address "${m[0]}" is outside the documentation ranges`);
+    }
+  }
+  for (const m of text.matchAll(/(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])/gi)) {
+    const address = m[0];
+    if (!address.includes('::') && !/[a-f]/i.test(address)) continue;
+    if (!DOC_IPV6.test(address)) {
+      problems.push(`${file}: address "${address}" is outside the documentation ranges`);
+    }
+  }
+  return problems;
 }
 
 /** What the invented-data scan finds in one text. */
@@ -479,6 +532,11 @@ function inventedDataProblems(file: string, content: string): string[] {
     if (!/\.(?:example|test|invalid)$|@example\.(?:com|net|org)$/.test(m[0])) {
       problems.push(`${file}: mail address "${m[0]}"`);
     }
+  }
+  problems.push(...hostProblems(file, text));
+  // Party ids such as a 13-digit GLN or a 9-digit DUNS number: the page names none.
+  for (const m of prose.matchAll(/(?<![\w.:-])\d{8,}(?![\w:-]|\.\d)/g)) {
+    problems.push(`${file}: long numeric id "${m[0]}"`);
   }
   if (/\bUNECE\b[^.]*\b(?:directory text|code list entry)\b/.test(prose)) {
     problems.push(`${file}: UNECE directory text`);
@@ -511,6 +569,38 @@ describe('AC5 invented data (ADR-012, Q-1095)', () => {
       ),
     ).toEqual([]);
     expect(inventedDataProblems('landing.yaml', '# WP-1003 ISA\ntitle: Spur\n')).toEqual([]);
+  });
+  it('REQ-WEB-021 WP-1003 AC5 a real host, URL or address fails the scan', () => {
+    expect(inventedDataProblems('a.md', 'Files arrive on sftp.acmefoods.com each night.')).toEqual([
+      'a.md: host "sftp.acmefoods.com" is not an RFC 2606 name',
+    ]);
+    expect(
+      inventedDataProblems('a.md', 'It posts to https://edi.acmefoods.co.uk/as2 today.'),
+    ).toEqual([
+      'a.md: URL "https://edi.acmefoods.co.uk/as2" has a host that is not an RFC 2606 name',
+    ]);
+    expect(inventedDataProblems('a.md', 'Connect to 8.8.8.8 or 2607:f8b0::1 on port 22.')).toEqual([
+      'a.md: address "8.8.8.8" is outside the documentation ranges',
+      'a.md: address "2607:f8b0::1" is outside the documentation ranges',
+    ]);
+    expect(
+      inventedDataProblems('a.md', 'Its GLN is 5012345678900 and its DUNS 123456789.'),
+    ).toEqual(['a.md: long numeric id "5012345678900"', 'a.md: long numeric id "123456789"']);
+  });
+
+  it('REQ-WEB-021 WP-1003 AC5 RFC 2606 hosts and documentation addresses pass the scan', () => {
+    expect(
+      inventedDataProblems(
+        'a.md',
+        [
+          'Use sftp.example.com, as2.example.net, example.org, mail.supplier.example,',
+          'api.acme.test, host.invalid, files.localhost and https://api.example.com/v1.',
+          'Partners sit at 192.0.2.10, 198.51.100.7, 203.0.113.11 and 2001:db8::10.',
+          'Read [routes](../docs/concepts.html#routes), getting-started.md and how-it-works.svg.',
+          '<svg xmlns="http://www.w3.org/2000/svg"><link href="styles.css"></svg>',
+        ].join('\n'),
+      ),
+    ).toEqual([]);
   });
 });
 

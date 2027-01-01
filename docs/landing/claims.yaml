@@ -44,10 +44,11 @@ claims:
       - code: tools/edifact-importer/src
   - id: use-edifact-acks
     text: >-
-      Spur acknowledges each file it receives, matches the acknowledgements that come back to the
-      files it sent, and marks a late one overdue.
+      Spur sends acknowledgements for the files it receives, as each partner's settings ask, matches
+      the ones that come back to the files it sent, and marks a late one overdue.
     backing:
       - guide: acknowledgements.md#acknowledgements-spur-sends
+      - guide: acknowledgements.md#partner-settings
       - guide: acknowledgements.md#matching-an-acknowledgement-to-our-file
       - guide: acknowledgements.md#overdue-acknowledgements
       - code: packages/engine/src/acks/contrl.ts
