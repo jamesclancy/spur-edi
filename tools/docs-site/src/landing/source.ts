@@ -13,11 +13,13 @@ export const PART_IDS = [
   'get-started',
 ] as const;
 
+/** An asset may sit in the generated folders `shots/` or `clips/` (WP-1002). */
+const FOLDER = '(?:(?:shots|clips)/)?';
 const fileName = (ext: string) =>
-  z.string().regex(new RegExp(`^[a-z0-9][a-z0-9-]*\\.${ext}$`), {
+  z.string().regex(new RegExp(`^${FOLDER}[a-z0-9][a-z0-9-]*\\.${ext}$`), {
     message: `a file name in lower case, letters, digits and hyphens, ending in .${ext}`,
   });
-const stillName = z.string().regex(/^[a-z0-9][a-z0-9-]*\.(?:png|svg)$/, {
+const stillName = z.string().regex(new RegExp(`^${FOLDER}[a-z0-9][a-z0-9-]*\\.(?:png|svg)$`), {
   message: 'a file name in lower case, letters, digits and hyphens, ending in .png or .svg',
 });
 const text = z.string().trim().min(1);
