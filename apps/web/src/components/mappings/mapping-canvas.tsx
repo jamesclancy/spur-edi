@@ -65,6 +65,7 @@ import type { StudioGrammars } from '../../lib/mappings/docs';
 import { HANDLE_MIME } from '../../lib/mappings/handles';
 import { CanvasHelp } from './canvas-help';
 import { CanvasLoopForm } from './canvas-loop-form';
+import { useFunctionPalette } from './canvas-palette';
 import { CanvasStepForm } from './canvas-step-form';
 import { CanvasStepList, type Follow } from './canvas-step-list';
 import { MoveToMenu } from './move-to-menu';
@@ -79,8 +80,10 @@ type CardData = {
   chosen?: 'input' | 'output';
   onDropField: (node: CanvasNode, event: DragEvent<HTMLElement>) => void;
   onEditInCode: (node: CanvasNode) => void;
-  /** How the node shows while a step is dragged (WP-921). */
+  /** How the node shows while a step or a palette function is dragged (WP-921, WP-923). */
   drop?: DropState;
+  /** Why the node refuses the palette function in hand (WP-923). */
+  why?: string;
   /** The step grip and its "Move to" menu; editors only (WP-921 deliverable 2). */
   grip?: CardGrip;
 };
@@ -132,7 +135,7 @@ const DROP_STYLE: Record<DropState, string> = {
 const badge = 'rounded bg-muted px-1 font-semibold tabular-nums';
 
 function Card({ data }: NodeProps<CardNode>) {
-  const { node, editable, chosen, onDropField, onEditInCode, drop, grip } = data;
+  const { node, editable, chosen, onDropField, onEditInCode, drop, why, grip } = data;
   const accepts = editable && droppable(node);
   return (
     <article
@@ -203,6 +206,7 @@ function Card({ data }: NodeProps<CardNode>) {
       )}
       {node.order && <span className="truncate font-semibold">Order-bound: {node.order}</span>}
       {chosen && <span className="font-semibold">Chosen as the {chosen} field</span>}
+      {why && <span className="font-semibold">Cannot take it: {why}</span>}
       {node.code && (
         <button
           type="button"
@@ -378,6 +382,24 @@ export function MappingCanvas({
     el?.focus();
   });
 
+  // WP-923: the function palette, dragged onto edges and output fields, or placed with Insert….
+  const focusNode = useCallback((id: string) => {
+    wanted.current = { id };
+    setActive(id);
+  }, []);
+  const palette = useFunctionPalette({
+    graph,
+    canvas,
+    codeLists,
+    editable,
+    apply,
+    write,
+    announce: setMessage,
+    focusNode,
+    nodeEl,
+  });
+  const { stateOf: paletteState, reasonOf: paletteWhy } = palette;
+
   // WP-921: dragging a step by its grip on the canvas or in the step list, and "Move to".
   const moveTo = useCallback(
     (moves: StepMoves, to: number, origin: DragOrigin) => {
@@ -458,12 +480,28 @@ export function MappingCanvas({
               : {}),
             onDropField,
             onEditInCode: onEditNode,
-            ...(drag.stateOf(node.at) ? { drop: drag.stateOf(node.at) } : {}),
+            ...((drag.stateOf(node.at) ?? paletteState(node))
+              ? { drop: drag.stateOf(node.at) ?? paletteState(node) }
+              : {}),
+            ...(paletteWhy(node) ? { why: paletteWhy(node) } : {}),
             ...(editable ? { grip: gripOf(node) } : {}),
           },
         };
       }),
-    [canvas, editable, onDropField, onEditNode, current, ids, input, output, drag, gripOf],
+    [
+      canvas,
+      editable,
+      onDropField,
+      onEditNode,
+      current,
+      ids,
+      input,
+      output,
+      drag,
+      gripOf,
+      paletteState,
+      paletteWhy,
+    ],
   );
   const edges = useMemo(
     (): Edge[] =>
@@ -568,6 +606,7 @@ export function MappingCanvas({
         return;
       }
       case 'open':
+        if (palette.choose(node)) return;
         if (node.code) onEditNode(node);
         else section.current?.querySelector<HTMLElement>(`li[data-at="${at.join('.')}"]`)?.focus();
         return;
@@ -620,6 +659,7 @@ export function MappingCanvas({
           : 'Arrow keys: next or previous node. Enter: open. Question mark: all shortcuts.'}
       </p>
       <CanvasHelp open={helpOpen} onOpenChange={setHelpOpen} editable={editable} />
+      {palette.palette}
       {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
       <div
@@ -650,12 +690,15 @@ export function MappingCanvas({
           onConnect={onConnect}
           // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
           // clicking a code node opens its code, like its button.
-          onNodeClick={(_event, n: CardNode) => onEditNode(n.data.node)}
+          onNodeClick={(_event, n: CardNode) => {
+            if (!palette.choose(n.data.node)) onEditNode(n.data.node);
+          }}
           fitView
           minZoom={0.1}
         >
           <Background />
           <Controls showInteractive={false} />
+          {palette.zones}
         </ReactFlow>
       </div>
 
@@ -769,6 +812,7 @@ export function MappingCanvas({
         follow={follow}
       />
       {writes.dialog}
+      {palette.form}
       <p role="status" className="text-sm">
         {message}
       </p>

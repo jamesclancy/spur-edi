@@ -16,16 +16,25 @@ import {
   type EditFailure,
   type EditResult,
   fail,
+  fieldValue,
+  holdsFields,
   insert,
   insertAt,
+  listSteps,
   lit,
+  type ObjectExpr,
   readField,
   type StepPath,
   scopeAt,
+  stepAt,
   stepsIn,
+  subExprs,
   templateRaw,
+  withBody,
+  writeOf,
 } from './edit.ts';
 import type { Expr, MappingGraph, Step } from './model.ts';
+import { type Kind, valueKind } from './order.ts';
 
 export { templateRaw };
 
@@ -107,7 +116,7 @@ interface Place {
 const ref = (...path: string[]): Expr => ({ kind: 'ref', path });
 const isFailure = <T>(r: T | EditFailure): r is EditFailure =>
   !Array.isArray(r) && (r as { kind?: string }).kind === 'failure';
-const service = (p: Place, path: string, args: Expr[]): Expr => {
+const service = (p: Pick<Place, 'graph'>, path: string, args: Expr[]): Expr => {
   const parts = path.split('.');
   return call(ref(p.graph.params[1], ...parts.slice(0, -1)), parts.at(-1) as string, args);
 };
@@ -237,18 +246,47 @@ function value(p: Place, v: ValueSpec): Expr | EditFailure {
 }
 
 function functionCall(p: Place, f: FunctionSpec): Expr | EditFailure {
+  let input: () => Expr | EditFailure;
+  switch (f.fn) {
+    case 'fmt.date':
+    case 'fmt.decimal':
+      input = () => value(p, f.value);
+      break;
+    case 'fmt.pad':
+      input = () => text(p, f.value, 'value to pad');
+      break;
+    case 'codes.lookup':
+    case 'codes.reverse':
+    case 'codes.require':
+      input = () => text(p, f.key, f.fn === 'codes.reverse' ? 'value' : 'key');
+      break;
+    case 'state.get':
+      input = () => text(p, f.key, 'state key');
+      break;
+    default:
+      input = () => fail('This function takes no input');
+  }
+  const args = functionArgs(f, input);
+  return isFailure(args) ? args : service(p, f.fn, args);
+}
+
+/**
+ * The arguments of a function call: its settings checked, and its input (`input`, asked for only
+ * by a function that takes one, after its settings are checked) in its place.
+ */
+function functionArgs(
+  f: FunctionSpec | WrapSpec,
+  input: () => Expr | EditFailure,
+): Expr[] | EditFailure {
   const all = (...items: Array<Expr | EditFailure>): Expr[] | EditFailure =>
     items.find(isFailure) ?? (items as Expr[]);
-  let args: Expr[] | EditFailure;
   switch (f.fn) {
     case 'fmt.date':
       if (f.from === '' || f.to === '') return fail('fmt.date needs a from and a to format');
-      args = all(value(p, f.value), lit(f.from), lit(f.to));
-      break;
+      return all(input(), lit(f.from), lit(f.to));
     case 'fmt.decimal':
       if (!wholeIn(f.places, 0, 512)) return fail('Places must be a whole number from 0 to 512');
-      args = all(value(p, f.value), { kind: 'lit', value: f.places });
-      break;
+      return all(input(), { kind: 'lit', value: f.places });
     case 'fmt.pad': {
       if (!wholeIn(f.length, 0, 10_000)) return fail('The length must be a whole number');
       if (f.char !== undefined && f.char.length !== 1) return fail('Pad with one character');
@@ -257,20 +295,14 @@ function functionCall(p: Place, f: FunctionSpec): Expr | EditFailure {
       const tail: Expr[] = [];
       if (f.char !== undefined || side === 'right') tail.push(lit(f.char ?? ' '));
       if (side === 'right') tail.push(lit(side));
-      args = all(text(p, f.value, 'value to pad'), { kind: 'lit', value: f.length }, ...tail);
-      break;
+      return all(input(), { kind: 'lit', value: f.length }, ...tail);
     }
     case 'codes.lookup':
     case 'codes.reverse':
     case 'codes.require':
       if (f.list === '') return fail('Choose a code list');
       if (f.column === '') return fail('The column is empty');
-      args = all(
-        lit(f.list),
-        text(p, f.key, f.fn === 'codes.reverse' ? 'value' : 'key'),
-        ...(f.column === undefined ? [] : [lit(f.column)]),
-      );
-      break;
+      return all(lit(f.list), input(), ...(f.column === undefined ? [] : [lit(f.column)]));
     case 'counters.next': {
       const bad = trackingName(f.key, 'counter key');
       if (bad) return bad;
@@ -280,22 +312,19 @@ function functionCall(p: Place, f: FunctionSpec): Expr | EditFailure {
       const opts: Array<{ key: string; value: Expr }> = [];
       if (f.pad !== undefined) opts.push({ key: 'pad', value: { kind: 'lit', value: f.pad } });
       if (reset !== 'never') opts.push({ key: 'reset', value: lit(reset) });
-      args = [
+      return [
         lit(f.key),
         ...(opts.length === 0 ? [] : [{ kind: 'object' as const, fields: opts }]),
       ];
-      break;
     }
     case 'state.get': {
       const bad = trackingName(f.ns, 'state namespace');
       if (bad) return bad;
-      args = all(lit(f.ns), text(p, f.key, 'state key'));
-      break;
+      return all(lit(f.ns), input());
     }
     default:
       return fail('Not a function the canvas offers');
   }
-  return isFailure(args) ? args : service(p, f.fn, args);
 }
 
 /** Builds the expression of a value where a step at index `before` of `scope` would see it. */
@@ -450,4 +479,221 @@ export function addGuard(
     stop = { kind: 'return', value: service(p, s.stop, args) };
   }
   return insert(p.graph, p.scope, { kind: 'guard', when: when as Expr, stop }, p.index);
+}
+
+// ---- the function palette (WP-923, REQ-WEB-023) ----
+
+/**
+ * A function the palette puts around a value: a `FunctionSpec` without its input. The input is
+ * the value it is dropped on. `ctx.counters.next` takes none, so it only ever becomes a field's
+ * value (through `addWrite`), never wraps one.
+ */
+export type WrapSpec =
+  | { fn: 'fmt.date'; from: string; to: string }
+  | { fn: 'fmt.decimal'; places: number }
+  | { fn: 'fmt.pad'; length: number; char?: string; side?: 'left' | 'right' }
+  | { fn: 'codes.lookup' | 'codes.reverse' | 'codes.require'; list: string; column?: string }
+  | { fn: 'counters.next'; key: string; pad?: number; reset?: 'never' | 'daily' | 'yearly' }
+  | { fn: 'state.get'; ns: string };
+
+/**
+ * The value a palette drop wraps: in the step at `at`, the value of output field `field` of its
+ * write (`C507.2380` for a composite's field), or without `field` the value bound by a variable
+ * step. `source` is the path, by `subExprs` index, from that value down to the one input an
+ * edge stands for; empty or absent, the whole value is wrapped.
+ */
+export interface WrapTarget {
+  at: StepPath;
+  field?: string;
+  source?: readonly number[];
+}
+
+/** What a function dropped on a target would take as its input (WP-923 deliverable 1). */
+export interface WrapInput {
+  /** The expression the function wraps, unchanged. */
+  wrapped: Expr;
+  /** The function's input: `wrapped`, or converted as the step form converts it. */
+  input: Expr;
+  /** The number of the target step, as the step list counts. */
+  number: number;
+}
+
+const KIND_TEXT: Partial<Record<Kind, string>> = {
+  num: 'a number',
+  'dec?': 'a decimal number',
+  bool: 'true or false',
+  root: 'a document',
+  doc: 'a record',
+  'doc?': 'a record',
+  list: 'a list of records',
+};
+const NULL: Expr = { kind: 'lit', value: null };
+
+/**
+ * The input of `fn` for `e`, converted as `buildValue` converts a value for that function: a
+ * text parameter of `fmt.pad`, `ctx.codes` and `state.get` gets `?? ''` for a value that may be
+ * missing; `fmt.date` and `fmt.decimal` take one that may be missing as it is. A decimal read
+ * becomes text for `fmt.decimal` (`?.toFixed() ?? null`; Q-1205, decided 2026-12-31). Anything
+ * else that is not text (a number, a record, true or false) is refused with the reason.
+ */
+function asInput(graph: MappingGraph, fn: WrapSpec['fn'], e: Expr): Expr | EditFailure {
+  const kind = valueKind(graph, e);
+  const missingOk = fn === 'fmt.date' || fn === 'fmt.decimal';
+  if (kind === 'str') return e;
+  if (kind === 'str?' || kind === 'null' || kind === null) return missingOk ? e : orEmpty(e);
+  if (kind === 'dec?' && fn === 'fmt.decimal') {
+    return { kind: 'binary', op: '??', left: call(e, 'toFixed', [], true), right: NULL };
+  }
+  return fail(`ctx.${fn} takes text, and that value is ${KIND_TEXT[kind] ?? 'not text'}`);
+}
+
+/** `e` with the expression at `path` (by `subExprs` index) replaced by `f` of it. */
+function replaceAt(e: Expr, path: readonly number[], f: (x: Expr) => Expr): Expr {
+  if (path.length === 0) return f(e);
+  const [i, ...rest] = path as [number, ...number[]];
+  const swap = (x: Expr) => replaceAt(x, rest, f);
+  switch (e.kind) {
+    case 'call': {
+      if (e.target && i === 0) return { ...e, target: swap(e.target) };
+      const k = e.target ? i - 1 : i;
+      return { ...e, args: e.args.map((a, n) => (n === k ? swap(a) : a)) };
+    }
+    case 'object':
+      return {
+        ...e,
+        fields: e.fields.map((x, n) => (n === i ? { ...x, value: swap(x.value) } : x)),
+      };
+    case 'array':
+      return { ...e, items: e.items.map((x, n) => (n === i ? swap(x) : x)) };
+    case 'not':
+      return { ...e, operand: swap(e.operand) };
+    case 'template':
+      return { ...e, values: e.values.map((x, n) => (n === i ? swap(x) : x)) };
+    case 'binary':
+      return i === 0 ? { ...e, left: swap(e.left) } : { ...e, right: swap(e.right) };
+    default:
+      return e;
+  }
+}
+
+/** `obj` with the value of `field` (as `fieldValue` finds it: the last key) set to `value`. */
+function withFieldValue(obj: ObjectExpr, field: string, value: Expr): ObjectExpr {
+  const put = (o: ObjectExpr, key: string, v: (old: Expr) => Expr): ObjectExpr => {
+    const i = o.fields.findLastIndex((x) => x.key === key);
+    return { ...o, fields: o.fields.map((x, n) => (n === i ? { key, value: v(x.value) } : x)) };
+  };
+  if (obj.fields.some((x) => x.key === field)) return put(obj, field, () => value);
+  const dot = field.indexOf('.');
+  return put(obj, field.slice(0, dot), (inner) =>
+    withFieldValue(inner as ObjectExpr, field.slice(dot + 1), value),
+  );
+}
+
+interface Located {
+  number: number;
+  /** The whole field or binding value, and the step with it replaced. */
+  value: Expr;
+  put: (value: Expr) => Step;
+  wrapped: Expr;
+}
+
+/** The step, value and wrapped expression a target names, or why there is none. */
+function locate(graph: MappingGraph, t: WrapTarget): Located | EditFailure {
+  const step = stepAt(graph, t.at);
+  if (!step) return fail('There is no step there');
+  const number = listSteps(graph).find((s) => s.at.join('.') === t.at.join('.'))?.number ?? 0;
+  const write = writeOf(step);
+  let value: Expr;
+  let put: (v: Expr) => Step;
+  if (t.field !== undefined) {
+    const field = t.field;
+    const fields = write?.args[1];
+    const current = fields?.kind === 'object' ? fieldValue(fields, field) : null;
+    if (!write || fields?.kind !== 'object' || current === null) {
+      return fail(`Step ${number} does not set ${field} in its own fields`);
+    }
+    if (holdsFields(current)) {
+      return fail(`${field} holds other fields: drop the function on one of them`);
+    }
+    value = current;
+    put = (v) => {
+      const args = [write.args[0] as Expr, withFieldValue(fields, field, v)];
+      const next = { ...write, args: [...args, ...write.args.slice(2)] };
+      return step.kind === 'bind' ? { ...step, value: next } : ({ ...step, expr: next } as Step);
+    };
+  } else if (step.kind === 'bind' && !write) {
+    value = step.value;
+    put = (v) => ({ ...step, value: v });
+  } else {
+    return fail(`Choose an output field of step ${number}, or a variable`);
+  }
+  let wrapped = value;
+  for (const i of t.source ?? []) {
+    const inner = subExprs(wrapped)[i];
+    if (inner === undefined) return fail(`That edge is not an input of step ${number}`);
+    wrapped = inner;
+  }
+  return { number, value, put, wrapped };
+}
+
+/**
+ * What function `fn` would wrap at a target, and the input it would take, or why it cannot go
+ * there (WP-923 deliverables 1 and 2): the canvas dims a refused drop target and says why.
+ */
+export function wrapInput(
+  graph: MappingGraph,
+  edit: WrapTarget & { fn: WrapSpec['fn'] },
+): WrapInput | EditFailure {
+  if (edit.fn === 'counters.next') {
+    return fail('ctx.counters.next takes no input: drop it on an output field');
+  }
+  const found = locate(graph, edit);
+  if (isFailure(found)) return found;
+  const input = asInput(graph, edit.fn, found.wrapped);
+  if (isFailure(input)) return input;
+  return { wrapped: found.wrapped, input, number: found.number };
+}
+
+/** The new value and step of a wrap, or why it is refused. */
+function wrapped(
+  graph: MappingGraph,
+  edit: WrapTarget & { fn: WrapSpec },
+): { value: Expr; step: Step } | EditFailure {
+  const found = locate(graph, edit);
+  if (isFailure(found)) return found;
+  const target = wrapInput(graph, { ...edit, fn: edit.fn.fn });
+  if (isFailure(target)) return target;
+  const args = functionArgs(edit.fn, () => target.input);
+  if (isFailure(args)) return args;
+  const fn = service({ graph }, edit.fn.fn, args);
+  const value = replaceAt(found.value, edit.source ?? [], () => fn);
+  return { value, step: found.put(value) };
+}
+
+/** The value of the target's field or variable once `fn` wraps the target's input. */
+export function wrappedValue(
+  graph: MappingGraph,
+  edit: WrapTarget & { fn: WrapSpec },
+): Expr | EditFailure {
+  const result = wrapped(graph, edit);
+  return isFailure(result) ? result : result.value;
+}
+
+/**
+ * Wraps a value in a function (WP-923 deliverable 1, REQ-WEB-023): in the write of step `at`, the
+ * value of output field `field` (or, with `source`, the one input of it an edge stands for)
+ * becomes the input of `fn`, inside the same write; without `field`, a variable's value. The
+ * wrapped expression stays as it was, inside the call. Only that step changes (it loses its span,
+ * so the printer reprints it); every other step keeps its place and text, and an order-bound
+ * function runs in that step, where the canvas showed it (REQ-SCR-007, Q-770).
+ */
+export function wrapValue(graph: MappingGraph, edit: WrapTarget & { fn: WrapSpec }): EditResult {
+  const result = wrapped(graph, edit);
+  if (isFailure(result)) return result;
+  const { span: _span, ...changed } = result.step;
+  const i = edit.at.at(-1) as number;
+  return withBody(graph, edit.at.slice(0, -1), (b) => {
+    b[i] = changed as Step;
+    return b;
+  });
 }

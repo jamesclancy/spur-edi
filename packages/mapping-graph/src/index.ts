@@ -57,6 +57,12 @@ export {
   type GuardStop,
   templateRaw,
   type ValueSpec,
+  type WrapInput,
+  type WrapSpec,
+  type WrapTarget,
+  wrapInput,
+  wrappedValue,
+  wrapValue,
 } from './nodes.ts';
 export { MOVES_OFF, movesOff, type OrderUse, orderLabel, orderUses } from './order.ts';
 export { type PrintOptions, printMapping, printStep } from './print.ts';

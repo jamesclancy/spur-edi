@@ -71,6 +71,20 @@ export interface CanvasEdge {
   id: string;
   source: string;
   target: string;
+  /** The value a palette function dropped on the edge wraps (WP-923), when it is one. */
+  wrap?: EdgeWrap;
+}
+
+/**
+ * The input of a mapping line or a variable an edge stands for (WP-923): in the step at `at`, the
+ * value of output field `field` (a variable's value without it), down `source` (`subExprs`
+ * indexes) to the input; `target` names the field or variable as the canvas labels it.
+ */
+export interface EdgeWrap {
+  at: StepPath;
+  field?: string;
+  source: number[];
+  target: string;
 }
 
 /** One row of the step list: what the canvas offers for that step (AC4). */
@@ -121,6 +135,12 @@ const COLUMN: Record<CanvasKind, number> = {
 };
 /** How many lines of its source a code node shows. */
 const CODE_LINES = 3;
+
+/** A node that feeds a value, and its path from that value (`subExprs` indexes). */
+interface Feed {
+  id: string;
+  path: number[];
+}
 
 /** What a name stands for: its node, the input path it selects and the output path it holds. */
 interface Binding {
@@ -223,8 +243,11 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     }
     return e.target.kind === 'ref' ? `${e.target.path.join('.')}.${e.method}` : `.${e.method}`;
   };
-  const edge = (source: string, target: string) => {
-    edges.push({ id: `e-${source}-${target}-${edges.length}`, source, target });
+  /** The field or variable whose value the edges being drawn feed (WP-923), if any. */
+  let feeding: Omit<EdgeWrap, 'source'> | null = null;
+  const edge = (source: string, target: string, path?: number[]) => {
+    const wrap = feeding && path ? { wrap: { ...feeding, source: path } } : {};
+    edges.push({ id: `e-${source}-${target}-${edges.length}`, source, target, ...wrap });
   };
 
   const inputOf = (e: Expr, env: Map<string, Binding>): string | null => {
@@ -254,7 +277,12 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
   };
 
   /** The read, variable and loop nodes that feed a value; reads get a node each. */
-  const sources = (e: Expr, env: Map<string, Binding>): string[] => {
+  const sources = (e: Expr, env: Map<string, Binding>): string[] =>
+    feeds(e, env, []).map((f) => f.id);
+  /** `sources`, each with its path (`subExprs` indexes) from the value given. */
+  const feeds = (e: Expr, env: Map<string, Binding>, trail: number[]): Feed[] =>
+    feedIds(e, env, trail).map((id) => (typeof id === 'string' ? { id, path: trail } : id));
+  const feedIds = (e: Expr, env: Map<string, Binding>, trail: number[]): Array<string | Feed> => {
     if (e.kind === 'code') return [code(e.text)];
     if (e.kind === 'ref') {
       const [name, prop] = e.path as [string, string | undefined];
@@ -292,11 +320,13 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
       }
       // A call is a function node fed by its arguments (and its receiver, unless that is ctx).
       const id = callNode('function', callLabel(e), e);
-      const fed = isCtx ? e.args : subExprs(e);
-      for (const src of fed.flatMap((x) => sources(x, env))) edge(src, id);
+      const fed = subExprs(e).flatMap((x, i) =>
+        isCtx && i === 0 ? [] : feeds(x, env, [...trail, i]),
+      );
+      for (const src of fed) edge(src.id, id, src.path);
       return [id];
     }
-    return subExprs(e).flatMap((x) => sources(x, env));
+    return subExprs(e).flatMap((x, i) => feeds(x, env, [...trail, i]));
   };
 
   /**
@@ -304,17 +334,22 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
    * not known (`null`) shows as `?` and accepts no drop.
    */
   const fields = (path: string | null, obj: Expr, env: Map<string, Binding>, prefix = '') => {
-    const target = (field: string | undefined, from: string[]) => {
+    const target = (field: string | undefined, from: Feed[]) => {
       const label = `${path ?? '?'} · ${field ?? '*'}`;
       const address = path === null ? undefined : field === undefined ? { path } : { path, field };
       const id = node('target', label, address);
-      for (const s of from) edge(s, id);
+      for (const s of from) edge(s.id, id, s.path);
+      feeding = null;
     };
-    if (obj.kind !== 'object') return target(undefined, sources(obj, env));
+    if (obj.kind !== 'object') return target(undefined, feeds(obj, env, []));
     for (const f of obj.fields) {
       const name = prefix ? `${prefix}.${f.key}` : f.key;
       if (f.value.kind === 'object') fields(path, f.value, env, name);
-      else target(name, sources(f.value, env));
+      else {
+        feeding =
+          path === null ? null : { at: current.at, field: name, target: `${path} · ${name}` };
+        target(name, feeds(f.value, env, []));
+      }
     }
   };
 
@@ -372,7 +407,11 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
           const binding = { input: inputOf(s.value, env), output: outputOf(s.value, env) };
           const id = node('variable', s.name);
           if (s.value.kind === 'call' && WRITE_METHODS.has(s.value.method)) write(s.value, env);
-          else for (const src of sources(s.value, env)) edge(src, id);
+          else {
+            feeding = { at: current.at, target: s.name };
+            for (const src of feeds(s.value, env, [])) edge(src.id, id, src.path);
+            feeding = null;
+          }
           env.set(s.name, { node: id, ...binding });
           break;
         }

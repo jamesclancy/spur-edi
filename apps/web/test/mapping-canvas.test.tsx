@@ -215,7 +215,10 @@ describe('WP-833 AC4 moving and removing steps', () => {
     // After Remove (step 3 is now the header write), focus goes to the step that took its place.
     await user.click(screen.getByRole('button', { name: 'Remove step 3' }));
     expect(screen.getByRole('status').textContent).toContain('Removed step 3');
-    expect(screen.getAllByRole('listitem')[2]?.textContent).toContain('ctx.setBusinessRef(po);');
+    const list = screen.getByRole('list', { name: 'Step order' });
+    expect(within(list).getAllByRole('listitem')[2]?.textContent).toContain(
+      'ctx.setBusinessRef(po);',
+    );
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove step 3' }));
   });
 

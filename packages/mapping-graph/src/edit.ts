@@ -398,7 +398,7 @@ const badKey = (field: string) => field.split('.').includes('__proto__');
 /** A section 9 field address: `1004`, `C507.2005`, `C516[2].5025` (one composite level). */
 const FIELD = /^[A-Za-z0-9_:@-]+(?:\[[1-9][0-9]*\])?(?:\.[A-Za-z0-9_:@-]+)?$/;
 
-type ObjectExpr = Extract<Expr, { kind: 'object' }>;
+export type ObjectExpr = Extract<Expr, { kind: 'object' }>;
 /** Why the field cannot join the write without replacing what it already passes. */
 type Conflict = {
   conflict: string;
@@ -410,7 +410,7 @@ type Conflict = {
  * Whether a field's value may hold other fields: an object (a composite's sub-fields), a list
  * (repeats), or code that builds one (`{ ...b }`, `[…]`). Such a value is never replaced.
  */
-const holdsFields = (e: Expr): boolean =>
+export const holdsFields = (e: Expr): boolean =>
   e.kind === 'object' || e.kind === 'array' || (e.kind === 'code' && /^[[{]/.test(e.text.trim()));
 
 /** `obj` with field `key` replaced by `value`, or `value` added at the end when it is not there. */
@@ -462,7 +462,7 @@ function withField(obj: ObjectExpr, field: string, value: Expr): ObjectExpr | Co
 const isConflict = (r: ObjectExpr | Conflict): r is Conflict => 'conflict' in r;
 
 /** The write call of a step (`out.set(…)`, `const sg = out.add(…)`), or null. */
-const writeOf = (s: Step): Extract<Expr, { kind: 'call' }> | null => {
+export const writeOf = (s: Step): Extract<Expr, { kind: 'call' }> | null => {
   const e = s.kind === 'effect' ? s.expr : s.kind === 'bind' ? s.value : null;
   return e?.kind === 'call' && e.target && WRITE_METHODS.has(e.method) ? e : null;
 };
@@ -488,7 +488,7 @@ function joinWrite(
  * The value an object literal gives `field` (`1004`, `C507.2380` nested or as a flat key), or
  * null when it does not name the field. A key written twice counts as its last, as JS reads it.
  */
-function fieldValue(obj: ObjectExpr, field: string): Expr | null {
+export function fieldValue(obj: ObjectExpr, field: string): Expr | null {
   const last = (o: ObjectExpr, key: string) => o.fields.findLast((f) => f.key === key)?.value;
   const flat = last(obj, field);
   if (flat !== undefined) return flat;

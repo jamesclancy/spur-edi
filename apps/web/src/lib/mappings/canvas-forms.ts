@@ -22,6 +22,7 @@ import {
   type MappingGraph,
   type StepPath,
   type ValueSpec,
+  type WrapSpec,
 } from '@spur/mapping-graph';
 import { z } from 'zod';
 import type { Canvas } from './canvas';
@@ -387,6 +388,71 @@ export function stepEdit(
   }
   if ('action' in spec) return addAction(graph, { ...where, action: spec.action });
   return addGuard(graph, { ...where, when: [spec.when], stop: spec.stop });
+}
+
+/** A function the palette offers (WP-923): every function kind of `FunctionSpec`. */
+export type PaletteKind = FunctionSpec['fn'];
+
+const NO_GRAPH: MappingGraph = {
+  kind: 'mapping',
+  preamble: '',
+  from: { editype: '', messageType: '' },
+  to: { editype: '', messageType: '' },
+  params: ['inn', 'ctx'],
+  body: [],
+};
+const NO_CANVAS: Canvas = { nodes: [], edges: [], steps: [] };
+
+/**
+ * The settings a palette function asks for after a drop (WP-923 deliverable 4): the step form's
+ * fields for that function, without the variable name and the input, which the drop chooses.
+ */
+export function paletteFields(
+  kind: PaletteKind,
+  codeLists: readonly CodeListOption[],
+  codeList?: string,
+): FormField[] {
+  return formFields(kind, { graph: NO_GRAPH, canvas: NO_CANVAS }, codeLists, codeList).filter(
+    (f) => f.name !== 'name' && f.kind !== 'value',
+  );
+}
+
+/**
+ * A palette function's settings, validated here by field kind as `stepEdit` validates them, as a
+ * `WrapSpec`; the library checks the rest (ranges, keys) and says why when it refuses.
+ */
+export function paletteSpec(kind: PaletteKind, values: unknown): WrapSpec | EditFailure {
+  const fail = (reason: string): EditFailure => ({ kind: 'failure', reason });
+  const parsed = VALUES.safeParse(values);
+  if (!parsed.success) return fail('The form values are not valid');
+  const v = parsed.data;
+  const filled: Filled = {};
+  for (const f of paletteFields(kind, [], v.list)) {
+    const raw = v[f.name] ?? '';
+    if (raw === '') {
+      if (!f.optional) return fail(`${f.label} is needed`);
+      continue;
+    }
+    if (f.kind === 'number') {
+      const n = WHOLE.safeParse(raw);
+      if (!n.success) return fail(`${f.label} must be a whole number`);
+      filled[f.name] = n.data;
+    } else filled[f.name] = raw;
+  }
+  let built: ReturnType<(typeof BUILD)[StepChoice]>;
+  try {
+    built = BUILD[kind](filled);
+  } catch {
+    return fail('The form values are not valid');
+  }
+  if (!('fn' in built)) return fail('Not a function the palette offers');
+  // The input (value or key) is the drop's: it is not part of the settings.
+  const {
+    value: _value,
+    key,
+    ...rest
+  } = built.fn as FunctionSpec & { value?: unknown; key?: unknown };
+  return (built.fn.fn === 'counters.next' ? { ...rest, key } : rest) as WrapSpec;
 }
 
 /** The places a step can go in `scope`: before each of its steps, or at the end. */
