@@ -239,7 +239,7 @@ describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162)', () => 
     });
   });
 
-  it('Q-1162 WP-1002 AC4 a clip over 20 s or 1.5 MB, with audio, VP9 or a title fails', () => {
+  it('Q-1162 WP-1002 AC4 a clip over 20 s or 1.5 MB, with audio, another codec or a title fails', () => {
     const long = capturedClipProblems('c.webm', webm({ durationMs: 20_000, lastBlockMs: 20_000 }));
     expect(long.problems).toEqual(['c.webm: 20.0 s is over the clip budget (under 20 s)']);
     const big = capturedClipProblems('c.webm', webm({ durationMs: 5000, padTo: 1_500_000 }));
@@ -247,8 +247,9 @@ describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162)', () => 
     expect(capturedClipProblems('c.webm', webm({ audio: true })).problems).toEqual([
       'c.webm: has an audio track (A_OPUS); clips are silent',
     ]);
-    expect(capturedClipProblems('c.webm', webm({ codec: 'V_VP9' })).problems).toEqual([
-      'c.webm: video codec V_VP9, expected V_VP8 as Playwright records',
+    expect(capturedClipProblems('c.webm', webm({ codec: 'V_VP9' })).problems).toEqual([]);
+    expect(capturedClipProblems('c.webm', webm({ codec: 'V_AV1' })).problems).toEqual([
+      'c.webm: video codec V_AV1 is not VP8 or VP9',
     ]);
     expect(capturedClipProblems('c.webm', webm({ title: '/home/x' })).problems).toEqual([
       'c.webm: has a title ("/home/x"); clips carry only the encoder defaults',

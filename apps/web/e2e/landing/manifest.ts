@@ -24,8 +24,16 @@ import {
   type Viewport,
 } from './shot-list.ts';
 
-/** Playwright records VP8 (Q-1161). */
-export const CLIP_CODEC = 'V_VP8';
+/**
+ * The clip's video codec as the file names it. Q-1161 expected VP8; the Playwright in use records
+ * VP9, which the landing build accepts too (WP-1001 CLIP_CODECS), so the manifest records what the
+ * file holds.
+ */
+export function clipCodec(bytes: Buffer): string {
+  const info = readWebm(bytes);
+  if ('error' in info) return '';
+  return info.tracks.find((t) => t.type === 1)?.codec ?? '';
+}
 
 export interface CapturedImage {
   id: string;
@@ -61,7 +69,7 @@ export function stillProblems(file: string, bytes: Buffer, viewport: Viewport): 
 }
 
 /**
- * A clip's problems: not a silent VP8 WebM, 20 seconds or longer, 1.5 MB or larger, or carrying
+ * A clip's problems: not a silent VP8 or VP9 WebM, 20 seconds or longer, 1.5 MB or larger, or carrying
  * metadata beyond the encoder's defaults. Returns the duration when the file has one.
  */
 export function capturedClipProblems(
@@ -71,13 +79,6 @@ export function capturedClipProblems(
   const info = readWebm(bytes);
   const problems = [...clipProblems(file, info), ...clipMetadataProblems(file, info)];
   if ('error' in info) return { problems };
-  for (const track of info.tracks) {
-    if (track.type === 1 && track.codec !== CLIP_CODEC && track.codec.startsWith('V_VP')) {
-      problems.push(
-        `${file}: video codec ${track.codec}, expected ${CLIP_CODEC} as Playwright records`,
-      );
-    }
-  }
   const durationMs = info.durationMs;
   if (durationMs !== undefined && durationMs >= LANDING_BUDGET.clipMs) {
     problems.push(
@@ -184,7 +185,7 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
         bytes: captured.video.length,
         sha256: sha256(captured.video),
         durationMs,
-        codec: CLIP_CODEC,
+        codec: clipCodec(captured.video),
         audio: 'none' as const,
         poster: {
           file: posterFile(clip.id),
