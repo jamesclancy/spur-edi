@@ -12,9 +12,10 @@ import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './ser
 const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
 /**
  * WP-910 (Q-1123): the user guide holds no tenant data, so it is read without signing in. It
- * still gets the security headers below, like every other console response.
+ * still gets the security headers below, like every other console response. WP-1004: so does the
+ * landing page beside it (`/welcome`, SPEC-Q-1160).
  */
-const PUBLIC = /^\/docs(?:\/|$)/;
+const PUBLIC = /^\/(?:docs|welcome)(?:\/|$)/;
 /**
  * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
  * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
@@ -44,7 +45,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // names the issuer's origin (Cognito's endpoint is on the hosted domain, already listed).
   const formTargets =
     pathname === SIGN_IN ? [...new Set([...hosted, new URL(env.OIDC_ISSUER).origin])] : hosted;
-  // WP-910: the guide's pages run no script, so under /docs the policy allows none.
+  // WP-910, WP-1004: the guide and landing pages run no script, so there the policy allows none.
   const policy = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
   const csp = PUBLIC.test(pathname)
     ? policy.replace(/script-src [^;]*/, "script-src 'none'")

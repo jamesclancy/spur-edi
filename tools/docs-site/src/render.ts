@@ -13,6 +13,7 @@ export interface Heading {
  * root, with an optional anchor); `anchor` links point into the same page; `external` links are
  * listed, never fetched; `dropped` links had a scheme that is not allowed and render as text;
  * `planned` links point at a page marked planned (WP-901b) and render as text until it is written.
+ * `landing` links point at the landing page the console serves beside the guide (WP-1004).
  */
 export type LinkRef =
   | { kind: 'page'; line: number; target: string; path: string; anchor?: string }
@@ -20,6 +21,7 @@ export type LinkRef =
   | { kind: 'external'; line: number; target: string }
   | { kind: 'dropped'; line: number; target: string }
   | { kind: 'planned'; line: number; target: string; path: string }
+  | { kind: 'landing'; line: number; target: string }
   | { kind: 'invalid'; line: number; target: string; reason: string };
 
 export interface RenderedPage {
@@ -58,6 +60,18 @@ function stripMarker(tokens: Token[], at: 'first' | 'last', pattern: RegExp): st
 }
 
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
+
+/**
+ * The landing page beside the guide: the console serves the guide under `/docs` and the landing page
+ * under `/welcome` (WP-1004). A guide page may link it only by this relative path from the site
+ * root, never with an anchor. // SPEC-Q-1160
+ */
+export const LANDING_PAGE = '../welcome/index.html';
+
+/** The relative href from `source` (a guide page) to the landing page. */
+export function landingHref(source: string): string {
+  return `${'../'.repeat(source.split('/').length - 1)}${LANDING_PAGE}`;
+}
 
 export function escapeHtml(text: string): string {
   return text
@@ -112,8 +126,12 @@ function classify(
   target: string,
   line: number,
   planned: ReadonlySet<string>,
+  landing: boolean,
 ): { ref: LinkRef; href?: string } {
   const trimmed = target.trim();
+  if (landing && trimmed === landingHref(source)) {
+    return { ref: { kind: 'landing', line, target }, href: trimmed };
+  }
   if (trimmed.startsWith('#')) {
     const anchor = decodeHref(trimmed.slice(1));
     return { ref: { kind: 'anchor', line, target, anchor }, href: trimmed };
@@ -278,7 +296,15 @@ export function renderPage(
       if (token.type === 'link' || token.type === 'image') {
         const link = token as Tokens.Link | Tokens.Image;
         const line = locate(link.raw);
-        const { ref, href } = classify(source, link.href, line, options.planned ?? new Set());
+        // Only a guide page's link, not an image or a landing fragment, may point at the landing page.
+        const landing = token.type === 'link' && options.fragment !== true;
+        const { ref, href } = classify(
+          source,
+          link.href,
+          line,
+          options.planned ?? new Set(),
+          landing,
+        );
         links.push(ref);
         const prefix = ref.kind === 'page' ? (options.pageHrefPrefix ?? '') : '';
         hrefs.set(token, href === undefined ? undefined : prefix + href);

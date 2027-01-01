@@ -3,6 +3,9 @@
 This guide is for the people who set up and run Spur: integration developers, onboarding
 specialists, tenant admins and self-hosters.
 
+New to Spur? Read [what Spur is for](../welcome/index.html): use cases, who can use it, a feature
+tour and how it works.
+
 ## Sections
 
 - [Concepts](concepts.md): partners, channels, routes, grammars and mappings.

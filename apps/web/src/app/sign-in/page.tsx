@@ -35,6 +35,12 @@ export default async function SignInPage({ searchParams }: Props) {
       <p className="text-sm text-fg-muted">
         If your organisation has its own sign-in, you are sent there next.
       </p>
+      {/* WP-1004 (Q-1160): the one link to the public landing page; a plain link, not a route. */}
+      <p className="text-sm">
+        <a href="/welcome/index.html" className="underline">
+          What Spur is for
+        </a>
+      </p>
     </main>
   );
 }

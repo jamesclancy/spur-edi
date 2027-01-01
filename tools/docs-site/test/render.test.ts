@@ -140,6 +140,33 @@ describe('rendering', () => {
     ]);
   });
 
+  it('WP-1004 REQ-WEB-019 a guide page may link the landing page the console serves beside it', () => {
+    const home = renderPage('index.md', '# T\n\n[About](../welcome/index.html)\n');
+    expect(home.links).toEqual([{ kind: 'landing', line: 3, target: '../welcome/index.html' }]);
+    expect(home.problems).toEqual([]);
+    expect(home.body).toContain('<a href="../welcome/index.html">About</a>');
+    const deep = renderPage('a/b.md', '# T\n\n[About](../../welcome/index.html)\n');
+    expect(deep.links.map((l) => l.kind)).toEqual(['landing']);
+    expect(deep.body).toContain('<a href="../../welcome/index.html">About</a>');
+    // Any other path out of the guide, the wrong depth, an anchor or an image stays invalid.
+    const md = [
+      '# T',
+      '',
+      '[a](../welcome/other.html) [b](welcome/index.html) [c](../../welcome/index.html)',
+      '[d](../welcome/index.html#x) ![e](../welcome/index.html)',
+    ].join('\n');
+    expect(renderPage('index.md', md).links.map((l) => l.kind)).toEqual([
+      'invalid',
+      'invalid',
+      'invalid',
+      'invalid',
+      'invalid',
+    ]);
+    // A landing page fragment does not link itself this way.
+    const fragment = renderPage('landing.yaml', '[a](../welcome/index.html)', { fragment: true });
+    expect(fragment.links.map((l) => l.kind)).toEqual(['invalid']);
+  });
+
   it('WP-901 resolves paths inside the guide only', () => {
     expect(resolveRelative('a/b.md', './c/../d.md')).toBe('a/d.md');
     expect(resolveRelative('b.md', '../d.md')).toBeUndefined();
