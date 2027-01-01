@@ -500,9 +500,11 @@ test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag a
   await expect(status).toHaveText(
     'Replaced lines/line · lineNumber in step 9 with Next counter number.',
   );
-  await press(page.getByRole('tab', { name: 'Code' }));
+  // The counter is a function node of step 9, order-bound, feeding lines/line · lineNumber.
   await expect(
-    page.locator('.view-line').filter({ hasText: "lineNumber: ctx.counters.next('journey-" }),
+    canvas.locator(
+      `.react-flow__node[aria-label="Step 9, function: counters.next, in for each SG25, order-bound (counter journey-${RUN})"]`,
+    ),
   ).toHaveCount(1);
 });
 
