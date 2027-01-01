@@ -2307,6 +2307,9 @@ importers:
       '@spur/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@spur/stack-health':
+        specifier: workspace:*
+        version: link:../stack-health
       '@spur/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

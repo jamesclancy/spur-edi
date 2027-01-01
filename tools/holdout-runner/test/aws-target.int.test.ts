@@ -39,6 +39,7 @@ import { buildLocalRuntime, demoRouteInput, type LocalRuntime } from '@spur/work
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type {} from '../../../packages/channels/test/ftp-global-setup.ts';
+import { GREENMAIL_STARTUP_OPT } from '../../../packages/channels/test/greenmail-twin.ts';
 import type {} from '../../../packages/db/test/global-setup.ts';
 import { migratedDatabase, type TestDatabase } from '../../../packages/db/test/helpers.ts';
 import { parseTargetConfig } from '../src/aws/config.ts';
@@ -427,6 +428,7 @@ describe('WP-608f twin tokens and tenant clean-up on the stand-in', () => {
           GREENMAIL_OPTS: [
             '-Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s',
             '-Dgreenmail.hostname=0.0.0.0',
+            GREENMAIL_STARTUP_OPT,
             '-Dgreenmail.tls.keystore.file=/spur-mail-tls/dev-only-server.p12',
             '-Dgreenmail.tls.keystore.password=dev-only-greenmail-keystore',
             `-Dgreenmail.users=${MAIL_USER}:${MAIL_PASSWORD}@spur.local`,

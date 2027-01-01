@@ -21,6 +21,7 @@ import {
   describeOutboundChannel,
   type InboundChannelHarness,
 } from '../testing/index.ts';
+import { GREENMAIL_STARTUP_OPT } from './greenmail-twin.ts';
 import { captureLogger, OFF, TENANT } from './helpers.ts';
 import { mailWithAttachments } from './mail-fixtures.ts';
 import { mailPollHarness, serialized } from './mail-helpers.ts';
@@ -119,6 +120,7 @@ beforeAll(async () => {
           '-Dgreenmail.setup.test.pop3',
           '-Dgreenmail.setup.test.pop3s',
           '-Dgreenmail.hostname=0.0.0.0',
+          GREENMAIL_STARTUP_OPT,
           '-Dgreenmail.tls.keystore.file=/certs/store.p12',
           `-Dgreenmail.tls.keystore.password=${KEYSTORE_PASSWORD}`,
           `-Dgreenmail.users=imapuser:${IMAP_PASSWORD}@spur.local,popuser:${POP3_PASSWORD}@spur.local`,

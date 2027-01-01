@@ -22,6 +22,7 @@
     "@spur/adapters-local": "workspace:*",
     "@spur/channels": "workspace:*",
     "@spur/ports": "workspace:*",
+    "@spur/stack-health": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
