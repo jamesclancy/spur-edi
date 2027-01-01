@@ -29,6 +29,23 @@ export {
   writeState,
 } from './edit.ts';
 export {
+  findLayoutBlock,
+  isLayoutMarker,
+  type KeyedNode,
+  LAYOUT_BLOCK_MAX_BYTES,
+  layoutBlockSchema,
+  layoutChecksum,
+  type NodeIdentity,
+  nodeKey,
+  nodeKeys,
+  type Point,
+  type PositionChanges,
+  type Positions,
+  printLayoutBlock,
+  resetPositions,
+  setPositions,
+} from './layout.ts';
+export {
   type BinaryOp,
   type BlockLayout,
   type Expr,

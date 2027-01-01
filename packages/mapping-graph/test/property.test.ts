@@ -16,6 +16,8 @@ import {
   type MappingGraph,
   moveStep,
   moveTargets,
+  nodeKey,
+  printLayoutBlock,
   printMapping,
   type Step,
   type StepPath,
@@ -789,4 +791,63 @@ describe('WP-922b AC5 the drop generator reaches every kind of case on any seed'
     }
     expect(short, 'seeds whose cases miss a kind').toEqual([]);
   }, 120_000);
+});
+
+// WP-924 AC3 (REQ-WEB-025, Q-1170): the layout block never changes compilation or behaviour. Over
+// the generated scripts, a random block (valid, malformed, hand-edited, a second block, a wrong
+// version, or one before the export) is added: the script compiles exactly when it compiles
+// without the block, runs on the generated input give equal outputs and errors, and the compiled
+// bundle holds no part of the block. Each case compiles twice and runs twice in the sandbox, like
+// the WP-921 property: 60 cases in the shared test shard, SPUR_PROPERTY_RUNS (1,000 in the
+// property job, 100,000 nightly) else.
+
+/** A block for a script, of the kind `pick` chooses, and the script with it. */
+function withLayoutBlock(source: string, pick: number, x: number): { text: string; block: string } {
+  const keys = Array.from({ length: (pick % 4) + 1 }, (_, i) =>
+    nodeKey({ kind: 'read', identity: { name: `n${i}` } }),
+  );
+  const positions = Object.fromEntries(keys.map((k, i) => [k, { x: x + i, y: -x }]));
+  const good = printLayoutBlock(positions, keys);
+  const blocks = [
+    good,
+    '/* spur-layout v1 {"nodes": */',
+    good.replace(/\[(-?\d+),/, '[1$1,'),
+    good.replace('v1', 'v2'),
+    `${good}\n${good}`,
+    `/* spur-layout v1 ${'{'.repeat(Math.abs(x) % 7)} */`,
+  ];
+  const block = blocks[pick % (blocks.length + 1)];
+  if (block === undefined) {
+    // One before the export, left as a comment in the preamble.
+    return { text: source.replace('export default', `${good}\nexport default`), block: good };
+  }
+  return { text: `${source}${block}\n`, block };
+}
+
+describe('WP-924 AC3 the layout block never changes compilation or behaviour', () => {
+  it(
+    `WP-924 AC3 REQ-WEB-025 Q-1170 a script with any block compiles and runs as without it (${dragRuns} cases)`,
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          mappingScript,
+          mappingInput,
+          fc.nat(),
+          fc.integer({ min: -9999, max: 9999 }),
+          async (source, input, pick, x) => {
+            const { text, block } = withLayoutBlock(source, pick, x);
+            expect(await behaviour(text, input)).toEqual(await behaviour(source, input));
+            const compiled = await compileMapping({ entry: { path: 'mapping.ts', source: text } });
+            if (!compiled.ok) return;
+            expect(compiled.compiledJs).not.toContain('spur-layout');
+            for (const part of block.match(/[0-9a-f]{8,}/g) ?? []) {
+              expect(compiled.compiledJs).not.toContain(part);
+            }
+          },
+        ),
+        { numRuns: dragRuns, ...replay },
+      );
+    },
+    Math.max(300_000, dragRuns * 300),
+  );
 });

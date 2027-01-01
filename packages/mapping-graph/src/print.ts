@@ -5,6 +5,7 @@
 // parsed from, the printer copies every unchanged step from it with the comments around it, and
 // prints only changed and new steps in its own style (spike findings 3 and 4). No runtime
 // dependency (Q-970).
+import { layoutLines, layoutTail } from './layout.ts';
 import {
   type BlockLayout,
   type Expr,
@@ -54,7 +55,7 @@ export function printMapping(graph: MappingGraph, options: PrintOptions = {}): s
       graph.preamble,
       original.slice(layout.start, layout.body.open),
       block(graph.body, outer, original, layout.body),
-      original.slice(layout.body.close),
+      layoutTail(graph, original.slice(layout.body.close), layout.body.close),
     ].join('');
   }
   const [inn, ctx] = graph.params;
@@ -64,7 +65,7 @@ export function printMapping(graph: MappingGraph, options: PrintOptions = {}): s
     `  to: ${messageRef(graph.to)},`,
     `  map(${inn}, ${ctx}) {${block(graph.body, '\n  ', null)}},`,
     '});',
-    '',
+    layoutLines(graph),
   ].join('\n');
 }
 

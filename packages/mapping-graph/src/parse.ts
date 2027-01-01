@@ -4,6 +4,7 @@
 // put them back; where they change meaning they stay in the code text. This is the only module
 // that imports `typescript`: apps/web loads it in a lazily loaded worker (Q-970).
 import ts from 'typescript';
+import { findLayoutBlock, isLayoutMarker, positionsText } from './layout.ts';
 import {
   type BinaryOp,
   type BlockLayout,
@@ -143,6 +144,8 @@ function graph(source: string, file: ts.SourceFile): MappingGraph {
   }
   const [inn, ctx] = map.parameters.map((p) => p.getText(file)) as [string, string];
   const body = blockLayout(map.body, file);
+  // WP-924: the layout block after the export; one that cannot be used is a warning, never an error.
+  const found = findLayoutBlock(source, exported.getEnd(), layoutMarkers(file));
   return {
     kind: 'mapping',
     preamble: source.slice(0, exported.getStart(file)),
@@ -155,8 +158,45 @@ function graph(source: string, file: ts.SourceFile): MappingGraph {
       body,
       length: source.length,
       hash: hashSource(source),
+      ...(found.block ? { block: found.block } : {}),
+      ...(found.positions ? { positions: positionsText(found.positions) } : {}),
     },
+    ...(found.positions ? { positions: found.positions } : {}),
+    ...(found.warning ? { layoutWarning: found.warning } : {}),
   };
+}
+
+/**
+ * Every block comment marked `spur-layout`, in source order (WP-924). Comments sit in the trivia
+ * between tokens, so the leading and trailing comments of every token, the end of file included,
+ * are all of them; text in strings, templates and regular expressions is never taken for one.
+ */
+function layoutMarkers(file: ts.SourceFile): Array<{ start: number; end: number }> {
+  const text = file.text;
+  const found = new Map<number, number>();
+  const visit = (node: ts.Node): void => {
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode)
+      return;
+    const children = node.getChildren(file);
+    if (children.length > 0) {
+      for (const child of children) visit(child);
+      return;
+    }
+    const ranges = [
+      ...(ts.getLeadingCommentRanges(text, node.pos) ?? []),
+      ...(ts.getTrailingCommentRanges(text, node.end) ?? []),
+    ];
+    for (const r of ranges) {
+      if (
+        r.kind === ts.SyntaxKind.MultiLineCommentTrivia &&
+        isLayoutMarker(text.slice(r.pos, r.end))
+      ) {
+        found.set(r.pos, r.end);
+      }
+    }
+  };
+  visit(file);
+  return [...found].sort(([a], [b]) => a - b).map(([start, end]) => ({ start, end }));
 }
 
 /** The end of the comments on the same line after `pos`, or `pos` (WP-831). */
