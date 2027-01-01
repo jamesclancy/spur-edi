@@ -153,6 +153,24 @@ describe('WP-924b deliverable 2 a move changes only the layout block', () => {
     expect(added[0]).toMatch(/^\/\* spur-layout v1 .*\[32,0\]/);
   });
 
+  it('WP-924b AC3 Q-1211 moving node B keeps the stored position of node A, in step order', () => {
+    const a = byLabel(canvas, 'header · orderNumber');
+    const b = byLabel(canvas, 'lines/line · item');
+    const first = printMapping(must(moveNode(graph, canvas, a.id, { x: 16, y: 32 })), {
+      original: SECTION_10_SAMPLE,
+    });
+    const g = graphOf(first);
+    const second = printMapping(must(moveNode(g, graphToCanvas(g), b.id, { x: 48, y: 64 })), {
+      original: first,
+    });
+    const both = graphOf(second);
+    expect(both.positions).toEqual({ [a.key]: { x: 16, y: 32 }, [b.key]: { x: 48, y: 64 } });
+    expect(Object.keys(both.positions ?? {})).toEqual([a.key, b.key]);
+    const placed = graphToCanvas(both);
+    expect(byLabel(placed, 'header · orderNumber').position).toEqual({ x: 16, y: 32 });
+    expect(byLabel(placed, 'lines/line · item').position).toEqual({ x: 48, y: 64 });
+  });
+
   it('WP-924b a move of an unknown node is refused', () => {
     expect(moveNode(graph, canvas, 'nowhere', { x: 0, y: 0 })).toMatchObject({ kind: 'failure' });
     expect(nudgeNode(graph, canvas, 'nowhere', 'left')).toMatchObject({ kind: 'failure' });
@@ -224,6 +242,12 @@ describe('WP-924b deliverables 4 and 5 the words on the canvas', () => {
     expect(LAYOUT_RESET_MESSAGE).toBe('Layout reset');
   });
 
+  it('WP-924b AC4 the warning says "ignored" once, also when the reason says it', () => {
+    expect(layoutWarningText('the saved layout is over 64 KiB, so it is ignored')).toBe(
+      'The saved layout is ignored: the saved layout is over 64 KiB. The canvas shows the computed layout. The next node move or Reset layout rewrites it.',
+    );
+  });
+
   it('WP-924b AC4 the warning says the layout is ignored and why, and what rewrites it', () => {
     const text = layoutWarningText(
       'the saved layout was changed by hand (its checksum does not match)',
@@ -234,12 +258,19 @@ describe('WP-924b deliverables 4 and 5 the words on the canvas', () => {
   });
 
   it('WP-924b Q-1212 a misplaced or second layout comment must be removed by hand', () => {
-    for (const warning of [
-      'the script has more than one spur-layout comment, so the layout is ignored',
-      'the spur-layout comment must be at the end of the script, on its own line after the default export, so it is ignored',
-    ]) {
+    for (const [warning, why] of [
+      [
+        'the script has more than one spur-layout comment, so the layout is ignored',
+        'the script has more than one spur-layout comment.',
+      ],
+      [
+        'the spur-layout comment must be at the end of the script, on its own line after the default export, so it is ignored',
+        'the spur-layout comment must be at the end of the script, on its own line after the default export.',
+      ],
+    ] as const) {
       const text = layoutWarningText(warning);
-      expect(text).toContain(`The saved layout is ignored: ${warning}.`);
+      expect(text).toContain(`The saved layout is ignored: ${why}`);
+      expect(text.match(/ignored/g)).toHaveLength(1);
       expect(text).toContain(
         'Remove the extra spur-layout comment in the Code tab: a node move or Reset layout never removes it.',
       );
