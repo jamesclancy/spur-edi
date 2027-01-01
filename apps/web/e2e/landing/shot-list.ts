@@ -1,0 +1,170 @@
+// WP-1002 deliverables 2 and 3: the landing page's screenshots and clips, one entry each. The
+// capture (capture.spec.ts) performs what each entry says on the local stack with the starter kit
+// imported; the text here (alt text, captions, steps) is what the manifest records and what the
+// landing source must use. Routes use `{tenant}` for the capture tenant's slug. Every name below is
+// starter kit data: its partners, routes, mappings, grammars and sample files (WP-909).
+
+export type Theme = 'light' | 'dark';
+export type Role = 'admin' | 'operator' | 'viewer';
+
+export interface Viewport {
+  width: number;
+  height: number;
+}
+
+/** WP-1002: stills at 1280 by 800; a clip may drop to 1024 by 640 to fit its budget. */
+export const VIEWPORT: Viewport = { width: 1280, height: 800 };
+export const SMALL_VIEWPORT: Viewport = { width: 1024, height: 640 };
+
+export const THEMES: readonly Theme[] = ['light', 'dark'];
+
+export interface ShotEntry {
+  id: string;
+  /** The console route the capture opens first. */
+  route: string;
+  /** What the capture does on that route before the picture, when anything. */
+  reach?: string;
+  /** What is on screen: the image's alt text. */
+  alt: string;
+  viewport: Viewport;
+  themes: readonly Theme[];
+  role: Role;
+}
+
+export interface ClipEntry {
+  id: string;
+  /** The route the clip's browser context opens on; recording starts there. */
+  route: string;
+  caption: string;
+  /** The text alternative: the steps the clip performs, in order. */
+  steps: string[];
+  viewport: Viewport;
+  /** Each clip is recorded once, in the light theme, and serves both themes (Q-1162). */
+  theme: 'light';
+  role: Role;
+}
+
+/** The kit's CSV order file and the business reference of its first order. */
+export const KIT_CSV_FILE = 'kit-orders.csv';
+export const KIT_ORDER_REF = 'KN-1001';
+export const KIT_ORDER_OUTPUT = `${KIT_ORDER_REF}.json`;
+
+export const SHOTS: readonly ShotEntry[] = [
+  {
+    id: 'trace',
+    route: '/t/{tenant}/outbound',
+    reach: `Open the trace of ${KIT_ORDER_OUTPUT} from its row.`,
+    alt: `The trace of the kit order ${KIT_ORDER_REF}: its lineage from the received CSV file ${KIT_CSV_FILE} to the delivered JSON file ${KIT_ORDER_OUTPUT}.`,
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+  {
+    id: 'visual-mapper',
+    route: '/t/{tenant}/config/mappings',
+    reach: 'Open the mapping KIT-CSV-TO-JSON and its Visual tab.',
+    alt: 'The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as nodes on a canvas.',
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+  {
+    id: 'grammar-tree',
+    route: '/t/{tenant}/config/grammars',
+    reach: 'Open the grammar ZZ_DEMO_ORDER.',
+    alt: 'The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its structure shown as a tree.',
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+  {
+    id: 'outbound',
+    route: '/t/{tenant}/outbound',
+    alt: 'The Outbound list with the files the kit routes delivered, each with its status and acknowledgement state.',
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+  {
+    id: 'route-form',
+    route: '/t/{tenant}/config/routes',
+    reach: 'Open the route KIT-CSV-JSON.',
+    alt: 'The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and fixed partners, and its outbound leg.',
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+  {
+    id: 'documents-search',
+    route: '/t/{tenant}/documents',
+    reach: `Filter by the business reference ${KIT_ORDER_REF}.`,
+    alt: `The Documents list filtered by the business reference ${KIT_ORDER_REF}, showing the kit order with that reference.`,
+    viewport: VIEWPORT,
+    themes: THEMES,
+    role: 'admin',
+  },
+];
+
+export const CLIPS: readonly ClipEntry[] = [
+  {
+    id: 'build-route',
+    route: '/t/{tenant}/config/routes',
+    caption: 'Filling in a new route.',
+    steps: [
+      'Open the Routes list and select New route.',
+      'Enter a code and a name.',
+      'Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners.',
+      'Add an outbound leg with the kit JSON outbound channel.',
+      'Close the form without saving.',
+    ],
+    viewport: VIEWPORT,
+    theme: 'light',
+    role: 'admin',
+  },
+  {
+    id: 'edit-mapping',
+    route: '/t/{tenant}/config/mappings',
+    caption: 'Opening a mapping in the visual mapper.',
+    steps: [
+      'Open the Mappings list.',
+      'Open the kit mapping KIT-CSV-TO-JSON.',
+      'Switch to the Visual tab.',
+      'Move from node to node on the canvas with the arrow keys.',
+    ],
+    viewport: VIEWPORT,
+    theme: 'light',
+    role: 'admin',
+  },
+  {
+    id: 'track-document',
+    route: '/t/{tenant}/inbound',
+    caption: 'Tracking a kit file from Inbound to its trace.',
+    steps: [
+      'Open the Inbound list.',
+      `Open the trace of the kit file ${KIT_CSV_FILE}.`,
+      'Read the lineage from the received file to the delivered files.',
+    ],
+    viewport: VIEWPORT,
+    theme: 'light',
+    role: 'admin',
+  },
+];
+
+/** The capture tenant's display name; its slug gets a random suffix so each run starts fresh. */
+export const TENANT_NAME = 'Kit Tour Company';
+export const TENANT_SLUG_PREFIX = 'kit-tour';
+
+/** The person signed in for the capture: an invented name at an RFC 2606 domain. */
+export const KIT_ADMIN = {
+  sub: '00000000-0000-4000-8000-0000000c0001',
+  email: 'kit.admin@example.com',
+  name: 'Kit Admin',
+} as const;
+
+/** The file a shot or clip writes, relative to the landing assets folder. */
+export const shotFile = (id: string, theme: Theme) => `shots/${id}-${theme}.png`;
+export const clipFile = (id: string) => `clips/${id}.webm`;
+export const posterFile = (id: string) => `clips/${id}-poster.png`;
+
+/** A route with the capture tenant's slug. */
+export const routeFor = (route: string, slug: string) => route.replace('{tenant}', slug);

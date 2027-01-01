@@ -12,7 +12,8 @@
 // E2E_STACK_URL=http://localhost:3000 runs the journeys against a `pnpm dev` that is already up
 // instead (E2E_STACK_DEMO_DIR then names its demo folder, default .data/demo).
 // E2E_STACK_KEEP=1 leaves the started stack running and prints its URLs; E2E_STACK_LOG=<file>
-// appends the stack's output to that file as well.
+// appends the stack's output to that file as well. E2E_STACK_CONFIG names another Playwright config
+// to run, such as the landing capture's (WP-1002); E2E_POSTGRES_PORT tells it the stack's database.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -74,7 +75,14 @@ function playwright(env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(
       'pnpm',
-      ['exec', 'playwright', 'test', '--config', 'playwright.stack.config.ts', ...args],
+      [
+        'exec',
+        'playwright',
+        'test',
+        '--config',
+        process.env.E2E_STACK_CONFIG ?? 'playwright.stack.config.ts',
+        ...args,
+      ],
       { cwd: web, env, stdio: 'inherit' },
     );
     child.on('exit', (code) => resolve(code ?? 1));
@@ -241,6 +249,7 @@ try {
       E2E_BASE_URL: `http://localhost:${webPort}`,
       E2E_DEMO_DIR: env.SPUR_DEMO_DIR,
       E2E_MAILPIT_URL: `http://127.0.0.1:${env.SPUR_MAILPIT_UI_PORT}`,
+      E2E_POSTGRES_PORT: env.SPUR_POSTGRES_PORT,
     });
     // A failed journey is often a server error the browser only sees as "Internal error".
     if (code !== 0) process.stderr.write(`--- pnpm dev output (last lines) ---\n${log.join('')}\n`);
