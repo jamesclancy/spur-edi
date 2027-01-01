@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-labelledby="hiw-title hiw-desc">
 <title id="hiw-title">How Spur works</title>
-<desc id="hiw-desc">A sending partner delivers a file to an inbound channel. A route parses it with a grammar and translates it with a mapping, Spur wraps the result in an envelope, and an outbound channel delivers it to the receiving partner. Acknowledgements flow back between the partners.</desc>
+<desc id="hiw-desc">A sending partner delivers a file to an inbound channel. A route parses it with a grammar and translates it with a mapping, Spur wraps an EDI result in an envelope, and an outbound channel delivers it to the receiving partner. Acknowledgements flow back between the partners.</desc>
 <style>
 .box { fill: #ffffff; stroke: #1f2933; stroke-width: 2; }
 .route { fill: #e8f0fe; stroke: #0b57d0; stroke-width: 2; }

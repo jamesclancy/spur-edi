@@ -19,8 +19,9 @@ another partner's SFTP server. The [channels guide](channels/index.md) covers ea
 
 **X12 with definitions you supply.** Spur ships the X12 envelope only, so a buyer that trades in X12
 describes each transaction set it is licensed to use in a JSON template and imports it, in the
-console or on the command line. Spur then writes the envelopes, numbers them and sends X12
-acknowledgements. Read [X12 definitions](grammars/x12.md).
+console or on the command line. Spur then writes the envelopes and numbers them, and, once the
+acknowledgement is described too, sends X12 acknowledgements. Read
+[X12 definitions](grammars/x12.md).
 
 **The next partner, set up like the last one.** The guided flow **New partner from a model** copies
 a partner's envelope profiles, channels, routes and translation rules, and asks only for the fields
