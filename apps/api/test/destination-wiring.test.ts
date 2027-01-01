@@ -213,7 +213,7 @@ describe('WP-539 buildApi passes the s3 and as2 clients of its runtime (Q-666)',
       const stub = await mkdtemp(join(tmpdir(), 'b539-wiring-'));
       const api = build({ SPUR_RUNTIME: runtime, SPUR_AS2_STUB_DIR: stub });
       try {
-        expect(passed()?.as2.inbox).toBeDefined();
+        expect(passed()?.as2).toHaveProperty('inbox', expect.anything());
         expect(await testAs2()).toMatchObject({ ok: true, errorCode: null });
       } finally {
         await api.close();
@@ -251,7 +251,7 @@ describe('WP-539 buildApi passes the s3 and as2 clients of its runtime (Q-666)',
     expect(passed()?.s3.allowEndpointOverride).toBeUndefined();
     // WP-604b: the AWS SDK factory, with the channel's own credentials required (Q-704).
     expect(passed()?.s3.requireCredentials).toBe(true);
-    expect(passed()?.as2.inbox).toBeUndefined();
+    expect(passed()?.as2).not.toHaveProperty('inbox');
     await aws.close();
   });
 });

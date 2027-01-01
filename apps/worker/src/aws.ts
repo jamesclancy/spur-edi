@@ -8,6 +8,7 @@ import {
   parseAwsAdapterEnv,
 } from '@spur/adapters-aws';
 import {
+  AS2_WITHOUT_TRANSFER_MESSAGE,
   type ChannelLogger,
   type ChannelRegistry,
   type ChannelTestResult,
@@ -68,7 +69,7 @@ export interface AwsChannelRegistryOptions {
 /**
  * The channel types of the `aws` worker (WP-604b deliverable 4): `s3`, `sftp`, `ftp`, `ftps`,
  * `http-in` (settings only) and `http-out`, `smtp`, `imap`, `pop3`, `ses-in`, `database` (WP-707),
- * and `as2` on Transfer Family, all with the destination policy of `awsDestinationPolicy`. No `localdir`: it
+ * and `as2` on Transfer Family (unavailable without it, WP-844), all with the destination policy of `awsDestinationPolicy`. No `localdir`: it
  * would read the function's own disk. `s3` channels use only their own credentials and never name
  * a deployment bucket (Q-704). The API's `aws` registry makes the same client choices (Q-666).
  */
@@ -96,12 +97,22 @@ export function buildAwsChannelRegistry(options: AwsChannelRegistryOptions): Cha
     requireCredentials: true,
     deploymentBuckets: options.deploymentBuckets,
   });
-  registerAs2Channel(registry, {
-    transport: withAs2ObjectNames(
-      new AwsAs2TransferTransport({ bucket: env.SPUR_S3_BUCKET, region: env.SPUR_AWS_REGION }),
-    ),
-    tracking: adapters.tracking,
-  });
+  // WP-844: without a Transfer Family server (`SPUR_TRANSFER_ENABLED` unset), `as2` refuses every
+  // test and send with the reason, and no Transfer client is built.
+  registerAs2Channel(
+    registry,
+    env.SPUR_TRANSFER_ENABLED
+      ? {
+          transport: withAs2ObjectNames(
+            new AwsAs2TransferTransport({
+              bucket: env.SPUR_S3_BUCKET,
+              region: env.SPUR_AWS_REGION,
+            }),
+          ),
+          tracking: adapters.tracking,
+        }
+      : { unavailable: AS2_WITHOUT_TRANSFER_MESSAGE },
+  );
   return registry;
 }
 

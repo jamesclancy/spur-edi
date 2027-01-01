@@ -132,6 +132,11 @@ export interface InboundChannelAdapter<S> {
   type: string;
   settings: ZodType<S>;
   secretFields: readonly SecretField[];
+  /**
+   * WP-844: set when this deployment cannot run the type (`as2` without Transfer Family). Saving a
+   * channel of the type is refused with this reason, and `test` and `send` throw CONFIG_INVALID.
+   */
+  unavailable?: string;
   poll?(ctx: ChannelCtx, s: S, secrets: Secrets): AsyncIterable<IncomingFile>;
   afterStore?(file: IncomingFile, s: S, secrets: Secrets): Promise<void>;
   test(s: S, secrets: Secrets, ctx?: ChannelTestCtx): Promise<ChannelTestResult>;
@@ -142,6 +147,8 @@ export interface OutboundChannelAdapter<S> {
   type: string;
   settings: ZodType<S>;
   secretFields: readonly SecretField[];
+  /** As on the inbound adapter (WP-844). */
+  unavailable?: string;
   /** True when the protocol can upload to a temporary name and rename (REQ-CH-001, REQ-ENG-006). */
   supportsRename: boolean;
   send(ctx: ChannelCtx, file: OutgoingFile, s: S, secrets: Secrets): Promise<SendReceipt>;

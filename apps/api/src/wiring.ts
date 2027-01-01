@@ -217,6 +217,7 @@ function buildCore(
               region: aws.SPUR_AWS_REGION,
               payloadBucket: aws.SPUR_S3_BUCKET,
               deploymentBuckets: deploymentBucketsOf(aws),
+              transferEnabled: aws.SPUR_TRANSFER_ENABLED,
             },
           }),
     }),

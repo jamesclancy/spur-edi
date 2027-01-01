@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { Readable } from 'node:stream';
-import { parseAwsAdapterEnv } from '@spur/adapters-aws';
+import { CHANNEL_TEST_EVENT, parseAwsAdapterEnv } from '@spur/adapters-aws';
 import { parseApiEnv } from '@spur/api/config';
 import {
+  AS2_WITHOUT_TRANSFER_MESSAGE,
   type ChannelCtx,
   checkAddress,
   DESTINATION_REFUSED_MESSAGE,
@@ -104,6 +105,58 @@ async function deliver(built: ReturnType<typeof container>, url: string) {
     );
   return outcome === undefined ? undefined : toChannelError(outcome);
 }
+
+describe('WP-844 AC8 the aws worker without Transfer Family refuses as2', () => {
+  const OUT = {
+    connectorId: 'c-0123456789abcdef0',
+    localProfileId: 'p-0123456789abcdef3',
+    partnerProfileId: 'p-0123456789abcdef4',
+  };
+  const as2Channel: CompiledChannel = {
+    ...channel,
+    code: 'PARTNER-AS2',
+    type: 'as2',
+    settings: OUT as CompiledChannel['settings'],
+  };
+
+  it('WP-844 AC8 unset SPUR_TRANSFER_ENABLED: an as2 send fails CONFIG_INVALID with the reason', async () => {
+    const built = container();
+    const adapter = built.channels.get('as2', 'out');
+    expect(adapter.unavailable).toBe(AS2_WITHOUT_TRANSFER_MESSAGE);
+    expect(built.channels.get('as2', 'in').unavailable).toBe(AS2_WITHOUT_TRANSFER_MESSAGE);
+    const settings = built.channels.parseSettings('as2', 'out', OUT);
+    const ctx: ChannelCtx = {
+      tenantId: '0190a8f0-0000-7000-8000-000000000001',
+      channel: as2Channel,
+      runId: '0190a8f0-0000-7000-8000-0000000000f0',
+      clock: { now: () => new Date() },
+      logger: { info() {}, warn() {}, error() {} },
+      signal: AbortSignal.timeout(5_000),
+    };
+    await expect(
+      (adapter as { send: (...a: unknown[]) => Promise<unknown> }).send(ctx, file, settings, {}),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID', message: AS2_WITHOUT_TRANSFER_MESSAGE });
+  });
+
+  it('WP-844 AC8 unset SPUR_TRANSFER_ENABLED: the channel test answers CONFIG_INVALID with the reason', async () => {
+    const built = container() as AwsLambdaContainer;
+    const result = await built.channelTest({
+      kind: CHANNEL_TEST_EVENT,
+      channel: { ...as2Channel, settings: OUT },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      errorCode: 'CONFIG_INVALID',
+      message: AS2_WITHOUT_TRANSFER_MESSAGE,
+    });
+  });
+
+  it('WP-844 AC8 SPUR_TRANSFER_ENABLED=true keeps as2 on Transfer Family', () => {
+    const built = container({ ...AWS_ENV, SPUR_TRANSFER_ENABLED: 'true' });
+    expect(built.channels.get('as2', 'out').unavailable).toBeUndefined();
+    expect(built.channels.get('as2', 'in').unavailable).toBeUndefined();
+  });
+});
 
 describe('WP-604b AC4 the worker Lambda container under aws', () => {
   it('REQ-SEC-012 P6 note 6 AC4 registers every listed type and not localdir', () => {

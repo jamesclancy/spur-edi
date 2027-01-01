@@ -202,6 +202,19 @@ describe('awsAdapterEnvSchema (WP-604b deliverable 1)', () => {
     expect(error.message).toContain('SPUR_CHANNEL_ALLOWED_NETWORKS');
     expect(error.message).not.toContain('10.20.0.1/16');
   });
+
+  it('WP-844 AC6 SPUR_TRANSFER_ENABLED is a boolean, false when unset, in both environments', () => {
+    expect(parseAwsAdapterEnv(AWS_ENV).SPUR_TRANSFER_ENABLED).toBe(false);
+    expect(parseAwsChannelEnv(AWS_ENV).SPUR_TRANSFER_ENABLED).toBe(false);
+    const on = { ...AWS_ENV, SPUR_TRANSFER_ENABLED: 'true' };
+    expect(parseAwsAdapterEnv(on).SPUR_TRANSFER_ENABLED).toBe(true);
+    expect(parseAwsChannelEnv(on).SPUR_TRANSFER_ENABLED).toBe(true);
+    expect(
+      parseAwsAdapterEnv({ ...AWS_ENV, SPUR_TRANSFER_ENABLED: 'false' }).SPUR_TRANSFER_ENABLED,
+    ).toBe(false);
+    const error = thrown(() => parseAwsAdapterEnv({ ...AWS_ENV, SPUR_TRANSFER_ENABLED: 'maybe' }));
+    expect(error.message).toContain('SPUR_TRANSFER_ENABLED');
+  });
 });
 
 describe('createAwsAdapters (WP-604b deliverable 1)', () => {
