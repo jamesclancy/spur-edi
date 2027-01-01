@@ -238,7 +238,7 @@ What to notice:
 ## Control numbers
 
 Spur takes control numbers from counters, one counter per standard, level and receiving partner, so
-each partner sees its own unbroken sequence (REQ-ENV-003):
+each partner sees its own unbroken sequence:
 
 | Standard | Element | Counter key |
 | --- | --- | --- |
@@ -285,7 +285,7 @@ number after `9999` is `0001`).
 ### Viewing and resetting counters
 
 **Config > Counters** lists every counter of the tenant with its current value; filter by key
-prefix, for example `ctl:x12:` or `ctl:edifact:unb:`. Every role can read it (REQ-CNT-002).
+prefix, for example `ctl:x12:` or `ctl:edifact:unb:`. Every role can read it.
 
 Only an admin can reset a counter. The reset dialog asks for the new value and for the counter key,
 typed exactly, as confirmation. The next number written is the new value plus one: reset to `0` to
@@ -297,7 +297,7 @@ first. When a partner asks for shorter numbers, a limit is usually the better fi
 
 ## Duplicate control numbers from partners
 
-Spur records the control numbers of every inbound EDI file under the sending partner (REQ-ENV-004):
+Spur records the control numbers of every inbound EDI file under the sending partner:
 the interchange number (ISA13, the UNB reference, the STX transmission reference), the group number
 (GS06, the UNG reference) and the message number (ST02, the UNH reference). Group and message
 numbers are recorded together with the numbers above them, so a partner that starts its group and
@@ -318,7 +318,7 @@ number from another partner is never a repeat.
 ## Merging documents into files
 
 Each outbound route leg has a merge policy, set in the leg's **Merge policy** field on the route.
-It decides how many documents share one file and one interchange (section 8):
+It decides how many documents share one file and one interchange:
 
 | Policy | What it does |
 | --- | --- |

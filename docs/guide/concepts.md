@@ -148,7 +148,7 @@ the acknowledgements that come back are matched to those files and set their **A
 whose acknowledgement does not arrive in time becomes overdue. See
 [Acknowledgements](acknowledgements.md) and [Envelopes](envelopes.md).
 
-## Features added in P8
+## Newer features
 
 - **Access management**: on **Admin > Users**, an Admin invites people by email, removes members,
   scopes a membership to some partners and can require MFA for the tenant. On **Admin > Sign-in**,
@@ -172,7 +172,7 @@ whose acknowledgement does not arrive in time becomes overdue. See
 
 ## Glossary
 
-These are the section 3 glossary terms, as the console and this guide use them.
+These are the terms as the console and this guide use them.
 
 | Term | Meaning |
 | --- | --- |

@@ -44,6 +44,10 @@ Procedures that belong to no alarm, each on the runbook test's reasoned list:
 - [g7-verification.md](g7-verification.md): the G7 steps a person runs: CI on the release commit,
   staging checks (tenant providers after an auth deploy, set D, hosted MCP, the synchronous
   translate p95), set E, and the P8 review sign-off (WP-838).
+- [g8-verification.md](g8-verification.md): the G8 steps a person runs: CI on the gate commit, the
+  clean-checkout guide build, the stack journeys and integration suites, the getting-started
+  tutorial timed with a person new to Spur, the nightly property run and the accuracy review
+  (WP-911).
 - [control-number-gaps.md](control-number-gaps.md): why a merged file that fails with
   `FILE_TOO_LARGE` leaves a gap in a partner's control numbers, and how to close it (WP-715).
 

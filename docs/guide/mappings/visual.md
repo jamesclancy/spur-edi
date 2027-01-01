@@ -97,7 +97,7 @@ when the field's own value holds other fields (a composite or repeats), when a s
 passes its fields as an expression, when the new value uses a name that is not visible there, or
 when the mapping writes more than one output document. Change those steps in the Code tab. Outside
 a loop, a step that passes its fields as an expression is left as it is, and a separate line right
-after it writes the field. Users with the Viewer role cannot drop fields, so they never see the
+after it writes the field. Viewers and Operators cannot drop fields, so they never see the
 dialog.
 
 ## Function palette
@@ -144,7 +144,7 @@ its text and its place.
 line says so. Then click or tap an output field on the canvas, or move to one with the arrow keys
 and press Enter. The form then asks which input to wrap: the whole value, or one of its inputs.
 Escape leaves place mode. The palette's buttons are in the tab order, so the whole palette works
-from the keyboard. Users with the Viewer role don't see the palette.
+from the keyboard. Viewers and Operators don't see the palette.
 
 ## Reordering steps
 
@@ -176,7 +176,7 @@ line for screen readers. After a move, focus follows the step.
 
 When a script has code steps, or names or calls the canvas can't check, moves are off for the whole
 script: the step list says so, the grips start no drag, and **Move to** is disabled. Reorder those
-steps in the code view (the Code tab). Users with the Viewer role see no grips and no **Move to**.
+steps in the code view (the Code tab). Viewers and Operators see no grips and no **Move to**.
 
 Moving a step changes only where its text is in the script: the step keeps its text and comments,
 and every other line stays as it was. Saving runs the test cases, as any other edit does.
@@ -223,7 +223,7 @@ The next node move, or **Reset layout**, writes a new comment in its place. If t
 there is more than one `spur-layout` comment, or that the comment is not at the end of the script,
 remove the extra comment in the Code tab: a move or a reset never deletes text you wrote.
 
-Users with the Viewer role see the saved layout, but cannot move nodes or reset the layout.
+Viewers and Operators see the saved layout, but cannot move nodes or reset the layout.
 
 ## Keyboard
 
@@ -249,7 +249,8 @@ these keys on a node. The **Keyboard shortcuts** button, or `?`, lists them in t
 Ctrl and Cmd combinations are left to the browser and the screen reader. Each node has an
 accessible name that states its step number, kind and path, and edits are announced.
 
-## Viewers
+## Viewers and Operators
 
-Users with the Viewer role can open the Visual tab, move between nodes and open them, but the canvas
-offers them no edits.
+Editing the canvas takes the Developer or Admin role. Viewers and Operators can open the Visual
+tab, move between nodes and open them, but the canvas offers them no edits. An older version
+opened from the history is read-only for every role.

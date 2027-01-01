@@ -15,8 +15,7 @@ This page names the acknowledgements Spur generates but does not show their layo
 
 ## Acknowledgements Spur sends
 
-Spur generates these acknowledgements from the result of parsing and validating the inbound file
-(REQ-ACK-001):
+Spur generates these acknowledgements from the result of parsing and validating the inbound file:
 
 | Acknowledgement | Answers | Setting |
 | --- | --- | --- |
@@ -47,7 +46,7 @@ why. The inbound file itself is processed as usual.
 
 What we send a partner is set in the partner's
 [`acknowledgement`](reference/partner-attributes.md#attributes-acknowledgement) attribute, under
-**Config > Partners** (REQ-ACK-002):
+**Config > Partners**:
 
 - Which acknowledgement: [`acknowledgement.kind`](reference/partner-attributes.md#attributes-acknowledgement-x12-997),
   as in the table above. Unset, the partner gets none.
@@ -78,7 +77,7 @@ Two separate settings are involved, and they do different things:
 ### When an acknowledgement is expected
 
 When Spur has sent a file, it sets the file's `ack_due_at` and its acknowledgement state to
-`expected` (REQ-ACK-004). `ack_due_at` is the time the file was sent plus the first of these that
+`expected`. `ack_due_at` is the time the file was sent plus the first of these that
 is set:
 
 1. the partner's **Ack SLA** in minutes, on the partner form;
@@ -95,7 +94,7 @@ plays no part.
 
 ### Matching an acknowledgement to our file
 
-An inbound 997, 999 or CONTRL is matched before any translation (REQ-ACK-003). The partner that
+An inbound 997, 999 or CONTRL is matched before any translation. The partner that
 sent it must be the partner the file went to, so another partner's acknowledgement with the same
 numbers never matches.
 
@@ -150,7 +149,7 @@ You see them:
 
 ## AS2 MDNs
 
-When a file goes out over AS2, the partner's AS2 server returns an MDN (REQ-ACK-005). An MDN is a
+When a file goes out over AS2, the partner's AS2 server returns an MDN. An MDN is a
 transport receipt: it says the file arrived intact and the partner's server could read it, not
 that the partner accepted the documents in it. Spur records it on the outbound file as an event,
 separately from the acknowledgement state, so an MDN never sets a file to `accepted`. The AS2
