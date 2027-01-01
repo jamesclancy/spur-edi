@@ -36,14 +36,16 @@ is reachable from the input pane, and the panes collapse on narrow screens.
    targets.
 5. The filter editor opens below the input pane for the selected input segment or field; "Apply
    filter" fills the "Only where" filter of the next mapping line.
-6. Each pane is a disclosure that starts closed on narrow screens (below 1024 px) and open on wide
-   ones.
+6. Each pane is a disclosure. The layout follows the canvas area's width (the studio's middle column,
+   not the screen): beside the canvas from 1,100 px, below it side by side (input left, output
+   right) from 480 px, and stacked below it, starting closed, under 480 px.
 7. `docs/guide/mappings/visual.md` describes the panes, dragging from them, the keyboard path and the
    filter editor.
 
 ## Acceptance criteria
 - [ ] AC1 The Visual tab shows the input pane before (left of) the canvas and the output pane after
-  (right of) it, built from the studio's grammars (component test; REQ-WEB-015, section 14).
+  (right of) it when the canvas area is wide, built from the studio's grammars (component test;
+  REQ-WEB-015, section 14).
 - [ ] AC2 Dragging an input pane field onto a canvas output field, or onto an output pane field, adds
   a write step through the same edit path; a mapped field opens WP-922's replace-or-combine dialog
   first (component tests; REQ-WEB-024).
@@ -57,7 +59,8 @@ is reachable from the input pane, and the panes collapse on narrow screens.
   test; REQ-WEB-004).
 - [ ] AC7 The filter editor is reachable from the input pane and fills the next line's filter
   (component test).
-- [ ] AC8 The panes collapse on narrow screens and open on wide ones (component test).
+- [ ] AC8 The panes move below the canvas when the canvas area is too narrow for three columns, and
+  start closed when only one column fits (component test).
 - [ ] AC9 axe reports no serious or critical issue with the panes shown, in light and dark themes
   (component test and the existing Playwright axe run of the Visual tab; REQ-WEB-007).
 - [ ] AC10 Playwright: from an empty mapping, drag a field from the input pane onto the output pane

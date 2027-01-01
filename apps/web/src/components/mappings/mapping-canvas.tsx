@@ -93,7 +93,7 @@ import { graphRefs, HANDLE_MIME, type HandleNode } from '../../lib/mappings/hand
 import { CanvasHelp } from './canvas-help';
 import { CanvasLoopForm } from './canvas-loop-form';
 import { useFunctionPalette } from './canvas-palette';
-import { CanvasPane } from './canvas-panes';
+import { CanvasPane, usePaneLayout } from './canvas-panes';
 import { CanvasStepForm } from './canvas-step-form';
 import { CanvasStepList, type Follow } from './canvas-step-list';
 import { FilterEditor } from './filter-editor';
@@ -693,6 +693,8 @@ export function MappingCanvas({
   // through `write`, like a drop on a canvas node.
   const refs = useMemo(() => graphRefs(graph), [graph]);
   const [filterPath, setFilterPath] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const layout = usePaneLayout(area);
   /** The top-level output field node of a field, whose write a pane drop or M joins. */
   const topTarget = (path: string, field: string) =>
     canvas.nodes.find(
@@ -750,6 +752,7 @@ export function MappingCanvas({
             label="Input grammar"
             refs={refs}
             editable={editable}
+            narrow={layout === 'narrow'}
             onSelect={onPaneSelect}
             onMap={(el) => addLine(() => (el.isConnected ? el : null))}
           >
@@ -776,6 +779,7 @@ export function MappingCanvas({
             label="Output grammar"
             refs={refs}
             editable={editable}
+            narrow={layout === 'narrow'}
             onSelect={onPaneSelect}
             onDropHandle={onPaneDrop}
             onMap={(el) => addLine(() => (el.isConnected ? el : null))}
@@ -945,13 +949,16 @@ export function MappingCanvas({
         </div>
       )}
       {palette.palette}
+      {/* WP-854: the panes beside the canvas when the area is wide, else below it (in that order). */}
       <div
+        ref={area}
         className={cn(
           'grid gap-3',
-          panes && 'lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,18rem)]',
+          panes && layout === 'beside' && 'grid-cols-[16rem_minmax(0,1fr)_16rem]',
+          panes && layout === 'below' && 'grid-cols-2',
         )}
       >
-        {panes?.input}
+        {layout === 'beside' && panes?.input}
         {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
         <div
@@ -960,7 +967,10 @@ export function MappingCanvas({
           aria-describedby={`${ids}-hint`}
           onKeyDown={onKeyDown}
           onFocus={onFocus}
-          className="h-[560px] rounded-md border border-border bg-bg"
+          className={cn(
+            'h-[560px] rounded-md border border-border bg-bg',
+            panes && layout === 'below' && 'col-span-2',
+          )}
         >
           <ReactFlow
             nodes={nodes}
@@ -1002,7 +1012,9 @@ export function MappingCanvas({
             {palette.zones}
           </ReactFlow>
         </div>
-        {panes?.output}
+        {layout === 'beside' && panes?.output}
+        {layout !== 'beside' && panes?.input}
+        {layout !== 'beside' && panes?.output}
       </div>
 
       {editable && (

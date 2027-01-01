@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BELOW_MIN, BESIDE_MIN, paneLayout } from '../src/components/mappings/canvas-panes';
 import { MappingCanvas } from '../src/components/mappings/mapping-canvas';
 import type { StudioGrammars } from '../src/lib/mappings/docs';
 import { type CandidateGrammar, resolveSide } from '../src/lib/mappings/grammars';
@@ -303,36 +304,62 @@ describe('WP-854 AC7 the filter editor', () => {
 });
 
 describe('WP-854 AC8 narrow screens', () => {
-  const media = (narrow: boolean) =>
-    vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) =>
-        ({
-          matches: narrow,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+  /** Gives every element `width` px, so the canvas area measures that wide. */
+  const width = (px: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: px,
+      height: 560,
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: px,
+      bottom: 560,
+      toJSON: () => ({}),
+    } as DOMRect);
+  const details = (name: string) =>
+    screen.getByText(name, { selector: 'summary' }).closest('details') as HTMLDetailsElement;
+  const follows = (a: Element, b: Element) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-  it('WP-854 AC8 the panes start closed on a narrow screen and open with their toggle', async () => {
-    media(true);
+  it('WP-854 AC8 with room for one column the panes go below the canvas, closed, and open with their toggle', async () => {
+    width(400);
     render(<MappingCanvas graph={sample} grammars={grammars} onChange={() => {}} />);
-    const toggle = screen.getByText('Input grammar', { selector: 'summary' });
-    const details = toggle.closest('details') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    await userEvent.setup().click(toggle);
-    expect(details.open).toBe(true);
-    const output = screen.getByText('Output grammar', { selector: 'summary' });
-    expect((output.closest('details') as HTMLDetailsElement).open).toBe(false);
+    expect(details('Input grammar').open).toBe(false);
+    expect(details('Output grammar').open).toBe(false);
+    expect(follows(screen.getByTestId('mapping-canvas'), details('Input grammar'))).toBe(true);
+    await userEvent.setup().click(screen.getByText('Input grammar', { selector: 'summary' }));
+    expect(details('Input grammar').open).toBe(true);
+    expect(details('Output grammar').open).toBe(false);
   });
 
-  it('WP-854 AC8 the panes start open on a wide screen', () => {
-    media(false);
+  it('WP-854 AC8 with room for two columns the panes sit below the canvas, input left of output, open', () => {
+    width(700);
     render(<MappingCanvas graph={sample} grammars={grammars} onChange={() => {}} />);
-    for (const name of ['Input grammar', 'Output grammar']) {
-      const summary = screen.getByText(name, { selector: 'summary' });
-      expect((summary.closest('details') as HTMLDetailsElement).open).toBe(true);
-    }
+    const canvas = screen.getByTestId('mapping-canvas');
+    expect(canvas.className).toContain('col-span-2');
+    expect(follows(canvas, details('Input grammar'))).toBe(true);
+    expect(follows(details('Input grammar'), details('Output grammar'))).toBe(true);
+    expect(details('Input grammar').open).toBe(true);
+    expect(details('Output grammar').open).toBe(true);
+  });
+
+  it('WP-854 AC1 AC8 with room for three columns the panes sit beside the canvas, open', () => {
+    width(1200);
+    render(<MappingCanvas graph={sample} grammars={grammars} onChange={() => {}} />);
+    const canvas = screen.getByTestId('mapping-canvas');
+    expect(follows(details('Input grammar'), canvas)).toBe(true);
+    expect(follows(canvas, details('Output grammar'))).toBe(true);
+    expect(details('Input grammar').open).toBe(true);
+    expect(details('Output grammar').open).toBe(true);
+  });
+
+  it('WP-854 AC8 the layout follows the width of the canvas area', () => {
+    expect(paneLayout(0)).toBe('beside');
+    expect(paneLayout(BESIDE_MIN)).toBe('beside');
+    expect(paneLayout(BESIDE_MIN - 1)).toBe('below');
+    expect(paneLayout(BELOW_MIN)).toBe('below');
+    expect(paneLayout(BELOW_MIN - 1)).toBe('narrow');
   });
 });
 

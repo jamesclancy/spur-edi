@@ -221,9 +221,20 @@ test('WP-854 AC10 from an empty mapping, a field dragged from the input pane to 
   await page.goto(studioPath);
   await page.locator('.monaco-editor').first().waitFor();
   await page.getByRole('tab', { name: 'Visual' }).click();
+  await expect(page.getByTestId('mapping-canvas')).toBeVisible({ timeout: 30_000 });
+  // The panes sit beside or below the canvas, as its width allows; where only one column fits
+  // they start closed, so open them by their titles.
+  for (const name of ['Input grammar', 'Output grammar']) {
+    const pane = page
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: name }) });
+    if (!(await pane.evaluate((el) => (el as HTMLDetailsElement).open))) {
+      await pane.locator('summary').click();
+    }
+  }
   const input = page.getByRole('tree', { name: 'Input grammar' });
   const output = page.getByRole('tree', { name: 'Output grammar' });
-  await expect(input).toBeVisible({ timeout: 30_000 });
+  await expect(input).toBeVisible();
   await expect(output).toBeVisible();
   // The output pane marks required fields nothing writes yet.
   await output.locator('[data-key="header"]').click();

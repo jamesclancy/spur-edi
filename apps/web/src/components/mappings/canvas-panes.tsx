@@ -1,26 +1,42 @@
 'use client';
 import { cn, focusRing } from '@spur/ui';
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useState } from 'react';
 import type { SideGrammar } from '../../lib/mappings/docs';
 import type { GraphRef, HandleNode } from '../../lib/mappings/handles';
 import type { Side } from '../../lib/mappings/literals';
 import { GrammarPane } from './grammar-pane';
 
-/** Below this width the panes start closed, so the canvas keeps the screen (WP-854 AC8). */
-export const NARROW_SCREEN = '(max-width: 1023px)';
+/**
+ * Where the panes go for the width the canvas area has (WP-854 AC1, AC8): beside the canvas (input
+ * left, output right) when there is room for all three, below it side by side when there is room
+ * for two, and stacked and closed when there is room for one.
+ */
+export type PaneLayout = 'beside' | 'below' | 'narrow';
 
-/** Whether the screen is narrow; false before layout and on the server. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(false);
+/** Widths (px) of the canvas area at which the panes fit beside, or below side by side. */
+export const BESIDE_MIN = 1100;
+export const BELOW_MIN = 480;
+
+export const paneLayout = (width: number): PaneLayout =>
+  width === 0 || width >= BESIDE_MIN ? 'beside' : width >= BELOW_MIN ? 'below' : 'narrow';
+
+/**
+ * The pane layout for the element `ref` holds, following its width. Without layout (width 0, as
+ * on the server and in tests without layout) the panes go beside the canvas.
+ */
+export function usePaneLayout(ref: RefObject<HTMLElement | null>): PaneLayout {
+  const [layout, setLayout] = useState<PaneLayout>('beside');
   useEffect(() => {
-    const query = globalThis.matchMedia?.(NARROW_SCREEN);
-    if (!query) return;
-    setNarrow(query.matches);
-    const onChange = (e: MediaQueryListEvent) => setNarrow(e.matches);
-    query.addEventListener?.('change', onChange);
-    return () => query.removeEventListener?.('change', onChange);
-  }, []);
-  return narrow;
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setLayout(paneLayout(el.getBoundingClientRect().width));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return layout;
 }
 
 export interface CanvasPaneProps {
@@ -36,11 +52,13 @@ export interface CanvasPaneProps {
   onMap?: (from: HTMLElement) => void;
   /** Shown below the tree, inside the disclosure (the input side's filter editor). */
   children?: ReactNode;
+  /** The panes start closed when only one column fits (WP-854 AC8). */
+  narrow: boolean;
 }
 
 /**
  * A grammar pane beside the canvas (WP-854, section 14 "three panes"): WP-832's tree in a
- * disclosure that starts open on wide screens and closed on narrow ones. Fields drag onto the
+ * disclosure that starts open, or closed when the canvas area has room for one column only. Fields drag onto the
  * canvas, or onto the output pane, when the canvas is editable; M on a tree item maps the fields
  * chosen in the two panes, the keyboard path that needs no drag (REQ-WEB-007, WCAG 2.5.7).
  */
@@ -54,8 +72,8 @@ export function CanvasPane({
   onDropHandle,
   onMap,
   children,
+  narrow,
 }: CanvasPaneProps) {
-  const narrow = useNarrow();
   const [toggled, setToggled] = useState<{ narrow: boolean; open: boolean } | null>(null);
   // A toggle holds until the screen changes between narrow and wide.
   const open = toggled && toggled.narrow === narrow ? toggled.open : !narrow;

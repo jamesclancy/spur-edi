@@ -90,7 +90,9 @@ input pane lets you pick one of the segment's fields and a value, with the code 
 lists, such as `NAD[3035=BY]` for the buyer's NAD. **Apply filter** fills the "Only where" box of
 the next mapping line, so the line reads only the segment with that qualifier.
 
-On a narrow screen the panes start closed, to leave the room for the canvas. Open either one by its
+When the canvas area is wide, the panes sit on either side of the canvas. When it is narrower, as
+on most laptop screens, they sit below the canvas, input on the left and output on the right. When
+only one column fits, they are stacked below the canvas and start closed: open either one by its
 title. Viewers and Operators can browse both panes and read the documentation, but they cannot drag
 fields or map them, and the filter editor is not shown.
 
