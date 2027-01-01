@@ -934,6 +934,16 @@ describe('AC8 no unbacked claim (Q-1092, REQ-WEB-021)', () => {
     expect(checkWording('a.md', text)).toEqual([]);
   });
 
+  it('REQ-WEB-021 WP-911 review a placeholder in a URL does not hide the real host after it', () => {
+    const text = [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the point
+      'https://${tenant}.realcorp.com/api and https://${tenant}.example.com/api',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the point
+      'postgres://${user}@${host}:5432/db',
+    ].join('\n');
+    expect(checkWording('a.md', text).map((f) => f.text)).toEqual(['realcorp.com']);
+  });
+
   it('REQ-WEB-021 AC8 the exceptions file is honoured, by text and optionally by file', () => {
     const dir = fixture(() => {}, {
       'who.md': 'Spur is GA.\n',

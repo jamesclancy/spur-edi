@@ -28,3 +28,14 @@ with no other change.
 
 Published pages are for readers: they name no work package, question or change request id, and say
 nothing about how the guide is built. `test/planned.test.ts` checks both.
+
+## Clean-room scan
+
+`src/clean-room.ts` scans `docs/guide`, `packages/starter-kit` and the test fixtures of the
+EDIFACT directory import and the getting grammars guide (WP-911, ADR-012, Q-1095, Q-1092). It
+fails on an X12 `ST` segment or `transactionSetId` other than the invented sample's (`ZZ1`), on a
+host name outside RFC 2606 or an IPv4 address outside the RFC 5737 documentation ranges, and on a
+release-status phrase. `pnpm verify` runs it through `test/clean-room.test.ts`;
+`pnpm --filter @spur/docs-site clean-room` prints the findings. Allowed exceptions are listed in
+`clean-room-exceptions.yaml`, each with its text, optionally its file, and a reason; an exception
+that matches nothing fails the scan.

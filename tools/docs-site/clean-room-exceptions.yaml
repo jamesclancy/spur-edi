@@ -1,0 +1,35 @@
+# Allowed exceptions to the clean-room scan (WP-911 deliverable 2, src/clean-room.ts): each entry
+# names the exact text found, optionally the file (a name ending in / matches a directory), and the
+# reason it is allowed. An entry that matches nothing fails the scan, so the list stays current.
+exceptions:
+  - text: spur.local
+    file: docs/guide/getting-started.md
+    reason: >-
+      The local stack's seeded sign-in address, admin@spur.local (dev seed); the reader types it
+      as shown. It is the stack's own value, not a real host.
+  # The channel guide's table of address ranges a channel may not reach. These are range starts the
+  # product refuses, quoted so the reader knows what is blocked; none is a host or an example.
+  - text: 0.0.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused range "this network" (0.0.0.0/8), listed as blocked.
+  - text: 127.0.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused loopback range (127.0.0.0/8), listed as blocked.
+  - text: 10.0.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused private range (10.0.0.0/8), listed as blocked.
+  - text: 172.16.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused private range (172.16.0.0/12), listed as blocked.
+  - text: 192.168.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused private range (192.168.0.0/16), listed as blocked.
+  - text: 169.254.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused link-local range (169.254.0.0/16), listed as blocked.
+  - text: 100.64.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused shared address space (100.64.0.0/10), listed as blocked.
+  - text: 224.0.0.0
+    file: docs/guide/channels/index.md
+    reason: Refused multicast range (224.0.0.0/4), listed as blocked.

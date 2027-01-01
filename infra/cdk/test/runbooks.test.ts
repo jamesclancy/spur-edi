@@ -16,6 +16,7 @@ const NON_ALARM_RUNBOOKS: Readonly<Record<string, string>> = {
   'deploy.md': 'WP-606: the tag-to-staging-to-prod deploy and migrate procedure',
   'g6-verification.md': 'WP-608c: the G6 checklist of steps that need a real account (Q-690)',
   'g7-verification.md': 'WP-838: the G7 steps a person runs, on staging and outside CI',
+  'g8-verification.md': 'WP-911: the G8 steps a person runs, the timed tutorial among them',
   'control-number-gaps.md': 'WP-715: finding and closing gaps in partner control numbers',
 };
 
