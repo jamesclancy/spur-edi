@@ -598,6 +598,21 @@ const PALETTE: WrapSpec[] = [
   { fn: 'state.get', ns: 'palette' },
 ];
 
+/**
+ * The generated statements, plus writes of several fields, so a wrap that changed another field
+ * of the target write would show (review of #53).
+ */
+const PALETTE_MENU: string[][] = [
+  ...MENU,
+  ["out.set('header', { a: inn.value('BGM', '1004'), b: 'N', c: p ?? 'N' });"],
+  [
+    "for (const gN of inn.all('SG25')) {",
+    "  out.add('lines', { n: gN.get('x') ?? 'N', m: 'N', o: q ?? gN.get('x') });",
+    '}',
+  ],
+];
+const PALETTE_ITEMS = PALETTE_MENU.map((_, i) => i);
+
 interface PaletteTarget {
   at: StepPath;
   field?: string;
@@ -629,6 +644,43 @@ function paletteTargets(graph: MappingGraph): PaletteTarget[] {
   return out;
 }
 
+/**
+ * A step without its spans and with the palette target's value replaced by a marker: the value of
+ * output field `field` in its write (a flat key, or `head.sub` in a nested object), else the
+ * value a variable binds.
+ */
+function withoutTarget(step: Step | undefined, field: string | undefined): unknown {
+  if (!step) throw new Error('no target step');
+  const { span: _span, layout: _layout, ...rest } = step;
+  const marker: Expr = { kind: 'lit', value: '<target>' };
+  type Obj = Extract<Expr, { kind: 'object' }>;
+  const mark = (o: Obj, key: string): Obj => {
+    if (o.fields.some((f) => f.key === key)) {
+      const i = o.fields.findLastIndex((f) => f.key === key);
+      return { ...o, fields: o.fields.map((f, n) => (n === i ? { key, value: marker } : f)) };
+    }
+    const dot = key.indexOf('.');
+    if (dot < 0) throw new Error(`the write has no field ${key}`);
+    const head = key.slice(0, dot);
+    const i = o.fields.findLastIndex((f) => f.key === head);
+    const inner = o.fields[i]?.value;
+    if (inner?.kind !== 'object') throw new Error(`the write has no field ${key}`);
+    const value = mark(inner, key.slice(dot + 1));
+    return { ...o, fields: o.fields.map((f, n) => (n === i ? { key: head, value } : f)) };
+  };
+  if (field === undefined) {
+    if (rest.kind !== 'bind') throw new Error('a variable target is not a binding');
+    return { ...rest, value: marker };
+  }
+  const write = rest.kind === 'effect' ? rest.expr : rest.kind === 'bind' ? rest.value : null;
+  if (write?.kind !== 'call' || write.args[1]?.kind !== 'object') {
+    throw new Error('the target step is not a write with fields');
+  }
+  const args = [write.args[0], mark(write.args[1], field), ...write.args.slice(2)];
+  const call = { ...write, args };
+  return rest.kind === 'effect' ? { ...rest, expr: call } : { ...rest, value: call };
+}
+
 describe('WP-923 AC5 a palette drop changes only the target step', () => {
   it(
     `WP-923 AC5 REQ-WEB-023 any function on any offered edge or field compiles, round-trips and keeps every other step (${dragRuns} cases)`,
@@ -636,16 +688,17 @@ describe('WP-923 AC5 a palette drop changes only the target step', () => {
       const tally = { wrapped: 0, counters: 0, edges: 0, variables: 0 };
       await fc.assert(
         fc.asyncProperty(
-          fc.array(fc.constantFrom(...MENU_ITEMS), { minLength: 1, maxLength: 6 }),
+          fc.array(fc.constantFrom(...PALETTE_ITEMS), { minLength: 1, maxLength: 6 }),
           fc.nat(PALETTE.length - 1),
           fc.nat(),
           async (picks, pickFn, pickTarget) => {
-            const source = script(picks.map((i) => MENU[i] as string[]));
+            const source = script(picks.map((i) => PALETTE_MENU[i] as string[]));
             const graph = parseMapping(source);
             if (isParseFailure(graph)) throw new Error(graph.reason);
             const fn = PALETTE[pickFn] as WrapSpec;
             let edited: MappingGraph;
             let at: StepPath;
+            let field: string | undefined;
             if (fn.fn === 'counters.next') {
               // Dropped on an output field only: it becomes (replaces) the field's value.
               const fields = mappedFields(graph);
@@ -663,6 +716,7 @@ describe('WP-923 AC5 a palette drop changes only the target step', () => {
               if (isEditFailure(result)) throw new Error(`refused: ${result.reason}`);
               edited = result;
               at = t.at;
+              field = t.field;
               tally.counters += 1;
             } else {
               // Only the targets the canvas offers as allowed: those wrapInput accepts.
@@ -675,6 +729,7 @@ describe('WP-923 AC5 a palette drop changes only the target step', () => {
                 throw new Error(`an offered drop was refused: ${result.reason}`);
               edited = result;
               at = t.at;
+              field = t.field;
               if (t.source.length > 0) tally.edges += 1;
               if (t.field === undefined) tally.variables += 1;
             }
@@ -691,6 +746,11 @@ describe('WP-923 AC5 a palette drop changes only the target step', () => {
             expect(cut(printed, stepAt(again, at))).toBe(cut(source, stepAt(graph, at)));
             expect(listSteps(again).map((s) => s.at.join('.'))).toEqual(
               listSteps(graph).map((s) => s.at.join('.')),
+            );
+            // Inside the target step only the target field (or the variable's value) changed:
+            // the step's other fields, its record path and its kind are as they were.
+            expect(withoutTarget(stepAt(again, at), field)).toEqual(
+              withoutTarget(stepAt(graph, at), field),
             );
             tally.wrapped += 1;
           },

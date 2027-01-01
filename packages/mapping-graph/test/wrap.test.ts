@@ -201,6 +201,25 @@ describe('WP-923 AC2 an edge drop wraps exactly its input, a field drop the whol
     );
   });
 
+  it("WP-923 AC2 a date or decimal format result may be missing, so a text input gets ?? ''", () => {
+    const before = graphOf(
+      mapping(`    const out = ctx.newDoc();
+    const d = ctx.fmt.date(inn.value('DTM', 'C507.2380'), 'CCYYMMDD', 'ISO');
+    const m = ctx.fmt.decimal(inn.value('MOA', 'C516.5004'), 2);
+    return out;`),
+    );
+    expect(one(wrappedValue(before, { at: [1], fn: FNS['fmt.pad'] as WrapSpec }) as Expr)).toBe(
+      "ctx.fmt.pad(ctx.fmt.date(inn.value('DTM', 'C507.2380'), 'CCYYMMDD', 'ISO') ?? '', 10, '0')",
+    );
+    expect(
+      one(wrappedValue(before, { at: [2], fn: FNS['codes.lookup'] as WrapSpec }) as Expr),
+    ).toBe("ctx.codes.lookup('units', ctx.fmt.decimal(inn.value('MOA', 'C516.5004'), 2) ?? '')");
+    // fmt.date takes a value that may be missing as it is.
+    expect(one(wrappedValue(before, { at: [2], fn: FNS['fmt.date'] as WrapSpec }) as Expr)).toBe(
+      "ctx.fmt.date(ctx.fmt.decimal(inn.value('MOA', 'C516.5004'), 2), 'CCYYMMDD', 'ISO')",
+    );
+  });
+
   it('WP-923 AC2 refusals say why: no field, a composite, a bad edge, a return, settings', () => {
     const before = g();
     expect(refused(wrapInput(before, { at: [2], field: 'z', fn: 'fmt.date' }))).toBe(
