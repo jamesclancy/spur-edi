@@ -19,17 +19,20 @@ parts:
       - image:
           light: shots/trace-light.png
           dark: shots/trace-dark.png
-          alt: "The trace of the kit order KN-1001: its lineage from the received CSV file kit-orders.csv to
+          alt:
+            "The trace of the kit order KN-1001: its lineage from the received CSV file kit-orders.csv to
             the delivered JSON file KN-1001.json."
       - image:
           light: shots/visual-mapper-light.png
           dark: shots/visual-mapper-dark.png
-          alt: "The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as
+          alt:
+            "The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as
             nodes on a canvas."
       - image:
           light: shots/grammar-tree-light.png
           dark: shots/grammar-tree-dark.png
-          alt: The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its
+          alt:
+            The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its
             structure shown as a tree.
       - image:
           light: shots/outbound-light.png
@@ -39,12 +42,14 @@ parts:
       - image:
           light: shots/route-form-light.png
           dark: shots/route-form-dark.png
-          alt: "The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and
+          alt:
+            "The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and
             fixed partners, and its outbound leg."
       - image:
           light: shots/documents-search-light.png
           dark: shots/documents-search-dark.png
-          alt: The Documents list filtered by the business reference KN-1001, showing the kit order with that
+          alt:
+            The Documents list filtered by the business reference KN-1001, showing the kit order with that
             reference.
       - clip:
           file: clips/build-route.webm
