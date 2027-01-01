@@ -8,6 +8,7 @@ import {
 } from '../../../tools/docs-site/src/landing/shots-manifest.ts';
 import { png, webm } from '../../../tools/docs-site/test/landing/bytes.ts';
 import {
+  ciRefusal,
   hostsIn,
   inventedDataProblems,
   isReservedHost,
@@ -311,6 +312,7 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     ]),
     kitVersion: '1',
     commit: 'b'.repeat(40),
+    capturedAt: '2027-01-01T08:27:00.000Z',
   };
 
   it('REQ-WEB-020 WP-1002 AC1 the manifest lists every file in a stable order with its metadata', () => {
@@ -334,6 +336,7 @@ describe('WP-1002 deliverable 4: the manifest', () => {
       role: 'admin',
       kitVersion: '1',
       commit: 'b'.repeat(40),
+      capturedAt: '2027-01-01T08:27:00.000Z',
       alt: SHOTS.find((s) => s.id === 'outbound')?.alt,
     });
     expect(first?.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -375,5 +378,14 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     expect(() => buildManifest({ ...input, durations: new Map() })).toThrow(
       'clip build-route has no duration',
     );
+  });
+});
+
+describe('WP-1002 Q-1218 the capture runs locally only', () => {
+  it('REQ-WEB-020 WP-1002 Q-1218 the capture refuses to start when CI or GITHUB_ACTIONS is set', () => {
+    expect(ciRefusal({})).toBeUndefined();
+    expect(ciRefusal({ CI: '' })).toBeUndefined();
+    expect(ciRefusal({ CI: 'true' })).toMatch(/runs locally only \(CI is set\)/);
+    expect(ciRefusal({ GITHUB_ACTIONS: 'true' })).toMatch(/GITHUB_ACTIONS is set/);
   });
 });

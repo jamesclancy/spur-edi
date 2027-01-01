@@ -133,6 +133,8 @@ export interface ManifestInput {
   durations: ReadonlyMap<string, number>;
   kitVersion: string;
   commit: string;
+  /** When the capture took the set (ISO 8601, UTC). */
+  capturedAt: string;
 }
 
 /**
@@ -150,7 +152,7 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
     if (clip === undefined) throw new Error(`no clip ${id} in the clip list`);
     return clip;
   };
-  const meta = { kitVersion: input.kitVersion, commit: input.commit };
+  const meta = { kitVersion: input.kitVersion, commit: input.commit, capturedAt: input.capturedAt };
   const images = [...input.images]
     .sort((a, b) => a.id.localeCompare(b.id) || THEME_ORDER[a.theme] - THEME_ORDER[b.theme])
     .map((image) => {

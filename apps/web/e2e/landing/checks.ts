@@ -237,3 +237,13 @@ export function kitSources(packageDir: string): Omit<InventedInput, 'texts'> {
     );
   return { content, samples };
 }
+
+/**
+ * SPEC-Q-1218 (answered): the capture runs locally, with `pnpm landing:shots`. The reason it
+ * refuses to start in `env` (a CI environment), or undefined when it may run.
+ */
+export function ciRefusal(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const set = ['CI', 'GITHUB_ACTIONS'].filter((name) => (env[name] ?? '') !== '');
+  if (set.length === 0) return undefined;
+  return `the landing capture runs locally only (${set.join(', ')} is set); run pnpm landing:shots on your machine`;
+}

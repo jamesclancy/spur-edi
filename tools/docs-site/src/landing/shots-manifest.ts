@@ -37,7 +37,9 @@ const common = {
   viewport: z.strictObject({ width: z.int().positive(), height: z.int().positive() }),
   role: z.enum(SHOT_ROLES),
   kitVersion: text,
+  /** Provenance: the commit the script ran from and when it took the set, in UTC. */
   commit: z.string().regex(/^[0-9a-f]{40}$/, { message: 'a full git commit id' }),
+  capturedAt: z.iso.datetime({ message: 'a UTC time such as 2027-01-01T08:27:00Z' }),
   bytes: size,
   sha256: hex64,
 };

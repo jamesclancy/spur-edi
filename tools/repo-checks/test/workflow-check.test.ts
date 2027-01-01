@@ -456,4 +456,23 @@ describe('workflow check (WP-606 deliverable 7)', () => {
       ).toContainEqual(expect.stringMatching(new RegExp(`job ${id}.*fetch-depth`)));
     },
   );
+
+  it.each([
+    ['pnpm landing:shots', 'landing:shots'],
+    ['node apps/web/e2e/landing/shots.ts', 'e2e/landing/shots'],
+    [
+      'pnpm --filter @spur/web exec playwright test e2e/landing/capture.spec.ts',
+      'e2e/landing/capture',
+    ],
+    [
+      'pnpm exec playwright test --config playwright.landing.config.ts',
+      'playwright.landing.config',
+    ],
+    ['E2E_STACK_CONFIG=other.config.ts pnpm test:e2e:stack', 'E2E_STACK_CONFIG'],
+  ])('WP-1002 Q-1218 a workflow that runs the landing capture fails: %s', (run, found) => {
+    const problems = added(withText('ci.yml', 'run: pnpm test:e2e:stack', `run: ${run}`));
+    expect(problems).toContainEqual(
+      `ci.yml: runs the landing capture (${found}); it runs locally only (Q-1218)`,
+    );
+  });
 });

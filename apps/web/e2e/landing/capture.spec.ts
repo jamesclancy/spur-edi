@@ -395,11 +395,12 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
 }) => {
   await mkdir(join(STAGE, 'shots'), { recursive: true });
   await mkdir(join(STAGE, 'clips'), { recursive: true });
-  // SPEC-Q-1217: the stack has no clock override; times on screen are the capture's, in UTC.
+  // SPEC-Q-1217 (answered): no clock override; the real capture time shows on screen, in UTC.
   const context = await browser.newContext({ timezoneId: 'UTC', locale: 'en-US' });
   const page = await context.newPage();
   await passPresignedRequests(page);
   const records: Record_[] = [];
+  let capturedAt = '';
 
   await test.step('a fresh tenant with an invented name, its admin signed in', async () => {
     const first = await createTenant();
@@ -464,6 +465,7 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
   });
 
   await test.step('photograph each shot in both themes', async () => {
+    capturedAt = new Date().toISOString();
     for (const shot of SHOTS)
       for (const theme of shot.themes) await takeShot(page, shot, theme, records);
   });
@@ -480,5 +482,8 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
   });
 
   await context.close();
-  await writeFile(join(STAGE, 'capture.json'), `${JSON.stringify(records, null, 2)}\n`);
+  await writeFile(
+    join(STAGE, 'capture.json'),
+    `${JSON.stringify({ capturedAt, records }, null, 2)}\n`,
+  );
 });

@@ -9,7 +9,8 @@
 //  4. strips each PNG to the chunks that draw it, checks every image and clip against the budget
 //     (Q-1162) and the clip rules (Q-1161), and only then replaces `<out>/shots` and `<out>/clips`
 //     and writes `<out>/shots/manifest.json`. On any problem it writes nothing.
-// Rerun it after a change to any screen in the shot list (docs/landing/README.md).
+// Rerun it after a change to any screen in the shot list (docs/landing/README.md). It runs locally
+// only: it refuses to start the capture when CI or GITHUB_ACTIONS is set (Q-1218).
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ import {
   kitContent,
 } from '../../../../packages/starter-kit/src/index.ts';
 import { SHOTS_MANIFEST } from '../../../../tools/docs-site/src/landing/shots-manifest.ts';
-import { inventedDataProblems, kitSources, listProblems, listTexts } from './checks.ts';
+import { ciRefusal, inventedDataProblems, kitSources, listProblems, listTexts } from './checks.ts';
 import {
   buildManifest,
   type CapturedClip,
@@ -80,6 +81,9 @@ if (values.check === true) {
   );
   process.exit(0);
 }
+// SPEC-Q-1218 (answered): the capture runs locally only; --check above captures nothing.
+const refusal = ciRefusal(process.env);
+if (refusal !== undefined) fail([refusal]);
 
 // 2. The kit bundle, with its localdir folders under kitRoot.
 const zip = join(work, 'spur-starter-kit.zip');
@@ -108,16 +112,19 @@ const code = await new Promise<number>((resolve) => {
 if (code !== 0) fail([`the capture failed (exit ${code}); nothing was written`]);
 
 // 4. Check, strip and write.
-const records = z
-  .array(
-    z.strictObject({
-      kind: z.enum(['image', 'clip']),
-      id: z.string(),
-      theme: z.enum(['light', 'dark']).optional(),
-      file: z.string(),
-      poster: z.string().optional(),
-    }),
-  )
+const { capturedAt, records } = z
+  .strictObject({
+    capturedAt: z.iso.datetime(),
+    records: z.array(
+      z.strictObject({
+        kind: z.enum(['image', 'clip']),
+        id: z.string(),
+        theme: z.enum(['light', 'dark']).optional(),
+        file: z.string(),
+        poster: z.string().optional(),
+      }),
+    ),
+  })
   .parse(JSON.parse(readFileSync(join(stage, 'capture.json'), 'utf8')));
 
 const problems: string[] = [];
@@ -166,6 +173,7 @@ const manifest = buildManifest({
   durations,
   kitVersion: KIT_VERSION,
   commit,
+  capturedAt,
 });
 for (const dir of ['shots', 'clips']) {
   rmSync(join(out, dir), { recursive: true, force: true });

@@ -123,6 +123,20 @@ function checkPins(file: WorkflowFile): string[] {
   return problems;
 }
 
+/**
+ * The landing capture (WP-1002, Q-1218) runs locally only, with `pnpm landing:shots`: no workflow
+ * may name its script, its Playwright config or spec, or the stack runner's config switch.
+ */
+const LANDING_CAPTURE =
+  /landing:shots|e2e\/landing\/(?:shots|capture)|capture\.spec|playwright\.landing\.config|E2E_STACK_CONFIG|LANDING_SHOTS_/;
+
+function checkLandingCapture(file: WorkflowFile): string[] {
+  const found = LANDING_CAPTURE.exec(file.text);
+  return found === null
+    ? []
+    : [`${file.name}: runs the landing capture (${found[0]}); it runs locally only (Q-1218)`];
+}
+
 /** Rules for every workflow (Q-690, AC8). */
 function checkAnyWorkflow(file: WorkflowFile, workflow: Workflow): string[] {
   const problems: string[] = [];
@@ -359,7 +373,11 @@ export function checkWorkflows(files: readonly WorkflowFile[]): string[] {
       problems.push(`${file.name}: not a workflow (YAML with on and jobs)`);
       continue;
     }
-    problems.push(...checkPins(file), ...checkAnyWorkflow(file, workflow));
+    problems.push(
+      ...checkPins(file),
+      ...checkAnyWorkflow(file, workflow),
+      ...checkLandingCapture(file),
+    );
     if (file.name === DEPLOY_WORKFLOW) {
       deploy = true;
       problems.push(...checkDeployWorkflow(file, workflow));
