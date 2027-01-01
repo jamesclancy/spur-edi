@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createGrammarsRepository, withTenant } from '@spur/db';
 import { codeList, codeListEntry, grammar } from '@spur/db/schema';
+import { generateDirectory } from '@spur/edifact-directory';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { configPublisher } from '../src/sources/config-shared.ts';
@@ -794,6 +796,92 @@ describe('AC12 REQ-SEC-001 cross-tenant', () => {
     expect(imp.body.data.importCodeListCsv.errors).toEqual([
       expect.objectContaining({ field: ['uploadKey'], code: 'FIELD_INVALID' }),
     ]);
+  });
+});
+
+/**
+ * One message of the shared parser's invented D.96A-style fixture, as the console's directory
+ * import saves it (WP-918): the grammar body and the code lists it names. No UNECE text (Q-1095).
+ */
+function inventedEdifactImport(messageType: string) {
+  const folder = new URL(
+    '../../../packages/edifact-directory/test/fixtures/d96a/',
+    import.meta.url,
+  );
+  const members = Object.fromEntries(
+    readdirSync(folder)
+      .filter((f) => f.endsWith('.txt'))
+      .map((f) => [f.slice(0, -'.txt'.length), readFileSync(new URL(f, folder), 'utf8')]),
+  );
+  const pack = generateDirectory(members);
+  const body = JSON.parse(pack.files.get(`${messageType}.json`) ?? 'null') as Record<
+    string,
+    unknown
+  >;
+  const codes = new Set(JSON.stringify(body).match(/edifact_\w+/g) ?? []);
+  const lists = [...codes].sort().map(
+    (code) =>
+      JSON.parse(pack.files.get(`codes/${code}.json`) ?? 'null') as {
+        code: string;
+        name: string;
+        columns: string[];
+        entries: Record<string, Record<string, string>>;
+      },
+  );
+  return { body, lists };
+}
+
+describe('WP-918 AC2 Q-1095 a console EDIFACT directory import stays in its tenant', () => {
+  it('WP-918 AC2 Q-1095 the draft and code lists saved in acme are not seen by globex', async () => {
+    const { body, lists } = inventedEdifactImport('ZZMINI_D96A');
+    const saved = await saveDraft({ editype: 'EDIFACT', messageType: 'ZZMINI_D96A', body });
+    expect(saved.errors).toEqual([]);
+    expect(saved.grammar).toMatchObject({ shared: false, status: 'DRAFT' });
+    const dev = await as('developer');
+    const listIds: string[] = [];
+    for (const list of lists) {
+      const input = {
+        code: list.code,
+        name: list.name,
+        columns: list.columns,
+        entries: Object.entries(list.entries).map(([key, values]) => ({ key, values })),
+      };
+      const r = await gql(yoga, UPSERT_LIST, dev, { input });
+      expect(r.body.data.upsertCodeList.errors).toEqual([]);
+      listIds.push(r.body.data.upsertCodeList.codeList.id);
+    }
+    expect(listIds).toHaveLength(lists.length);
+
+    const [row] = await rows(
+      T.acme,
+      sql`select tenant_id from grammar where id = ${saved.grammar.id}`,
+    );
+    expect(row?.tenant_id).toBe(T.acme);
+
+    const other = await as('viewer', 'globex');
+    const g = await gql(yoga, `query ($id: ID!) { grammar(id: $id) { id } }`, other, {
+      id: saved.grammar.id,
+    });
+    expect(g.body.data.grammar).toBeNull();
+    const all = await gql(
+      yoga,
+      `{ grammars(includeArchived: true) { id messageType } codeLists(includeArchived: true) { id code } }`,
+      other,
+    );
+    expect(all.body.errors).toBeUndefined();
+    expect(
+      all.body.data.grammars.filter(
+        (x: { messageType: string }) => x.messageType === 'ZZMINI_D96A',
+      ),
+    ).toEqual([]);
+    const otherLists = all.body.data.codeLists as { id: string; code: string }[];
+    expect(
+      otherLists.filter((l) => listIds.includes(l.id) || l.code.startsWith('edifact_')),
+    ).toEqual([]);
+    for (const id of listIds) {
+      const list = await gql(yoga, `query ($id: ID!) { codeList(id: $id) { id } }`, other, { id });
+      expect(list.body.data.codeList).toBeNull();
+    }
   });
 });
 
