@@ -264,3 +264,63 @@ test('WP-854 AC10 from an empty mapping, a field dragged from the input pane to 
     }),
   ).toHaveCount(1);
 });
+
+test('WP-854 AC5 from an empty mapping, select in each pane and press M; the line shows in the Code tab', async ({
+  page,
+}) => {
+  test.slow();
+  await mockStudio(page, EMPTY_MAPPING);
+  await page.goto(studioPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  await page.getByRole('tab', { name: 'Visual' }).click();
+  const input = page.getByRole('tree', { name: 'Input grammar' });
+  const output = page.getByRole('tree', { name: 'Output grammar' });
+  await expect(input).toBeVisible({ timeout: 30_000 });
+  const status = page.getByRole('region', { name: 'Mapping canvas' }).locator('p[role="status"]');
+  await input.locator('[data-key="BGM"]').focus();
+  await page.keyboard.press('Enter');
+  await input.locator('[data-key="BGM#1004"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText('Chose BGM · 1004 as the input field.');
+  await output.locator('[data-key="header"]').focus();
+  await page.keyboard.press('Enter');
+  await output.locator('[data-key="header#orderNumber"]').focus();
+  await page.keyboard.press('Space');
+  await expect(status).toHaveText(
+    'Chose header · orderNumber as the output field. Press M to map.',
+  );
+  await page.keyboard.press('m');
+  await expect(status).toHaveText('Added a mapping line from BGM · 1004 to header · orderNumber.');
+  await page.getByRole('tab', { name: 'Code' }).click();
+  await expect(
+    page.getByTestId('mapping-code').locator('.view-line').filter({
+      hasText: "orderNumber: inn.value('BGM', '1004')",
+    }),
+  ).toHaveCount(1);
+});
+
+for (const width of [1280, 1920]) {
+  test(`WP-854 AC1 at ${width} px the grammar panes sit beside the canvas, input left, output right`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width, height: 900 });
+    await openVisual(page);
+    const box = async (name: string) => {
+      const b = await page.getByRole('region', { name }).boundingBox();
+      if (!b) throw new Error(`no ${name}`);
+      return b;
+    };
+    const input = await box('Input grammar pane');
+    const output = await box('Output grammar pane');
+    const canvas = await page.getByTestId('mapping-canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    // Side by side, on the canvas's row: the input pane ends before it and the output pane starts
+    // after it, and both panes start beside the canvas, not below it.
+    expect(input.x + input.width).toBeLessThanOrEqual(canvas.x);
+    expect(output.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
+    expect(input.y).toBeLessThan(canvas.y + canvas.height);
+    expect(output.y).toBeLessThan(canvas.y + canvas.height);
+    expect(canvas.width).toBeGreaterThan(400);
+  });
+}

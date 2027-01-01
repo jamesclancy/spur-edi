@@ -972,7 +972,7 @@ export function MappingCanvas({
         ref={area}
         className={cn(
           'grid gap-3',
-          panes && layout === 'beside' && 'grid-cols-[16rem_minmax(0,1fr)_16rem]',
+          panes && layout === 'beside' && 'grid-cols-[14rem_minmax(0,1fr)_14rem]',
           panes && layout === 'below' && 'grid-cols-2',
         )}
       >

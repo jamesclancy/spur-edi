@@ -184,6 +184,10 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
   const [cleanText, setCleanText] = useState(text);
   const [tab, setTab] = useState<'code' | 'visual'>('code');
   const [visualOpened, setVisualOpened] = useState(false);
+  // WP-854: while the Visual tab shows, the mapping takes the full width, so the grammar panes fit
+  // beside the canvas; the test cases and output move below it unless the user keeps them beside.
+  const [sideColumns, setSideColumns] = useState(false);
+  const roomy = tab === 'visual' && !sideColumns;
   const [compileMarkers, setCompileMarkers] = useState<EditorMarker[]>([]);
   const [saveErrors, setSaveErrors] = useState<UserErrorLike[]>([]);
   const [report, setReport] = useState<{ report: Report; source: string } | null>(null);
@@ -439,7 +443,14 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
           </div>
         )}
       </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(14rem,1fr)_minmax(0,2.5fr)_minmax(14rem,1.5fr)]">
+      <div
+        className={cn(
+          'mt-4 grid gap-4',
+          roomy
+            ? 'xl:grid-cols-2'
+            : 'xl:grid-cols-[minmax(14rem,1fr)_minmax(0,2.5fr)_minmax(14rem,1.5fr)]',
+        )}
+      >
         <section aria-labelledby="mapping-cases-h" className="min-w-0 resize-x overflow-auto">
           <h2 id="mapping-cases-h" className="text-lg font-semibold">
             Test cases
@@ -514,12 +525,25 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
             onRetryFiles={() => void files.refetch()}
           />
         </section>
-        <section aria-labelledby="mapping-code-h" className="flex min-w-0 flex-col gap-2">
+        <section
+          aria-labelledby="mapping-code-h"
+          className={cn('flex min-w-0 flex-col gap-2', roomy && 'order-first xl:col-span-2')}
+        >
           <div className="flex flex-wrap items-baseline gap-3">
             <h2 id="mapping-code-h" className="text-lg font-semibold">
               Mapping
             </h2>
             {unsaved && <span className="text-sm text-fg-muted">Unsaved changes</span>}
+            {tab === 'visual' && (
+              <Button
+                variant="secondary"
+                className="ml-auto px-2 py-0.5 text-sm"
+                aria-pressed={sideColumns}
+                onClick={() => setSideColumns((v) => !v)}
+              >
+                Test cases and output beside the canvas
+              </Button>
+            )}
           </div>
           {/* WP-835: Code and Visual over one draft; both stay mounted, so neither loses state. */}
           <TabsRoot

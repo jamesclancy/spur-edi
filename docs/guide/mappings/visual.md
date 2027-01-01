@@ -76,9 +76,14 @@ a field the script has never touched. In a new, empty mapping, the panes are whe
   written". The marker clears as soon as a mapping line writes the field.
 
 **Dragging a field.** Drag a field from the input pane onto an output field on the canvas, or onto a
-field in the output pane, to add a mapping line. Dropping on an output pane field adds the value to
-the step that already writes that record, if there is one, or adds a new step. A field that a step
-already sets asks first, as described in "Dropping on a mapped field" below.
+field in the output pane, to add a mapping line. A drop on an output pane field goes where a drop on
+that field's node on the canvas would go: into the step that sets it, even inside a loop such as
+`for each SG25`. A field no step sets yet joins the step that writes its record, if there is one
+(in a loop, that loop's step), or gets a new step. A field that a step already sets asks first, as
+described in "Dropping on a mapped field" below. When a field, or the record of an unset field, is
+written in more than one step, the pane cannot tell which one you mean: the drop is refused, and
+the status line says to drop on the field's node on the canvas, or to choose where in the **Add a
+mapping line** form.
 
 **Without dragging.** Select a field in the input pane (click it, or press Enter or Space on it),
 then select an output field in the output pane, and press `M` in either pane. This maps the two
@@ -88,10 +93,15 @@ also fill in.
 **Filtering the input.** When you select an input segment or field, the **Filter** editor below the
 input pane lets you pick one of the segment's fields and a value, with the code meanings the grammar
 lists, such as `NAD[3035=BY]` for the buyer's NAD. **Apply filter** fills the "Only where" box of
-the next mapping line, so the line reads only the segment with that qualifier.
+the next mapping line, so the line reads only the segment with that qualifier. The filter stays when
+you then select a field of that segment as the input field, and is cleared when you select a field
+of another segment.
 
-When the canvas area is wide, the panes sit on either side of the canvas. When it is narrower, as
-on most laptop screens, they sit below the canvas, input on the left and output on the right. When
+While the Visual tab is open, the mapping takes the studio's full width and the test cases and
+output move below it, so the panes sit on either side of the canvas on laptop and desktop screens.
+**Test cases and output beside the canvas**, next to the Mapping heading, puts those columns back
+beside the mapping; press it again to give the canvas the room. When the canvas area is too narrow
+for three columns, the panes sit below the canvas, input on the left and output on the right. When
 only one column fits, they are stacked below the canvas and start closed: open either one by its
 title. Viewers and Operators can browse both panes and read the documentation, but they cannot drag
 fields or map them, and the filter editor is not shown.

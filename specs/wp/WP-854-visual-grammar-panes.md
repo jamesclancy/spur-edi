@@ -28,24 +28,29 @@ is reachable from the input pane, and the panes collapse on narrow screens.
    (used paths and required markers).
 2. Drops: an input pane field dropped on an output field node of the canvas (as today) or on an
    output field of the output pane adds a mapping line through `write` (WP-922 dialog when mapped).
-   A pane drop joins the top-level write of that field's step when the canvas has one, else adds a
-   top-level write.
+   A pane drop goes where a drop on the field's canvas node would (its top-level node, else its
+   only node, inside a loop); an unset field joins the one write of its record, in a loop if only a
+   loop writes it, else a new top-level write; a field or record set in more than one step is
+   refused with a message naming the canvas node or the form. M after selecting in the panes uses
+   the same scope.
 3. Keyboard: selecting a field in the input pane chooses the input field, selecting one in the output
    pane chooses the output field, and M in either pane maps them (the map command's path).
 4. Read-only mode (no `onChange`): the panes are shown for browsing, with no drag handles and no drop
    targets.
 5. The filter editor opens below the input pane for the selected input segment or field; "Apply
    filter" fills the "Only where" filter of the next mapping line.
-6. Each pane is a disclosure. The layout follows the canvas area's width (the studio's middle column,
-   not the screen): beside the canvas from 1,100 px, below it side by side (input left, output
-   right) from 480 px, and stacked below it, starting closed, under 480 px.
+6. Each pane is a disclosure. While the Visual tab is open the studio's mapping column takes the full
+   width, with the test cases and output below it and a toggle to keep them beside it. The layout
+   follows the canvas area's width: beside the canvas (14 rem panes) from 880 px, so at 1280 px
+   and 1920 px screens; below it side by side (input left, output right) from 480 px; stacked
+   below it, starting closed, under 480 px.
 7. `docs/guide/mappings/visual.md` describes the panes, dragging from them, the keyboard path and the
    filter editor.
 
 ## Acceptance criteria
 - [ ] AC1 The Visual tab shows the input pane before (left of) the canvas and the output pane after
-  (right of) it when the canvas area is wide, built from the studio's grammars (component test;
-  REQ-WEB-015, section 14).
+  (right of) it on 1280 px and 1920 px screens, built from the studio's grammars (component and
+  Playwright tests; REQ-WEB-015, section 14).
 - [ ] AC2 Dragging an input pane field onto a canvas output field, or onto an output pane field, adds
   a write step through the same edit path; a mapped field opens WP-922's replace-or-combine dialog
   first (component tests; REQ-WEB-024).
@@ -72,7 +77,7 @@ Component tests in `apps/web/test/mapping-visual-panes.test.tsx`; a Playwright t
 
 ## Out of scope
 Changes to the panes' tree behaviour, the filter editor's syntax, the canvas's edit operations or
-the graph library; pane drops inside a loop scope other than through an existing canvas node.
+the graph library.
 
 ## Frozen contracts
 None.

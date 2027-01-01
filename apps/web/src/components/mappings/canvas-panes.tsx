@@ -14,7 +14,7 @@ import { GrammarPane } from './grammar-pane';
 export type PaneLayout = 'beside' | 'below' | 'narrow';
 
 /** Widths (px) of the canvas area at which the panes fit beside, or below side by side. */
-export const BESIDE_MIN = 1100;
+export const BESIDE_MIN = 880;
 export const BELOW_MIN = 480;
 
 export const paneLayout = (width: number): PaneLayout =>

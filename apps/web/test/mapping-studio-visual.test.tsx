@@ -666,3 +666,27 @@ describe('WP-924b movable nodes in the studio', () => {
     expect(drawnAt()).not.toEqual(computed);
   });
 });
+
+describe('WP-854 room for the grammar panes', () => {
+  it('WP-854 AC1 REQ-WEB-015 the Visual tab gives the mapping the full width, test cases and output below; a toggle puts them back', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    const section = screen.getByRole('region', { name: 'Mapping' });
+    const name = 'Test cases and output beside the canvas';
+    expect(section.className).not.toContain('xl:col-span-2');
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    await openVisual(user);
+    expect(section.className).toContain('xl:col-span-2');
+    expect(section.className).toContain('order-first');
+    const toggle = screen.getByRole('button', { name });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await user.click(toggle);
+    expect(section.className).not.toContain('xl:col-span-2');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    await user.click(toggle);
+    expect(section.className).toContain('xl:col-span-2');
+    await user.click(tab('Code'));
+    expect(section.className).not.toContain('xl:col-span-2');
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+});
