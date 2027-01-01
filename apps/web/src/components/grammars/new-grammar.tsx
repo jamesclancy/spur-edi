@@ -218,7 +218,8 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
     const { grammars: listed } = await clientQuery(GrammarListQuery, tenant, {
       editype: 'EDIFACT',
       search: draft.messageType,
-      includeArchived: true,
+      // Q-1208: an archived grammar does not block the import.
+      includeArchived: false,
     });
     const found = existingGrammar(listed, draft.messageType);
     if (found) {

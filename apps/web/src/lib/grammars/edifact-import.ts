@@ -51,6 +51,12 @@ export function draftFromBuilt(built: BuiltMessage): EdifactDraft {
     if (!list.success) throw new SpurError('CONFIG_INVALID', `the code list ${path} is not valid`);
     return list.data;
   });
+  if (body.data.messageType !== built.messageType) {
+    throw new SpurError(
+      'CONFIG_INVALID',
+      `the generated grammar is ${body.data.messageType}, not the chosen ${built.messageType}`,
+    );
+  }
   return { messageType: built.messageType, body: body.data, codeLists };
 }
 
@@ -114,19 +120,23 @@ export interface ListedGrammar {
   messageType: string;
   version: number;
   shared: boolean;
+  archivedAt?: string | null;
 }
 
 /**
- * The tenant's own EDIFACT grammar of `messageType` at its highest version, if any. A shared pack of that name does not
- * count: the import saves the tenant's own grammar beside it (Q-1095).
+ * The tenant's own active EDIFACT grammar of `messageType` at its highest version, if any. A
+ * shared pack of that name does not count: the import saves the tenant's own grammar beside it
+ * (Q-1095). An archived grammar does not count either.
  */
-// SPEC-Q-1208: any version of the tenant's grammar of that message type counts as the duplicate.
+// SPEC-Q-1208 (answered): any version of an active tenant grammar of the message type is the
+// duplicate; shared packs and archived grammars are not.
 export function existingGrammar<T extends ListedGrammar>(
   list: readonly T[],
   messageType: string,
 ): T | undefined {
   const own = list.filter(
-    (g) => g.editype === 'EDIFACT' && !g.shared && g.messageType === messageType,
+    (g) =>
+      g.editype === 'EDIFACT' && !g.shared && g.archivedAt == null && g.messageType === messageType,
   );
   return own.reduce<T | undefined>(
     (a, g) => (a === undefined || g.version > a.version ? g : a),

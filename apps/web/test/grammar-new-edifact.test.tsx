@@ -328,6 +328,30 @@ describe('WP-918 importing a UN/EDIFACT directory in the New grammar dialog', ()
     expect(mutations()).toEqual([]);
   });
 
+  it('WP-918 Q-1208 an archived tenant grammar of the message type does not block the import', async () => {
+    api.world?.data[acme]?.grammars.push({
+      id: '018f0000-0000-7000-8000-00000000e919',
+      editype: 'edifact',
+      messageType: 'ZZMINI_D96A',
+      version: 1,
+      status: 'published',
+      shared: false,
+      extendsId: null,
+      title: null,
+      description: null,
+      body: { grammar: 1 },
+      checksum: 'x',
+      archivedAt: '2026-12-01T10:00:00.000Z',
+    } as never);
+    const { user, dialog } = await openImport();
+    await user.upload(within(dialog).getByLabelText(FILES), zipFile('tr.zip', trZip()));
+    await user.click(messageRadio(dialog, /^ZZMINI/));
+    await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
+    await within(dialog).findByText(/Draft saved: edifact ZZMINI_D96A v\d+\./);
+    expect(within(dialog).queryByRole('button', { name: 'Open the existing grammar' })).toBeNull();
+    expect(mutations().map((m) => m.name)).toEqual(['SaveGrammarDraft']);
+  });
+
   it('WP-918 AC4 REQ-WEB-007 axe finds no violation in the dialog states', async () => {
     const options = {
       runOnly: {

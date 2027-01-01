@@ -119,6 +119,30 @@ describe('WP-918 EDIFACT import library', () => {
     });
   });
 
+  it('WP-918 Q-1208 an archived tenant grammar does not block the import; an active one does', () => {
+    const archived = {
+      id: 'a',
+      editype: 'EDIFACT',
+      messageType: 'ZZMINI_D96A',
+      version: 3,
+      shared: false,
+      archivedAt: '2026-12-01T10:00:00.000Z',
+    };
+    expect(existingGrammar([archived], 'ZZMINI_D96A')).toBeUndefined();
+    const active = { ...archived, id: 'b', version: 1, archivedAt: null };
+    expect(existingGrammar([archived, active], 'ZZMINI_D96A')).toBe(active);
+  });
+
+  it('WP-918 a built grammar of another message type than the one chosen is refused', () => {
+    expect(() =>
+      draftFromBuilt({
+        messageType: 'ZZMINI_D96A',
+        grammar: '{"grammar":1,"messageType":"ZZTEST_D96A"}',
+        codeLists: {},
+      }),
+    ).toThrow(/ZZTEST_D96A/);
+  });
+
   it('WP-918 deliverable 4 a tenant grammar of the message type is found; shared packs are not', () => {
     const list = [
       { id: '1', editype: 'EDIFACT', messageType: 'ZZMINI_D96A', version: 1, shared: true },
