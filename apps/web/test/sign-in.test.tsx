@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { cleanup, render, screen } from '@testing-library/react';
 import { parse } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -179,5 +183,25 @@ describe('WP-810 AC4 REQ-SEC-016 email-first sign-in', () => {
     );
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDefined();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('WP-1004 AC3 AC8 REQ-WEB-019 Q-1160 the page links the landing page once, with no release wording', async () => {
+    render(await SignInPage({ searchParams: Promise.resolve({}) }));
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    const about = screen.getByRole('link', { name: 'What Spur is for' });
+    // A plain link: /welcome is a static page, not a console route.
+    expect(about.getAttribute('href')).toBe('/welcome/index.html');
+    // happy-dom gives import.meta.url an http scheme, so the paths start from the package folder.
+    const repo = join(process.cwd(), '../..');
+    const wording = pathToFileURL(join(repo, 'tools/docs-site/src/landing/wording.ts'));
+    const { checkWording } = (await import(wording.href)) as {
+      checkWording(file: string, content: string): unknown[];
+    };
+    expect(checkWording('sign-in', about.textContent ?? '')).toEqual([]);
+    const home = readFileSync(join(repo, 'docs/guide/index.md'), 'utf8');
+    const guideLink = home.match(/\[([^\]]+)\]\(\.\.\/welcome\/index\.html\)/g) ?? [];
+    expect(guideLink).toHaveLength(1);
+    expect(checkWording('docs/guide/index.md', guideLink[0] ?? '')).toEqual([]);
   });
 });
