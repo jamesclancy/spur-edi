@@ -25,7 +25,7 @@ Read the items in this order: each one uses the ones before it.
 | Grammars | `csv`, `fixed`, `json` and `xml` grammars of the message type `kit_order_v1`, and the X12 `ZZ_DEMO_ORDER` | One message in four formats; the X12 grammar is the real envelope around an invented transaction set (see [X12 definitions](grammars/x12.md)). |
 | Mappings | `KIT-CSV-TO-JSON`, `KIT-JSON-TO-XML`, `KIT-FIXED-TO-CSV`, `KIT-JSON-TO-X12`, `KIT-X12-TO-JSON`, `KIT-X12-SOUTH-TO-JSON` | Reading and writing each format, one output document per order, dates, decimals, a code list lookup and sending to another partner. Each mapping but `KIT-JSON-TO-X12` has a test case you can run on the test bench; the test bench compares a whole X12 interchange, while a mapping writes only the transaction set. See [Mappings](mappings/index.md). |
 | Code list | `KIT-ITEMS` | Turns `KIT-SOUTH`'s own item numbers into yours. See the [code lists recipe](mappings/recipes/code-lists/index.md). |
-| Translation rules | One per message type, a second one for `kit_order_v1` JSON sent to `KIT-SOUTH`, and two for `ZZ_DEMO_ORDER` | Which mapping runs for which partner, below. |
+| Translation rules | Six: one each for `kit_order_v1` in CSV, fixed-width and JSON, a second one for `kit_order_v1` JSON sent to `KIT-SOUTH`, and two for `ZZ_DEMO_ORDER`. The XML passthrough route needs none | Which mapping runs for which partner, below. |
 | Routes | Six, below | A route ties inbound folder, parsing, translation and outbound folder together. |
 
 The routes:
