@@ -527,6 +527,11 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   const DATE = 'Step 4, output field: header · orderDate';
   const date = canvas.locator(`.react-flow__node[aria-label="${DATE}"]`);
   const placeOf = () => date.evaluate((el) => (el as HTMLElement).style.transform);
+  /** The "Move node" buttons, in the toolbar React Flow draws beside node `id`. */
+  const moveControl = (id: string | null) =>
+    canvas
+      .locator(`.react-flow__node-toolbar[data-id="${id}"]`)
+      .getByRole('group', { name: 'Move node' });
   const computed = await placeOf();
 
   // Drag the node by its body (not its step number, which moves the step).
@@ -576,7 +581,7 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await page.keyboard.press('Shift+ArrowRight');
   await expect(status).toHaveText(`Moved node ${DATE}`);
   await expect.poll(placeOf).not.toBe(dragged);
-  await expect(date.getByRole('group', { name: 'Move node' })).toBeVisible();
+  await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
 
   // Reset layout asks first, then puts the node back in the computed layout.
   await press(canvas.getByRole('button', { name: 'Reset layout' }));
@@ -600,7 +605,7 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await expect.poll(placeOf).toBe(computed);
   await page.locator('.react-flow__node[tabindex="0"]').focus();
   await arrowTo(page, DATE);
-  await expect(date.getByRole('group', { name: 'Move node' })).toBeVisible();
+  await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
   await axeBothThemes(page, 'mapping studio, the layout warning and "Move node"');
 });
 

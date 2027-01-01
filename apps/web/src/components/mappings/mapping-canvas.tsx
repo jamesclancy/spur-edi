@@ -23,6 +23,7 @@ import {
   type Node,
   type NodeChange,
   type NodeProps,
+  NodeToolbar,
   Position,
   ReactFlow,
   type XYPosition,
@@ -173,29 +174,37 @@ const NUDGES: ReadonlyArray<{ direction: Nudge; arrow: string }> = [
  * 2.5.7): four buttons that move it one grid step, the same as Shift and an arrow key.
  */
 function MoveNode({ node, onNudge }: { node: CanvasNode; onNudge: CardData['onNudge'] }) {
+  // A node toolbar is drawn beside the node but not scaled with the canvas's zoom, so the buttons
+  // keep their 24 px target size (WCAG 2.5.8) however far the canvas is zoomed out.
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this groups buttons
-    <span role="group" aria-label="Move node" className="nodrag nopan flex gap-0.5 self-start">
-      {NUDGES.map(({ direction, arrow }) => (
-        <button
-          key={direction}
-          type="button"
-          aria-label={`Move node ${direction}`}
-          title={`Move node ${direction}`}
-          onClick={(e) => {
-            // The node's own click does other things (code nodes open their code).
-            e.stopPropagation();
-            onNudge?.(node, direction);
-          }}
-          className={cn(
-            'nodrag nopan rounded border border-border px-1 leading-none text-fg',
-            focusRing,
-          )}
-        >
-          <span aria-hidden="true">{arrow}</span>
-        </button>
-      ))}
-    </span>
+    <NodeToolbar isVisible position={Position.Bottom} offset={4}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this groups buttons */}
+      <span
+        role="group"
+        aria-label="Move node"
+        className="nodrag nopan flex gap-1 rounded-md border border-border bg-surface p-1 shadow-sm"
+      >
+        {NUDGES.map(({ direction, arrow }) => (
+          <button
+            key={direction}
+            type="button"
+            aria-label={`Move node ${direction}`}
+            title={`Move node ${direction}`}
+            onClick={(e) => {
+              // The node's own click does other things (code nodes open their code).
+              e.stopPropagation();
+              onNudge?.(node, direction);
+            }}
+            className={cn(
+              'nodrag nopan inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-border text-sm leading-none text-fg',
+              focusRing,
+            )}
+          >
+            <span aria-hidden="true">{arrow}</span>
+          </button>
+        ))}
+      </span>
+    </NodeToolbar>
   );
 }
 

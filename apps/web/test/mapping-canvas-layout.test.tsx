@@ -146,7 +146,8 @@ describe('WP-924b deliverable 3 the "Move node" buttons and Shift+arrows', () =>
     render(<Stateful onChange={onChange} />);
     const date = nodeOf(DATE);
     act(() => wrapper(date.id).focus());
-    const group = within(wrapper(date.id)).getByRole('group', { name: 'Move node' });
+    const group = screen.getByRole('group', { name: 'Move node' });
+    expect(group.closest('.react-flow__node-toolbar')?.getAttribute('data-id')).toBe(date.id);
     const buttons = within(group).getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Move node left',
@@ -179,7 +180,8 @@ describe('WP-924b deliverable 3 the "Move node" buttons and Shift+arrows', () =>
     act(() => {
       fireEvent.click(wrapper(date.id));
     });
-    expect(within(wrapper(date.id)).getByRole('group', { name: 'Move node' })).toBeTruthy();
+    const group = screen.getByRole('group', { name: 'Move node' });
+    expect(group.closest('.react-flow__node-toolbar')?.getAttribute('data-id')).toBe(date.id);
   });
 
   it('WP-924b AC5 every node can be moved with Shift+arrows; focus stays on it', () => {
