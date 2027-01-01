@@ -32,6 +32,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/edifact-directory": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@testcontainers/postgresql": "catalog:",
     "@types/node": "catalog:",
