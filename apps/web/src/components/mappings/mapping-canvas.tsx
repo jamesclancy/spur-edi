@@ -48,10 +48,11 @@ import {
   connectRequest,
   dropRequest,
   fieldOptions,
-  fieldRequest,
   graphToCanvas,
   NODE_HEIGHT,
   NODE_WIDTH,
+  paneRequest,
+  paneTarget,
   parseHandleData,
   scopeOptions,
 } from '../../lib/mappings/canvas';
@@ -695,15 +696,8 @@ export function MappingCanvas({
   const [filterPath, setFilterPath] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const layout = usePaneLayout(area);
-  /** The top-level output field node of a field, whose write a pane drop or M joins. */
-  const topTarget = (path: string, field: string) =>
-    canvas.nodes.find(
-      (n) =>
-        n.kind === 'target' &&
-        n.scope.length === 0 &&
-        n.address?.path === path &&
-        n.address.field === field,
-    );
+  /** The segment path the "Only where" filter was applied to from the filter editor. */
+  const [filterOn, setFilterOn] = useState<string | null>(null);
   const onPaneSelect = (node: HandleNode) => {
     if (!editable) return;
     if (node.side === 'from') setFilterPath(node.path);
@@ -711,13 +705,37 @@ export function MappingCanvas({
     const key = `${node.path} · ${node.field}`;
     if (node.side === 'from') {
       setInput(key);
-      setFilter('');
-      setMessage(`Chose ${key} as the input field.`);
+      // A field of the segment the filter was set for keeps it; any other field clears it.
+      if (filterOn === node.path && filter !== '') {
+        setMessage(`Chose ${key} as the input field, only where ${filter}.`);
+      } else {
+        setFilter('');
+        setFilterOn(null);
+        setMessage(`Chose ${key} as the input field.`);
+      }
     } else {
+      // M writes where a drop on this field would: its loop, when only a loop sets it.
+      const target = paneTarget(canvas, { path: node.path, field: node.field });
       setOutput(key);
-      setScopeKey('');
+      setScopeKey(
+        target.kind === 'node'
+          ? target.node.scope.join('.')
+          : target.kind === 'write'
+            ? target.scope.join('.')
+            : '',
+      );
       setMessage(`Chose ${key} as the output field. Press M to map.`);
     }
+  };
+  /** M in a pane: the map command, refused when the pane cannot tell which step to join. */
+  const onPaneMap = (el: HTMLElement) => {
+    const to = options.outputs.find((o) => o.key === output);
+    const target = to && paneTarget(canvas, to);
+    if (target?.kind === 'ambiguous') {
+      setMessage(`Not changed: ${target.why}.`);
+      return;
+    }
+    addLine(() => (el.isConnected ? el : null));
   };
   const onPaneDrop = (node: HandleNode, raw: string, el: HTMLElement) => {
     const data = parseHandleData(raw);
@@ -727,8 +745,7 @@ export function MappingCanvas({
     }
     const from = { path: data.path, field: data.field };
     const to = { path: node.path, field: node.field };
-    const on = topTarget(to.path, to.field);
-    write(on ? dropRequest(graph, on, from) : fieldRequest(graph, [], from, to), {
+    write(paneRequest(graph, canvas, from, to), {
       done: `Added a mapping line from ${from.path} · ${from.field} to ${to.path} · ${to.field}.`,
       source: `${from.path} · ${from.field}`,
       returnFocus: () => (el.isConnected ? el : null),
@@ -741,6 +758,7 @@ export function MappingCanvas({
       return;
     }
     setFilter(`${f.field}=${f.value}`);
+    setFilterOn(filterPath);
     setMessage(`Filter ${f.field}=${f.value} set for the next mapping line.`);
   };
   const panes = grammars
@@ -754,7 +772,7 @@ export function MappingCanvas({
             editable={editable}
             narrow={layout === 'narrow'}
             onSelect={onPaneSelect}
-            onMap={(el) => addLine(() => (el.isConnected ? el : null))}
+            onMap={onPaneMap}
           >
             {editable && grammars.from && (
               <section aria-labelledby={`${ids}-filter-pane`} className="mt-3 flex flex-col gap-1">
@@ -782,7 +800,7 @@ export function MappingCanvas({
             narrow={layout === 'narrow'}
             onSelect={onPaneSelect}
             onDropHandle={onPaneDrop}
-            onMap={(el) => addLine(() => (el.isConnected ? el : null))}
+            onMap={onPaneMap}
           />
         ),
       }

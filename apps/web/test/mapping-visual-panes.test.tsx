@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BELOW_MIN, BESIDE_MIN, paneLayout } from '../src/components/mappings/canvas-panes';
 import { MappingCanvas } from '../src/components/mappings/mapping-canvas';
+import { graphToCanvas, paneTarget } from '../src/lib/mappings/canvas';
 import type { StudioGrammars } from '../src/lib/mappings/docs';
 import { type CandidateGrammar, resolveSide } from '../src/lib/mappings/grammars';
 import { HANDLE_MIME } from '../src/lib/mappings/handles';
@@ -205,6 +206,101 @@ describe('WP-854 AC2 drops from the input pane', () => {
   });
 });
 
+describe('WP-854 AC2 output fields written inside a loop', () => {
+  const LOOP_END = '      });\n    }\n';
+  /** The sample with a second copy of its SG25 loop, so each line field is set in two steps. */
+  const twoLoops = (source = SECTION_10_SAMPLE) => {
+    const at = source.indexOf('    for (const sg of');
+    const end = source.indexOf(LOOP_END, at) + LOOP_END.length;
+    const loop = source.slice(at, end);
+    return graphOf(source.slice(0, end) + loop + source.slice(end));
+  };
+
+  it('WP-854 AC2 REQ-WEB-024 a drop on an output pane field set only in a loop asks first and replaces it in that loop', async () => {
+    const onChange = vi.fn();
+    render(<Stateful start={sample} onChange={onChange} />);
+    const data = dragFrom(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    dropOn(item(outputTree(), 'lines/line#item'), data);
+    expect(onChange).not.toHaveBeenCalled();
+    const d = screen.getByRole('dialog', { name: 'lines/line · item is already mapped' });
+    await userEvent.setup().click(within(d).getByRole('button', { name: 'Replace' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const printed = printMapping(onChange.mock.calls[0]?.[0]);
+    expect(printed).not.toContain("out.set('lines/line'");
+    expect(printed.match(/out\.add\('lines'\)/g)).toHaveLength(1);
+    expect(printed).toContain("item: inn.value('BGM', '1004'),");
+    expect(printed).not.toContain("item: lin.get('C212.7140')");
+  });
+
+  it('WP-854 AC2 a drop on an unset field of a record written only in a loop joins that loop write', () => {
+    const onChange = vi.fn();
+    const start = graphOf(
+      SECTION_10_SAMPLE.replace("        quantity: qty.get('C186.6060'),\n", ''),
+    );
+    render(<Stateful start={start} onChange={onChange} />);
+    const data = dragFrom(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    dropOn(item(outputTree(), 'lines/line#quantity'), data);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const printed = printMapping(onChange.mock.calls[0]?.[0]);
+    expect(printed).not.toContain("out.set('lines/line'");
+    expect(printed.match(/out\.add\('lines'\)/g)).toHaveLength(1);
+    expect(printed).toContain("quantity: inn.value('BGM', '1004')");
+  });
+
+  it('WP-854 AC2 a drop on a field set in more than one loop is refused and names the canvas node', () => {
+    const onChange = vi.fn();
+    render(<Stateful start={twoLoops()} onChange={onChange} />);
+    const data = dragFrom(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    dropOn(item(outputTree(), 'lines/line#item'), data);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status()).toBe(
+      'Not changed: lines/line · item is set in more than one step: drop on its node on the canvas.',
+    );
+  });
+
+  it('WP-854 AC2 paneTarget: a field or record in one place joins it; in two it is ambiguous', () => {
+    const lines = { path: 'lines/line', field: 'quantity' };
+    const header = { path: 'header', field: 'fax' };
+    expect(paneTarget(graphToCanvas(sample), lines).kind).toBe('node');
+    expect(paneTarget(graphToCanvas(sample), header).kind).toBe('top');
+    expect(paneTarget(graphToCanvas(empty), header).kind).toBe('top');
+    const unset = SECTION_10_SAMPLE.replace("        quantity: qty.get('C186.6060'),\n", '');
+    expect(paneTarget(graphToCanvas(graphOf(unset)), lines).kind).toBe('write');
+    const twice = twoLoops(unset);
+    expect(paneTarget(graphToCanvas(twice), lines)).toEqual({
+      kind: 'ambiguous',
+      why: 'lines/line is written in more than one step: choose where in the "Add a mapping line" form',
+    });
+  });
+
+  it('WP-854 AC5 REQ-WEB-024 M onto an output field set only in a loop asks first, in that loop', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Stateful start={sample} onChange={onChange} />);
+    fireEvent.click(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    const target = item(outputTree(), 'lines/line#item');
+    fireEvent.click(target);
+    target.focus();
+    await user.keyboard('m');
+    expect(onChange).not.toHaveBeenCalled();
+    const d = screen.getByRole('dialog', { name: 'lines/line · item is already mapped' });
+    await user.click(within(d).getByRole('button', { name: 'Replace' }));
+    const printed = printMapping(onChange.mock.calls[0]?.[0]);
+    expect(printed).not.toContain("out.set('lines/line'");
+    expect(printed).toContain("item: inn.value('BGM', '1004'),");
+  });
+});
+
 describe('WP-854 AC3 AC4 from an empty mapping, with required markers', () => {
   it('WP-854 AC3 AC4 REQ-GRM-015 an empty mapping maps a field from the panes and the required marker clears', () => {
     const onChange = vi.fn();
@@ -301,6 +397,24 @@ describe('WP-854 AC7 the filter editor', () => {
     );
     expect(status()).toBe('Filter 3035=BY set for the next mapping line.');
   });
+
+  it('WP-854 AC7 choosing a field of the filtered segment keeps the filter; another field clears it', () => {
+    render(<Stateful start={sample} onChange={() => {}} />);
+    expand(inputTree(), 'SG2');
+    fireEvent.click(item(inputTree(), 'SG2/NAD'));
+    const form = screen.getByRole('form', { name: 'Filter on NAD' });
+    fireEvent.change(within(form).getByLabelText('Field'), { target: { value: '3035' } });
+    fireEvent.change(within(form).getByLabelText('Value'), { target: { value: 'BY' } });
+    fireEvent.submit(form);
+    const where = () => (screen.getByLabelText('Only where (optional)') as HTMLInputElement).value;
+    expect(where()).toBe('3035=BY');
+    expand(inputTree(), 'SG2/NAD');
+    fireEvent.click(item(inputTree(), 'SG2/NAD#3035'));
+    expect(where()).toBe('3035=BY');
+    expect(status()).toBe('Chose SG2/NAD · 3035 as the input field, only where 3035=BY.');
+    fireEvent.click(bgm1004());
+    expect(where()).toBe('');
+  });
 });
 
 describe('WP-854 AC8 narrow screens', () => {
@@ -344,15 +458,23 @@ describe('WP-854 AC8 narrow screens', () => {
     expect(details('Output grammar').open).toBe(true);
   });
 
-  it('WP-854 AC1 AC8 with room for three columns the panes sit beside the canvas, open', () => {
-    width(1200);
-    render(<MappingCanvas graph={sample} grammars={grammars} onChange={() => {}} />);
-    const canvas = screen.getByTestId('mapping-canvas');
-    expect(follows(details('Input grammar'), canvas)).toBe(true);
-    expect(follows(canvas, details('Output grammar'))).toBe(true);
-    expect(details('Input grammar').open).toBe(true);
-    expect(details('Output grammar').open).toBe(true);
-  });
+  // The studio's mapping column with the Visual tab open: the screen less the 14 rem navigation
+  // and the page padding, about 990 px on a 1280 px laptop and 1,630 px on a 1920 px screen.
+  for (const [screenPx, areaPx] of [
+    [1280, 990],
+    [1920, 1630],
+  ] as const) {
+    it(`WP-854 AC1 AC8 on a ${screenPx} px screen the panes sit beside the canvas, open`, () => {
+      width(areaPx);
+      render(<MappingCanvas graph={sample} grammars={grammars} onChange={() => {}} />);
+      const canvas = screen.getByTestId('mapping-canvas');
+      expect(follows(details('Input grammar'), canvas)).toBe(true);
+      expect(follows(canvas, details('Output grammar'))).toBe(true);
+      expect(canvas.parentElement?.className).toContain('grid-cols-[14rem_minmax(0,1fr)_14rem]');
+      expect(details('Input grammar').open).toBe(true);
+      expect(details('Output grammar').open).toBe(true);
+    });
+  }
 
   it('WP-854 AC8 the layout follows the width of the canvas area', () => {
     expect(paneLayout(0)).toBe('beside');
