@@ -56,6 +56,11 @@ text names it instead of choosing an answer.
      Q-1243. If they are not all decided, leave it "Proposed" and say so in the PR.
    - Add ADR-014 to the README index.
    - ADR-003's decision line reads "DynamoDB for console search (ADR-014)".
+   - `tools/repo-checks/test/adr-check.test.ts` (WP-009 AC3) expects exactly one ADR to own each
+     section 20 decision. It maps D-03 to ADR-005, so ADR-014's `Spec refs` does not name D-03
+     yet. When the spec owner accepts ADR-014, move D-03 to ADR-014's `Spec refs`, remove it from
+     ADR-005's, and update that test's mapping to `'D-03': '014'`. The PR explains the change:
+     the spec change moved the decision's owner.
 9. Record in section 7 that the frozen port's comment "OpenSearch in AWS and locally" is stale
    and harmless, rather than raising a CR for a comment.
 

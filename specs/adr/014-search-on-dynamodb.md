@@ -3,7 +3,7 @@
 Status: Proposed. The spec owner chose the direction on 2027-01-01 ("I think dynamo makes the most sense for search if possible"). Accept once Q-1235 to Q-1243 are decided.
 Date: 2027-01-01
 Deciders: spec owner
-Spec refs: D-03; ADR-003, ADR-005; section 4 (components, ports, AWS and local topology); section 7 (search index, REQ-TRK-001, REQ-TRK-002, REQ-TRK-005, REQ-SRCH-001, REQ-SRCH-002, REQ-BLOB-003); section 13 (REQ-API-002, REQ-API-011); section 14 (REQ-WEB-005, REQ-WEB-006, REQ-WEB-010, screens table); section 15 (REQ-SEC-001, REQ-SEC-015); section 16 (NFR-04, NFR-05, NFR-10, NFR-12); CR-001, CR-031, CR-033, CR-035, CR-090, CR-131; Q-026, Q-259, Q-966
+Spec refs: ADR-003, ADR-005 (the section 20 search engine decision); section 4 (components, ports, AWS and local topology); section 7 (search index, REQ-TRK-001, REQ-TRK-002, REQ-TRK-005, REQ-SRCH-001, REQ-SRCH-002, REQ-BLOB-003); section 13 (REQ-API-002, REQ-API-011); section 14 (REQ-WEB-005, REQ-WEB-006, REQ-WEB-010, screens table); section 15 (REQ-SEC-001, REQ-SEC-015); section 16 (NFR-04, NFR-05, NFR-10, NFR-12); CR-001, CR-031, CR-033, CR-035, CR-090, CR-131; Q-026, Q-259, Q-966
 
 ## Context
 
