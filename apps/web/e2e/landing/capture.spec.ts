@@ -188,12 +188,16 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
     await expect(page).toHaveURL(/\/config\/mappings\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
     await page.getByRole('tab', { name: 'Visual' }).click();
     await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
+    await showCanvas(page);
   },
   'grammar-tree': async (page) => {
     await page.getByRole('link', { name: 'ZZ_DEMO_ORDER', exact: true }).click();
     await expect(page).toHaveURL(/\/config\/grammars\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
     const tree = page.getByRole('tree', { name: 'Grammar structure' });
     await expect(tree.getByRole('treeitem').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
+    // The YAML editor loads after the tree: the picture shows both.
+    const editor = page.getByTestId('grammar-yaml').locator('.monaco-editor .view-lines');
+    await expect(editor).toContainText('ZZ_DEMO_ORDER', { timeout: PAGE_TIMEOUT });
   },
   outbound: async (page) => {
     await expect(rowOf(page, KIT_ORDER_OUTPUT)).toBeVisible();
@@ -208,14 +212,32 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
   'documents-search': async (page) => {
     await page.getByLabel('Business reference', { exact: true }).fill(KIT_ORDER_REF);
     await page.getByRole('button', { name: 'Apply filters' }).click();
-    const table = page.getByRole('table', { name: 'Documents' });
-    await expect(table.getByRole('row').filter({ hasText: KIT_ORDER_REF }).first()).toBeVisible({
-      timeout: PAGE_TIMEOUT,
-    });
+    await expect(page).toHaveURL(new RegExp(`[?&]businessRef=${KIT_ORDER_REF}(?:&|$)`));
+    // The list keeps the previous rows while it fetches: wait until every row is the filtered one.
+    const rows = page
+      .getByRole('table', { name: 'Documents' })
+      .getByRole('row')
+      .filter({ has: page.getByRole('cell') });
+    await expect
+      .poll(
+        async () => {
+          const texts = await rows.allInnerTexts();
+          return texts.length > 0 && texts.every((text) => text.includes(KIT_ORDER_REF));
+        },
+        { timeout: PAGE_TIMEOUT, message: `every Documents row shows ${KIT_ORDER_REF}` },
+      )
+      .toBe(true);
   },
 };
 
 const pace = (page: Page) => page.waitForTimeout(PACE_MS);
+
+/** Scrolls the mapping canvas into the window: it starts below the palette, off screen. */
+async function showCanvas(page: Page): Promise<void> {
+  const canvas = page.locator('.react-flow').first();
+  await canvas.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(page.getByTestId('canvas-node').first()).toBeInViewport();
+}
 
 /** Sets a form control: a select by option value or label, any other field by filling it. */
 async function setValue(control: Locator, value: string): Promise<void> {
@@ -263,6 +285,7 @@ const STEPS: Record<string, (page: Page) => Promise<void>> = {
     await pace(page);
     await page.getByRole('tab', { name: 'Visual' }).click();
     await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
+    await showCanvas(page);
     await pace(page);
     await page.locator('.react-flow__node[tabindex="0"]').first().focus();
     for (let i = 0; i < 3; i += 1) {
