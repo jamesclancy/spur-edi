@@ -201,6 +201,10 @@ describe('WP-854 AC2 drops from the input pane', () => {
     dropOn(item(outputTree(), 'header#fax'), data);
     expect(onChange).not.toHaveBeenCalled();
     expect(status()).toBe('Drop an input field on an output field.');
+    // An output field is not an input: dragged from the output pane onto another output field.
+    dropOn(item(outputTree(), 'header#fax'), dragFrom(item(outputTree(), 'header#orderNumber')));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(status()).toBe('Drop an input field on an output field.');
     // A group or record of the output pane is no drop target.
     expect(dropOn(item(outputTree(), 'header'), dragFrom(bgm1004()))).toBe(false);
   });
@@ -279,6 +283,54 @@ describe('WP-854 AC2 output fields written inside a loop', () => {
       kind: 'ambiguous',
       why: 'lines/line is written in more than one step: choose where in the "Add a mapping line" form',
     });
+  });
+
+  /** Selects BGM · 1004 and `lines/line · field` in the panes, then presses M on the output. */
+  const mapByKeyboard = async (field: string) => {
+    fireEvent.click(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    const target = item(outputTree(), `lines/line#${field}`);
+    fireEvent.click(target);
+    target.focus();
+    await userEvent.setup().keyboard('m');
+  };
+
+  it('WP-854 AC5 REQ-WEB-024 M onto a field set in more than one loop step is refused and changes nothing', async () => {
+    const onChange = vi.fn();
+    render(<Stateful start={twoLoops()} onChange={onChange} />);
+    await mapByKeyboard('item');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status()).toBe(
+      'Not changed: lines/line · item is set in more than one step: drop on its node on the canvas.',
+    );
+  });
+
+  it('WP-854 AC5 M onto an unset field of a record written in more than one loop step is refused', async () => {
+    const onChange = vi.fn();
+    const unset = SECTION_10_SAMPLE.replace("        quantity: qty.get('C186.6060'),\n", '');
+    render(<Stateful start={twoLoops(unset)} onChange={onChange} />);
+    await mapByKeyboard('quantity');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status()).toBe(
+      'Not changed: lines/line is written in more than one step: choose where in the "Add a mapping line" form.',
+    );
+  });
+
+  it('WP-854 AC2 a drop on an unset field of a record written in more than one loop step is refused', () => {
+    const onChange = vi.fn();
+    const unset = SECTION_10_SAMPLE.replace("        quantity: qty.get('C186.6060'),\n", '');
+    render(<Stateful start={twoLoops(unset)} onChange={onChange} />);
+    const data = dragFrom(bgm1004());
+    expand(outputTree(), 'lines');
+    expand(outputTree(), 'lines/line');
+    dropOn(item(outputTree(), 'lines/line#quantity'), data);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(status()).toBe(
+      'Not changed: lines/line is written in more than one step: choose where in the "Add a mapping line" form.',
+    );
   });
 
   it('WP-854 AC5 REQ-WEB-024 M onto an output field set only in a loop asks first, in that loop', async () => {
@@ -396,6 +448,19 @@ describe('WP-854 AC7 the filter editor', () => {
       '3035=BY',
     );
     expect(status()).toBe('Filter 3035=BY set for the next mapping line.');
+  });
+
+  it('WP-854 AC7 a "differs from" filter is refused for the mapping line and leaves "Only where" as it was', () => {
+    render(<Stateful start={sample} onChange={() => {}} />);
+    expand(inputTree(), 'SG2');
+    fireEvent.click(item(inputTree(), 'SG2/NAD'));
+    const form = screen.getByRole('form', { name: 'Filter on NAD' });
+    fireEvent.change(within(form).getByLabelText('Field'), { target: { value: '3035' } });
+    fireEvent.change(within(form).getByLabelText('Operator'), { target: { value: '!=' } });
+    fireEvent.change(within(form).getByLabelText('Value'), { target: { value: 'BY' } });
+    fireEvent.submit(form);
+    expect((screen.getByLabelText('Only where (optional)') as HTMLInputElement).value).toBe('');
+    expect(status()).toBe('A mapping line filter must be a field equal to a value.');
   });
 
   it('WP-854 AC7 choosing a field of the filtered segment keeps the filter; another field clears it', () => {
