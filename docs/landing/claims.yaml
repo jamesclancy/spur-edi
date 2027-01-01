@@ -122,11 +122,14 @@ claims:
       - guide: grammars/x12.md#import-in-the-console
       - code: specs/adr/012-x12-definitions.md
   - id: use-x12-envelope
-    text: Spur then writes the envelopes, numbers them and sends X12 acknowledgements.
+    text: >-
+      Spur then writes the envelopes and numbers them, and, once the acknowledgement is described
+      too, sends X12 acknowledgements.
     backing:
       - guide: envelopes.md#example-an-x12-interchange
       - guide: envelopes.md#control-numbers
       - guide: acknowledgements.md#acknowledgements-spur-sends
+      - guide: acknowledgements.md#what-spur-needs-to-send-them
       - code: packages/engine/src/acks/x12.ts
   - id: use-x12-read
     text: Read X12 definitions.
@@ -198,7 +201,9 @@ claims:
           file: tools/docs-site/test/landing-content.test.ts
           name: REQ-WEB-004 WP-1003 AC3 each Yes and No equals the console role rules
   - id: who-roles-enforced
-    text: The console hides what a role may not do, and the API checks every request again.
+    text: >-
+      The console hides or disables what a role may not do, and the API checks every request
+      again.
     backing:
       - guide: concepts.md#tenants-and-roles
       - guide: admin/access.md#the-api-enforces-every-check
@@ -386,6 +391,13 @@ claims:
       - guide: acknowledgements.md#acknowledgements-spur-sends
       - guide: acknowledgements.md#partner-settings
       - code: packages/engine/src/acks/generate.ts
+  - id: tour-acks-grammar
+    text: >-
+      Each one needs its grammar in the tenant, from your own X12 definitions or UNECE download;
+      without it, nothing is sent and the file gets a warning.
+    backing:
+      - guide: acknowledgements.md#what-spur-needs-to-send-them
+      - code: packages/engine/src/acks/generate.ts
   - id: tour-acks-match
     text: >-
       Acknowledgements that partners send back are matched to the files they answer, and one that
@@ -444,8 +456,8 @@ claims:
       - guide: concepts.md#channels
   - id: how-desc-flow
     text: >-
-      A route parses it with a grammar and translates it with a mapping, Spur wraps the result in an
-      envelope, and an outbound channel delivers it to the receiving partner.
+      A route parses it with a grammar and translates it with a mapping, Spur wraps an EDI result in
+      an envelope, and an outbound channel delivers it to the receiving partner.
     backing:
       - guide: concepts.md#concepts
       - guide: envelopes.md#envelopes-and-control-numbers
@@ -456,10 +468,11 @@ claims:
   - id: how-step-channel
     text: >-
       A sending partner delivers a file to an inbound channel: an SFTP, FTP or mail account, an AS2
-      or HTTP endpoint, an S3 bucket or a local folder.
+      or HTTP endpoint, an S3 bucket, a local folder or a database table.
     backing:
       - guide: concepts.md#channels
       - guide: channels/index.md#channels
+      - guide: channels/database.md#database
   - id: how-step-parse
     text: A route collects the file and parses each document in it with its grammar.
     backing:
@@ -475,9 +488,10 @@ claims:
       - code: packages/engine/src/rules/resolve.ts
   - id: how-step-envelope
     text: >-
-      Spur wraps the output in the receiving partner's envelope and numbers it, and an outbound
-      channel delivers it to the receiving partner.
+      For EDI output, Spur wraps it in the receiving partner's envelope and numbers it, and an
+      outbound channel delivers the output to the receiving partner.
     backing:
+      - guide: envelopes.md#envelopes-and-control-numbers
       - guide: envelopes.md#envelope-profiles
       - guide: envelopes.md#control-numbers
   - id: how-step-acks

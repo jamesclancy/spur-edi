@@ -10,7 +10,8 @@ Spur is built for four kinds of organisation.
   tenant.
 
 Inside a tenant, each person has one of four roles. Each role can do everything the roles below it
-in the table can. The console hides what a role may not do, and the API checks every request again.
+in the table can. The console hides or disables what a role may not do, and the API checks every
+request again.
 
 | Role | What they do with Spur | See dashboards, lists and traces | Download payloads, retry and resend | Edit and publish configuration | Manage people, keys and secrets |
 | --- | --- | --- | --- | --- | --- |
