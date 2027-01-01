@@ -62,11 +62,16 @@ describe('WP-910 AC4 the guide served under /docs', () => {
       expect(res.headers.get('location'), path).toBeNull();
       expect(res.headers.get('content-security-policy'), path).toMatch(/default-src 'self'/);
       expect(res.headers.get('content-security-policy'), path).toMatch(/frame-ancestors 'none'/);
+      expect(res.headers.get('content-security-policy'), path).toMatch(/script-src 'none'(;|$)/);
+      expect(res.headers.get('content-security-policy'), path).not.toMatch(/nonce-/);
       expect(res.headers.get('x-frame-options'), path).toBe('DENY');
       expect(res.headers.get('x-content-type-options'), path).toBe('nosniff');
     }
     // A look-alike path is not public.
     const res = await proxy(new NextRequest(new URL('/t/acme/docs', 'http://localhost:3000')));
     expect(res.status).toBe(307);
+    // Console pages keep their nonce-signed scripts.
+    const signIn = await proxy(new NextRequest(new URL('/sign-in', 'http://localhost:3000')));
+    expect(signIn.headers.get('content-security-policy')).toMatch(/script-src 'self' 'nonce-/);
   });
 });

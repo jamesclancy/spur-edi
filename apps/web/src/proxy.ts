@@ -44,7 +44,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // names the issuer's origin (Cognito's endpoint is on the hosted domain, already listed).
   const formTargets =
     pathname === SIGN_IN ? [...new Set([...hosted, new URL(env.OIDC_ISSUER).origin])] : hosted;
-  const csp = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
+  // WP-910: the guide's pages run no script, so under /docs the policy allows none.
+  const policy = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
+  const csp = PUBLIC.test(pathname)
+    ? policy.replace(/script-src [^;]*/, "script-src 'none'")
+    : policy;
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
   // The GraphQL route's Origin and Content-Type check runs before the session is read or a token
