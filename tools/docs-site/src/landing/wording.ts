@@ -71,7 +71,8 @@ export interface WordingFinding {
   reason: string;
 }
 
-function findingsInLine(raw: string): { text: string; reason: string }[] {
+/** The findings in one line of text; the clean-room scan (WP-911) shares these rules. */
+export function findingsInLine(raw: string): { text: string; reason: string }[] {
   // XML namespace names are identifiers, never fetched.
   const line = raw.replace(/\sxmlns(?::[\w-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
   const found: { text: string; reason: string }[] = [];
@@ -81,14 +82,16 @@ function findingsInLine(raw: string): { text: string; reason: string }[] {
     }
   }
   const hosts = [
-    ...[...line.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/@"'<>]*@)?([^\s/:?#"'<>)\],;]+)/gi)].map(
-      (m) => m[1],
-    ),
+    // Spur's own `spur://` resource names are not hosts.
+    ...[...line.matchAll(/\b([a-z][a-z0-9+.-]*):\/\/(?:[^\s/@"'<>`]*@)?([^\s/:?#"'<>)\],;`]+)/gi)]
+      .filter((m) => m[1]?.toLowerCase() !== 'spur')
+      .map((m) => m[2]),
     ...[...line.matchAll(/[\w.+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi)].map((m) => m[1]),
     ...[...line.matchAll(/\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi)].map((m) => m[0]),
   ];
   for (const host of hosts) {
-    if (host === undefined || /^\[|^\d+(?:\.\d+){3}$/.test(host)) continue;
+    // A template placeholder such as `${host}` is not a host name.
+    if (host === undefined || /^\[|^\d+(?:\.\d+){3}$|[${]/.test(host)) continue;
     const name = host.replace(/[.!?]+$/, '');
     if (!RESERVED_HOST.test(name)) {
       found.push({ text: name, reason: `host name "${name}" is not an RFC 2606 name` });

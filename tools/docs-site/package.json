@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts",
-    "gen": "node src/cli/gen.ts"
+    "gen": "node src/cli/gen.ts",
+    "clean-room": "node src/cli/clean-room.ts"
   },
   "dependencies": {
     "marked": "catalog:",
