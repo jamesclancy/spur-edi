@@ -14,6 +14,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BELOW_MIN, BESIDE_MIN, paneLayout } from '../src/components/mappings/canvas-panes';
 import { MappingCanvas } from '../src/components/mappings/mapping-canvas';
 import { graphToCanvas, paneTarget } from '../src/lib/mappings/canvas';
+import { variableNames } from '../src/lib/mappings/canvas-forms';
 import type { StudioGrammars } from '../src/lib/mappings/docs';
 import { type CandidateGrammar, resolveSide } from '../src/lib/mappings/grammars';
 import { HANDLE_MIME } from '../src/lib/mappings/handles';
@@ -268,6 +269,12 @@ describe('WP-854 AC2 output fields written inside a loop', () => {
     expect(status()).toBe(
       'Not changed: lines/line · item is set in more than one step: drop on its node on the canvas.',
     );
+  });
+
+  it('WP-854 two loops with the same names list each variable once (no duplicate option keys)', () => {
+    const names = variableNames(twoLoops());
+    expect(names).toEqual([...new Set(names)]);
+    expect(names).toEqual(expect.arrayContaining(['sg', 'lin', 'qty']));
   });
 
   it('WP-854 AC2 paneTarget: a field or record in one place joins it; in two it is ambiguous', () => {
