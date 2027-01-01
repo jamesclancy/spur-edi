@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type RunOptions, stackState } from '../../stack-health/test/diagnostics.ts';
 import { type ChaosConfig, loadPersona } from '../src/config.ts';
 import { invoicD96a } from '../src/documents.ts';
 import { DEV_ONLY_SFTP_HOST_KEYS } from '../src/env.ts';
@@ -67,11 +68,13 @@ let dir = '';
 let envFile = '';
 const env: Record<string, string> = {};
 
-const compose = (...args: string[]) =>
+const composeWith = (args: string[], options: Partial<RunOptions> = {}) =>
   run('docker', ['compose', '-f', composeFile, '--env-file', envFile, ...args], {
     env: childEnv(),
     maxBuffer: 16 * 1024 * 1024,
+    ...options,
   });
+const compose = (...args: string[]) => composeWith(args);
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'spur-sim-stack-'));
@@ -129,7 +132,8 @@ describe('partner-simulator in the local stack (AC7)', () => {
       stdout: error.stdout ?? '',
       stderr: error.stderr ?? 'failed',
     }));
-    expect(health.stderr).toBe('');
+    // WP-853b: on failure, print compose's view of the unhealthy services, as stack-health does.
+    expect(health.stderr, await stackState(health.stderr, composeWith)).toBe('');
     expect(await simulatorHealth(performance.now() + 180_000)).toEqual({ status: 'ok' });
     // Compose's own health check agrees.
     for (let i = 0; i < 60; i += 1) {
