@@ -468,34 +468,56 @@ function landingTexts(): Map<string, string> {
 
 /** RFC 2606 names: the example second-level domains and the reserved top-level domains. */
 const RESERVED_HOST = /(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/i;
-/** File names the page links or names, which look like host names. */
-const FILE_EXTENSION = /\.(?:md|html|svg|css|png|webm|json|ya?ml|ts|js|xml|csv|txt|zip)$/i;
+/**
+ * File extensions of names the page links or names. `md`, `ts` and `zip` are also top-level
+ * domains, so a name ending in one is a file only when it has two labels and no path follows it
+ * (`guide.md`); `files.realcorp.md` and `realcorp.zip/path` are hosts.
+ */
+const FILE_EXTENSION = /\.(?:html|svg|css|png|webm|json|ya?ml|js|xml|csv|txt)$/i;
+const FILE_OR_TLD = /^[^.]+\.(?:md|ts|zip)$/i;
 /** RFC 5737 and RFC 3849 documentation ranges. */
 const DOC_IPV4 = ['192.0.2.', '198.51.100.', '203.0.113.'];
 const DOC_IPV6 = /^2001:0?db8:/i;
+/** A template placeholder (`${host}`, `{tenant}`) or a wildcard label names no host itself. */
+const PLACEHOLDER = /\$?\{[^}]*\}|\*/g;
+const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'<>\]]+/gi;
+/**
+ * A dotted name from its first label, wherever it starts (after a space, `/`, a placeholder or a
+ * wildcard), but never from the middle of a longer name or a mail address; and a `/` after it.
+ */
+const DOTTED_NAME =
+  /(?<![\w@-])(?<![\w-]\.)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])(?![\w-])(\/?)/gi;
+
+const documentedHost = (host: string): boolean => {
+  const ip = host.replace(/^\[|\]$/g, '');
+  return RESERVED_HOST.test(host) || DOC_IPV4.some((r) => ip.startsWith(r)) || DOC_IPV6.test(ip);
+};
 
 /** Hosts, URLs and addresses that are not reserved for documentation. */
 function hostProblems(file: string, content: string): string[] {
   const problems: string[] = [];
-  // XML namespace names are identifiers, never fetched.
-  let text = content.replace(/\sxmlns(?::[\w-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
-  for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'<>\]]+/gi)) {
-    const url = m[0].replace(/[.,;:!?]+$/, '');
-    const host = /^[^:]+:\/\/(?:[^/@]*@)?(\[[^\]]*\]|[^/:?#]+)/.exec(url)?.[1] ?? '';
-    const ip = host.replace(/^\[|\]$/g, '');
-    const documented =
-      RESERVED_HOST.test(host) || DOC_IPV4.some((r) => ip.startsWith(r)) || DOC_IPV6.test(ip);
-    if (!documented) {
-      problems.push(`${file}: URL "${url}" has a host that is not an RFC 2606 name`);
+  // Only the W3C's XML namespace names (SVG, XLink) are identifiers that are never fetched; a
+  // namespace on any other host is checked like any URL.
+  let text = content.replace(
+    /\sxmlns(?::[\w-]+)?\s*=\s*(?:"https?:\/\/www\.w3\.org\/[^"]*"|'https?:\/\/www\.w3\.org\/[^']*')/g,
+    '',
+  );
+  for (const m of text.matchAll(URL_PATTERN)) {
+    const found = m[0].replace(/[.,;:!?]+$/, '');
+    const raw = /^[^:]+:\/\/(?:[^/@]*@)?(\[[^\]]*\]|[^/:?#]+)/.exec(found)?.[1] ?? '';
+    const host = raw.replace(PLACEHOLDER, '').replace(/^[.-]+/, '');
+    if (!documentedHost(host)) {
+      problems.push(`${file}: URL "${found}" has a host that is not an RFC 2606 name`);
     }
   }
-  text = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'<>\]]+/gi, ' ');
-  for (const m of text.matchAll(
-    /(?<![\w@./-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9](?![\w-])/gi,
-  )) {
-    const host = m[0];
-    if (FILE_EXTENSION.test(host) || RESERVED_HOST.test(host)) continue;
-    problems.push(`${file}: host "${host}" is not an RFC 2606 name`);
+  text = text.replace(URL_PATTERN, ' ').replace(PLACEHOLDER, ' ');
+  for (const m of text.matchAll(DOTTED_NAME)) {
+    const name = m[1] ?? '';
+    const pathFollows = m[2] === '/';
+    if (RESERVED_HOST.test(name) || FILE_EXTENSION.test(name)) continue;
+    if (FILE_OR_TLD.test(name) && !pathFollows) continue;
+    if (/^\d+(?:\.\d+)+$/.test(name)) continue;
+    problems.push(`${file}: host "${name}" is not an RFC 2606 name`);
   }
   for (const m of text.matchAll(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)/g)) {
     if (!DOC_IPV4.some((r) => m[0].startsWith(r))) {
@@ -503,10 +525,12 @@ function hostProblems(file: string, content: string): string[] {
     }
   }
   for (const m of text.matchAll(/(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])/gi)) {
-    const address = m[0];
-    if (!address.includes('::') && !/[a-f]/i.test(address)) continue;
-    if (!DOC_IPV6.test(address)) {
-      problems.push(`${file}: address "${address}" is outside the documentation ranges`);
+    const found = m[0];
+    // A time such as 10:30:00 has three groups; an address has a `::`, a hex letter or 5 or more.
+    const groups = found.split(':').length;
+    if (!found.includes('::') && !/[a-f]/i.test(found) && groups < 5) continue;
+    if (!DOC_IPV6.test(found)) {
+      problems.push(`${file}: address "${found}" is outside the documentation ranges`);
     }
   }
   return problems;
@@ -586,6 +610,53 @@ describe('AC5 invented data (ADR-012, Q-1095)', () => {
     expect(
       inventedDataProblems('a.md', 'Its GLN is 5012345678900 and its DUNS 123456789.'),
     ).toEqual(['a.md: long numeric id "5012345678900"', 'a.md: long numeric id "123456789"']);
+  });
+
+  /** The findings for one input, each without the file prefix. */
+  const findings = (input: string) =>
+    inventedDataProblems('a.md', input).map((p) => p.replace(/^a\.md: /, ''));
+  const host = (name: string) => `host "${name}" is not an RFC 2606 name`;
+  const url = (u: string) => `URL "${u}" has a host that is not an RFC 2606 name`;
+  const address = (a: string) => `address "${a}" is outside the documentation ranges`;
+
+  it.each([
+    ['sftp.acmefoods.com', [host('sftp.acmefoods.com')]],
+    ['https://edi.realcorp.com/as2', [url('https://edi.realcorp.com/as2')]],
+    ['93.184.216.34', [address('93.184.216.34')]],
+    ['2a00:1450:4009:81f::200e', [address('2a00:1450:4009:81f::200e')]],
+    ['realcorp.com/x.html', [host('realcorp.com')]],
+    ['https://realcorp.svg', [url('https://realcorp.svg')]],
+    ['<svg><a href="http://realcorp.com">x</a></svg>', [url('http://realcorp.com')]],
+    ['example.com.realcorp.com', [host('example.com.realcorp.com')]],
+    ['realcorp.example.co', [host('realcorp.example.co')]],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the input under test
+    ['${x}.realcorp.com', [host('realcorp.com')]],
+    ['{tenant}.realcorp.com', [host('realcorp.com')]],
+    ['*.realcorp.com', [host('realcorp.com')]],
+    ['docs/realcorp.com', [host('realcorp.com')]],
+    ['<svg xmlns:x="https://www.realcorp.com/"/>', [url('https://www.realcorp.com/')]],
+    ['<svg xmlns="http://realcorp.com/ns"/>', [url('http://realcorp.com/ns')]],
+    ['2001:4860:4860:0:0:0:0:8888', [address('2001:4860:4860:0:0:0:0:8888')]],
+    ['files.realcorp.md', [host('files.realcorp.md')]],
+    ['realcorp.zip/path', [host('realcorp.zip')]],
+    ['https://realcorp.md/guide', [url('https://realcorp.md/guide')]],
+  ])('REQ-WEB-021 WP-1003 AC5 the scan flags %s', (input, expected) => {
+    expect(findings(input)).toEqual(expected);
+  });
+
+  it.each([
+    'sftp.example.com',
+    '192.0.2.10',
+    '2001:db8::1',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the input under test
+    '${tenant}.example.com',
+    '*.supplier.example',
+    'docs/guide.md',
+    'guide.md, spur-starter-kit.zip and mapping.ts',
+    'At 10:30:00 each day.',
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"/>',
+  ])('REQ-WEB-021 WP-1003 AC5 the scan allows %s', (input) => {
+    expect(findings(input)).toEqual([]);
   });
 
   it('REQ-WEB-021 WP-1003 AC5 RFC 2606 hosts and documentation addresses pass the scan', () => {
