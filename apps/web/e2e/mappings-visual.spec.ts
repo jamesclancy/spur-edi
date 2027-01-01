@@ -1,7 +1,8 @@
 // WP-835 the studio's Code and Visual tabs in the built console against the WP-008 mock API: a
 // smoke of switching tabs over one draft, and the parser chunk (Q-970) loading only when the
-// Visual tab opens; WP-836: the canvas by keyboard, and axe on the Visual tab in both themes. The
-// mock's grammar bodies are placeholders, so MappingGrammars is answered with the
+// Visual tab opens; WP-836: the canvas by keyboard, and axe on the Visual tab in both themes (with
+// WP-854's grammar panes beside the canvas); WP-854: a drag from the input pane on an empty
+// mapping. The mock's grammar bodies are placeholders, so MappingGrammars is answered with the
 // packages/grammar-packs samples and the draft is the section 10 example, as in mappings.spec.
 import { expect, type Page, test } from '@playwright/test';
 import { jsonOrderGrammar, packGrammar, SECTION_10_MAPPING } from '../test/fixtures/grammars.ts';
@@ -16,7 +17,20 @@ const studioPath = `/t/acme/config/mappings/${MAPPING_ID}`;
  */
 const PARSER_MARK = 'the module must end with';
 
-async function mockStudio(page: Page): Promise<void> {
+/** A new mapping's script (lib/mappings/types.ts `mappingSkeleton`): nothing mapped yet. */
+const EMPTY_MAPPING = `import { defineMapping } from '@spur/mapping-sdk';
+
+export default defineMapping({
+  from: { editype: 'edifact', messageType: 'ORDERS_D96A' },
+  to: { editype: 'json', messageType: 'acme_order_v1' },
+  map(inn, ctx) {
+    const out = ctx.newDoc();
+    return out;
+  },
+});
+`;
+
+async function mockStudio(page: Page, source = SECTION_10_MAPPING): Promise<void> {
   await page.route('**/api/graphql', async (route) => {
     const body = route.request().postDataJSON() as { operationName: string };
     if (body.operationName === 'MappingGrammars') {
@@ -28,7 +42,7 @@ async function mockStudio(page: Page): Promise<void> {
       data: { mapping: { fromMessageType: string; draft: { source: string } | null } };
     };
     json.data.mapping.fromMessageType = 'ORDERS_D96A';
-    if (json.data.mapping.draft) json.data.mapping.draft.source = SECTION_10_MAPPING;
+    if (json.data.mapping.draft) json.data.mapping.draft.source = source;
     return route.fulfill({ response, json });
   });
 }
@@ -198,3 +212,35 @@ for (const theme of ['light', 'dark'] as const) {
     await axeBlocking(page, `canvas shortcuts dialog (${theme})`, '[role="dialog"]');
   });
 }
+
+test('WP-854 AC10 from an empty mapping, a field dragged from the input pane to the output pane shows in the Code tab', async ({
+  page,
+}) => {
+  test.slow();
+  await mockStudio(page, EMPTY_MAPPING);
+  await page.goto(studioPath);
+  await page.locator('.monaco-editor').first().waitFor();
+  await page.getByRole('tab', { name: 'Visual' }).click();
+  const input = page.getByRole('tree', { name: 'Input grammar' });
+  const output = page.getByRole('tree', { name: 'Output grammar' });
+  await expect(input).toBeVisible({ timeout: 30_000 });
+  await expect(output).toBeVisible();
+  // The output pane marks required fields nothing writes yet.
+  await output.locator('[data-key="header"]').click();
+  const orderNumber = output.locator('[data-key="header#orderNumber"]');
+  await expect(orderNumber).toHaveAttribute('data-required', 'missing');
+  await input.locator('[data-key="BGM"]').click();
+  await input.locator('[data-key="BGM#1004"]').dragTo(orderNumber);
+  await expect(
+    page.getByText('Added a mapping line from BGM · 1004 to header · orderNumber.'),
+  ).toBeVisible();
+  await expect(orderNumber).toHaveAttribute('data-required', 'set');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Code' }).click();
+  await expect(
+    page.getByTestId('mapping-code').locator('.view-line').filter({
+      hasText: "orderNumber: inn.value('BGM', '1004')",
+    }),
+  ).toHaveCount(1);
+});

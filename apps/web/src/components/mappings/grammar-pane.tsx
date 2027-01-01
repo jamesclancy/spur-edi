@@ -51,6 +51,15 @@ export interface GrammarPaneProps {
   refs?: readonly GraphRef[];
   /** Called when the user selects a node (Enter, Space or click). */
   onSelect?: (node: HandleNode) => void;
+  /** Whether nodes are drag handles (default true); false for a read-only canvas (WP-854). */
+  draggable?: boolean;
+  /** Whether the pane shows its label as a heading (default true); off when a disclosure names it. */
+  heading?: boolean;
+  /**
+   * Makes the output side's fields drop targets (WP-854): called with the field and the raw
+   * `HANDLE_MIME` data of a handle dropped on it.
+   */
+  onDropHandle?: (node: HandleNode, raw: string, target: HTMLElement) => void;
 }
 
 /**
@@ -60,7 +69,16 @@ export interface GrammarPaneProps {
  * close, Home and End jump, Enter and Space select (REQ-WEB-007). Only the rows in view are
  * rendered, with their place given by aria-level, aria-posinset and aria-setsize.
  */
-export function GrammarPane({ side, grammar, label, refs, onSelect }: GrammarPaneProps) {
+export function GrammarPane({
+  side,
+  grammar,
+  label,
+  refs,
+  onSelect,
+  draggable = true,
+  heading = true,
+  onDropHandle,
+}: GrammarPaneProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -274,7 +292,7 @@ export function GrammarPane({ side, grammar, label, refs, onSelect }: GrammarPan
 
   return (
     <section aria-label={`${label} pane`} className="flex flex-col gap-2 text-sm">
-      <h3 className="font-semibold">{label}</h3>
+      {heading && <h3 className="font-semibold">{label}</h3>}
       <Input
         type="search"
         aria-label={`Search ${label}`}
@@ -306,6 +324,7 @@ export function GrammarPane({ side, grammar, label, refs, onSelect }: GrammarPan
             {windowRows.map(({ node, level, posinset, setsize }) => {
               const open = node.hasChildren && (q !== '' || expanded.has(node.key));
               const marker = markers.get(node.key);
+              const accepts = onDropHandle !== undefined && side === 'to' && node.kind === 'field';
               return (
                 // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard handling lives on the tree.
                 <li
@@ -325,8 +344,28 @@ export function GrammarPane({ side, grammar, label, refs, onSelect }: GrammarPan
                   data-label={node.label}
                   data-required={marker}
                   tabIndex={node.key === tabKey ? 0 : -1}
-                  draggable
-                  onDragStart={(e) => onDragStart(e, node)}
+                  draggable={draggable}
+                  data-drop-target={accepts || undefined}
+                  {...(draggable
+                    ? { onDragStart: (e: DragEvent<HTMLLIElement>) => onDragStart(e, node) }
+                    : {})}
+                  {...(accepts
+                    ? {
+                        onDragOver: (e: DragEvent<HTMLLIElement>) => {
+                          if (!Array.from(e.dataTransfer.types).includes(HANDLE_MIME)) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'link';
+                        },
+                        onDrop: (e: DragEvent<HTMLLIElement>) => {
+                          e.preventDefault();
+                          onDropHandle?.(
+                            node,
+                            e.dataTransfer.getData(HANDLE_MIME),
+                            e.currentTarget,
+                          );
+                        },
+                      }
+                    : {})}
                   onMouseEnter={() => setHintKey(node.key)}
                   onFocus={(e) => {
                     if (e.target !== e.currentTarget) return;
@@ -340,8 +379,9 @@ export function GrammarPane({ side, grammar, label, refs, onSelect }: GrammarPan
                   }}
                   style={{ height: ROW, paddingInlineStart: `${(level - 1) * 1 + 0.5}rem` }}
                   className={cn(
-                    'flex cursor-grab items-center gap-2 overflow-hidden whitespace-nowrap rounded pr-2',
+                    'flex items-center gap-2 overflow-hidden whitespace-nowrap rounded pr-2',
                     focusRing,
+                    draggable && 'cursor-grab',
                     node.key === selectedKey && 'bg-muted',
                   )}
                 >

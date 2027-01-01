@@ -60,6 +60,40 @@ In the cookbook, [dates, times and decimals](recipes/dates-and-decimals/index.md
 loop and a typed binding. On the canvas those steps are code nodes, and its other steps are
 editable.
 
+## The grammar panes
+
+Beside the canvas, the **Input grammar** pane on the left lists every segment, group and field of
+the mapping's input grammar, and the **Output grammar** pane on the right lists those of its output
+grammar. They show the whole grammar, not only the fields the mapping already uses, so you can map
+a field the script has never touched. In a new, empty mapping, the panes are where you start.
+
+- Open a segment or group to see its fields, or type in the search box to find a field by its id
+  or title. Point at or focus a field to see its documentation: title, usage, description and code
+  meanings, the same text the Code tab shows when you hover a path.
+- Below each tree, the pane lists the paths the mapping reads or writes, with their step. Select
+  one to find it in the tree. A path the grammar does not know is marked "not in the grammar".
+- In the output pane, a field marked `usage: required` that no step writes yet says "required, not
+  written". The marker clears as soon as a mapping line writes the field.
+
+**Dragging a field.** Drag a field from the input pane onto an output field on the canvas, or onto a
+field in the output pane, to add a mapping line. Dropping on an output pane field adds the value to
+the step that already writes that record, if there is one, or adds a new step. A field that a step
+already sets asks first, as described in "Dropping on a mapped field" below.
+
+**Without dragging.** Select a field in the input pane (click it, or press Enter or Space on it),
+then select an output field in the output pane, and press `M` in either pane. This maps the two
+fields, the same as `M` on the canvas and the **Add a mapping line** form, which the selections
+also fill in.
+
+**Filtering the input.** When you select an input segment or field, the **Filter** editor below the
+input pane lets you pick one of the segment's fields and a value, with the code meanings the grammar
+lists, such as `NAD[3035=BY]` for the buyer's NAD. **Apply filter** fills the "Only where" box of
+the next mapping line, so the line reads only the segment with that qualifier.
+
+On a narrow screen the panes start closed, to leave the room for the canvas. Open either one by its
+title. Viewers and Operators can browse both panes and read the documentation, but they cannot drag
+fields or map them, and the filter editor is not shown.
+
 ## Dropping on a mapped field
 
 Dropping an input field on an output field adds a mapping line. Connecting a read node's handle to
