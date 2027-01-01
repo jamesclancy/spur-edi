@@ -1055,3 +1055,48 @@ describe('REQ-WEB-004 partner tabs read-only below developer (AC10)', () => {
     });
   }
 });
+
+// WP-910 AC3 (REQ-WEB-009): the channel form's help link follows the selected type and direction
+// to its generated reference anchor; the partner and envelope profile forms link their references.
+describe('WP-910 AC3 help links on the channel, partner and envelope forms', () => {
+  const help = (scope: ReturnType<typeof within>, topic: RegExp) =>
+    scope.getByRole('link', { name: topic }).getAttribute('href');
+
+  it('WP-910 AC3 REQ-WEB-009 the new channel form links the reference of the selected type and direction', async () => {
+    renderChannels('ADMIN');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New channel' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.selectOptions(dialog.getByLabelText('Direction'), 'IN');
+    await user.selectOptions(dialog.getByLabelText('Type'), 'sftp');
+    expect(help(dialog, /inbound sftp channel settings/i)).toBe(
+      '/docs/reference/channels/sftp.html#sftp-in',
+    );
+    await user.selectOptions(dialog.getByLabelText('Direction'), 'OUT');
+    await user.selectOptions(dialog.getByLabelText('Type'), 's3');
+    expect(help(dialog, /outbound s3 channel settings/i)).toBe(
+      '/docs/reference/channels/s3.html#s3-out',
+    );
+    expect(dialog.queryByRole('link', { name: /inbound sftp/i })).toBeNull();
+  });
+
+  it('WP-910 AC3 AC6 a viewer opening a channel gets the same reference link', async () => {
+    renderChannels('VIEWER');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'View GLOBEX-SFTP' }));
+    expect(help(within(screen.getByRole('dialog')), /inbound sftp channel settings/i)).toBe(
+      '/docs/reference/channels/sftp.html#sftp-in',
+    );
+  });
+
+  it('WP-910 AC3 the partner form links the partner attributes reference and each envelope profile its editype', async () => {
+    renderPartners('DEVELOPER');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New partner' }));
+    expect(help(within(screen.getByRole('dialog')), /partner settings/i)).toBe(
+      '/docs/reference/partner-attributes.html#partner-attributes',
+    );
+    await user.keyboard('{Escape}');
+    const dialog = await openPartnerTab(user, 'Envelope profiles');
+    expect(help(dialog, /X12 envelope settings/i)).toBe('/docs/reference/envelopes.html#x12');
+  });
+});

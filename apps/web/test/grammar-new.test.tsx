@@ -322,3 +322,18 @@ describe('WP-825 New grammar action (REQ-WEB-011)', () => {
     });
   }
 });
+
+// WP-910 deliverable 3: the "New grammar" dialog links the getting-grammars guide, and its
+// UN/EDIFACT import the browser import section of the walkthrough.
+describe('WP-910 AC2 help links in the New grammar dialog', () => {
+  it('WP-910 AC2 the dialog links the getting grammars guide and the EDIFACT import its section', async () => {
+    await renderList();
+    const { user, dialog } = await openDialog();
+    const link = (name: RegExp) => within(dialog).getByRole('link', { name }).getAttribute('href');
+    expect(link(/getting grammars/i)).toBe('/docs/grammars/index.html');
+    await user.click(within(dialog).getByRole('radio', { name: 'Import a UN/EDIFACT directory' }));
+    expect(link(/importing a UN\/EDIFACT directory/i)).toBe(
+      '/docs/grammars/edifact.html#in-the-browser',
+    );
+  });
+});

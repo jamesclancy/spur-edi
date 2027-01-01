@@ -13,6 +13,8 @@ import {
   searchMessages,
   serviceNotice,
 } from '../../lib/grammars/edifact-import';
+import { EXTRA_HELP } from '../../lib/help-links';
+import { HelpLink } from '../help-link';
 
 type Phase = { kind: 'idle' } | { kind: 'reading' } | { kind: 'read'; read: DirectoryRead };
 
@@ -75,7 +77,7 @@ export function EdifactImportFields({
       <p className="text-sm text-fg-muted">
         Pick the directory zip you downloaded from UNECE. The files are read in your browser and
         never uploaded; the grammar and its code lists are saved to this tenant only. Spur ships no
-        UN/EDIFACT directory.
+        UN/EDIFACT directory. <HelpLink target={EXTRA_HELP.edifactImport} />
       </p>
       {phase.kind === 'reading' && (
         <p role="status" className="text-sm">

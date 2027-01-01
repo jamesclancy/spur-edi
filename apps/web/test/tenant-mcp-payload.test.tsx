@@ -197,3 +197,12 @@ describe('WP-839 AC6 REQ-WEB-016 the MCP payload access toggle', () => {
     expect(rendered.props).toEqual({ enabled: true });
   });
 });
+
+describe('WP-910 AC2 the MCP payload toggle links the MCP guide', () => {
+  it('WP-910 AC2 the toggle links the payload access section of the MCP guide', () => {
+    view(false);
+    expect(screen.getByRole('link', { name: /MCP payload access/i }).getAttribute('href')).toBe(
+      '/docs/integrate/mcp.html#payload-access',
+    );
+  });
+});

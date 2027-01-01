@@ -3,8 +3,10 @@ import { cn, focusRing, type Role, ThemeToggle } from '@spur/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { screenHelp } from '../lib/help-links';
 import { type NavGroup, visibleScreens } from '../lib/nav';
 import { CommandPalette } from './command-palette';
+import { HelpLink } from './help-link';
 import { TenantSwitcher } from './tenant-switcher';
 
 const GROUPS: NavGroup[] = ['Monitoring', 'Config', 'Admin'];
@@ -30,6 +32,18 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const screens = visibleScreens(role, scoped);
+  // WP-910: the guide page of the screen on show, for every role (REQ-WEB-004).
+  const prefix = `/t/${tenant}`;
+  const help = pathname.startsWith(`${prefix}/`)
+    ? screenHelp(
+        pathname
+          .slice(prefix.length + 1)
+          .split('/')
+          .filter(Boolean),
+      )
+    : pathname === prefix
+      ? screenHelp([])
+      : undefined;
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -42,6 +56,7 @@ export function AppShell({
         <span className="font-semibold">Spur</span>
         <TenantSwitcher initial={tenants} />
         <CommandPalette />
+        {help === undefined ? null : <HelpLink target={help} />}
         <span className="ml-auto text-sm text-fg-muted">
           {userName} · {role.toLowerCase()}
           {scoped ? ' · scoped' : ''}

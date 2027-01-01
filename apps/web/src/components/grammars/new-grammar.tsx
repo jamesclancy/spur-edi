@@ -31,8 +31,10 @@ import {
   TEMPLATE_MAX_BYTES,
   type TemplateImport,
 } from '../../lib/grammars/new-grammar';
+import { EXTRA_HELP } from '../../lib/help-links';
 import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
+import { HelpLink } from '../help-link';
 import { useTenant } from '../providers';
 import { EdifactImportFields } from './edifact-import';
 import { SaveCodeLists } from './save-code-lists';
@@ -292,6 +294,9 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
         <DialogDescription className="mt-2 text-sm">
           Saves a draft and opens it in the grammar editor. The server numbers the version.
         </DialogDescription>
+        <p className="mt-1">
+          <HelpLink target={EXTRA_HELP.newGrammar} />
+        </p>
         {saved ? (
           <DraftSaved saved={saved} onOpen={() => openDraft(saved.id)} />
         ) : (

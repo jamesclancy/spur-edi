@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 import { type ConfigItemKind, configItemHref, mappingVersionHref } from '../../lib/config-paths';
+import { errorHelp } from '../../lib/help-links';
 import {
   ackLabel,
   asIso,
@@ -18,6 +19,7 @@ import {
 } from '../../lib/trace';
 import { ArtifactDownloadQuery, ArtifactTreeQuery } from '../../lib/trace-query';
 import { clientQuery } from '../client-graphql';
+import { HelpLink } from '../help-link';
 import { PayloadViewer } from '../payload/payload-viewer';
 import { useScoped, useTenant } from '../providers';
 
@@ -244,7 +246,11 @@ export function NodeDetails({
             Error <code>{node.error.code}</code>
           </h3>
           <p>{node.error.message}</p>
-          {node.error.help && <p className="text-fg-muted">{node.error.help}</p>}
+          {node.error.help && (
+            <p className="text-fg-muted">
+              {node.error.help} <HelpLink target={errorHelp(node.error.code)} />
+            </p>
+          )}
           <p className="text-xs text-fg-muted">
             {node.error.severity.toLowerCase()},{' '}
             {node.error.retryable ? 'retryable' : 'not retryable'}

@@ -28,6 +28,8 @@ import {
 import { formErrors } from '../../lib/config-forms';
 import { configItemHref, newFromModelHref } from '../../lib/config-paths';
 import type { ChecklistItem } from '../../lib/go-live';
+import { envelopeHelp, PARTNER_HELP } from '../../lib/help-links';
+import { HelpLink } from '../help-link';
 import { useScoped, useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
@@ -289,27 +291,33 @@ function PartnerEditor({
   const canEdit = useCan('editConfig');
   const { send, done } = useConfigClient();
   const form = (
-    <SchemaForm
-      schema={partnerSchema}
-      label={partnerTitle(partner, canEdit)}
-      value={partner ? partnerValues(partner) : copy ? partnerValues(copy) : undefined}
-      readOnly={!canEdit}
-      onSubmit={async (values) => {
-        const input = {
-          ...(values as { code: string; name: string }),
-          // CR-032: an emptied deadline clears it; leaving it out would keep the old number.
-          ackSlaMinutes: (values.ackSlaMinutes as number | undefined) ?? null,
-          id: partner?.id,
-        };
-        const result = await send(UpsertPartnerMutation, { input });
-        const errors = formErrors(result.upsertPartner.errors);
-        if (errors.length === 0) {
-          done();
-          onSaved?.(result.upsertPartner.partner?.id);
-        }
-        return errors;
-      }}
-    />
+    <>
+      {/* WP-910 deliverable 3: the generated partner attributes reference. */}
+      <p className="mb-2">
+        <HelpLink target={PARTNER_HELP} text="Settings reference" />
+      </p>
+      <SchemaForm
+        schema={partnerSchema}
+        label={partnerTitle(partner, canEdit)}
+        value={partner ? partnerValues(partner) : copy ? partnerValues(copy) : undefined}
+        readOnly={!canEdit}
+        onSubmit={async (values) => {
+          const input = {
+            ...(values as { code: string; name: string }),
+            // CR-032: an emptied deadline clears it; leaving it out would keep the old number.
+            ackSlaMinutes: (values.ackSlaMinutes as number | undefined) ?? null,
+            id: partner?.id,
+          };
+          const result = await send(UpsertPartnerMutation, { input });
+          const errors = formErrors(result.upsertPartner.errors);
+          if (errors.length === 0) {
+            done();
+            onSaved?.(result.upsertPartner.partner?.id);
+          }
+          return errors;
+        }}
+      />
+    </>
   );
   if (!partner) return form;
   return (
@@ -521,6 +529,9 @@ function EnvelopeProfiles({
               archivedAt={p.archivedAt}
             />
           </div>
+          <p className="mb-2">
+            <HelpLink target={envelopeHelp(p.editype)} text="Settings reference" />
+          </p>
           <SchemaForm
             schema={blank(p.editype)}
             label={`${p.editype} envelope profile`}
@@ -558,12 +569,17 @@ function EnvelopeProfiles({
             )}
           </div>
           {adding !== null && (
-            <SchemaForm
-              key={adding}
-              schema={blank(adding)}
-              label={`New ${adding} envelope profile`}
-              onSubmit={save(adding)}
-            />
+            <>
+              <p>
+                <HelpLink target={envelopeHelp(adding)} text="Settings reference" />
+              </p>
+              <SchemaForm
+                key={adding}
+                schema={blank(adding)}
+                label={`New ${adding} envelope profile`}
+                onSubmit={save(adding)}
+              />
+            </>
           )}
         </div>
       )}
