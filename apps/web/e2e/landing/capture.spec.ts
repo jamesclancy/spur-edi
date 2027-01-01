@@ -62,7 +62,7 @@ const KIT_ROUTES: Record<string, string> = {
 const PAGE_TIMEOUT = 90_000;
 const RUN_TIMEOUT = 180_000;
 /** A pause between a clip's steps, so a viewer can follow them. */
-const PACE_MS = 900;
+const PACE_MS = 500;
 /** The Next.js dev tools badge is not part of the console: hidden in every picture and clip. */
 const HIDE_DEV_TOOLS = 'nextjs-portal { display: none !important; }';
 
@@ -265,7 +265,7 @@ const STEPS: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
     await pace(page);
     await page.locator('.react-flow__node[tabindex="0"]').first().focus();
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 3; i += 1) {
       await page.keyboard.press('ArrowDown');
       await pace(page);
     }
@@ -275,7 +275,6 @@ const STEPS: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }).click();
     await expect(page).toHaveURL(/\/trace\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
     await expect(page.getByRole('main')).toContainText(KIT_ORDER_OUTPUT, { timeout: PAGE_TIMEOUT });
-    await pace(page);
     await pace(page);
   },
 };

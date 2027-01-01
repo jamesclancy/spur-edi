@@ -136,6 +136,9 @@ for (const record of records) {
     const clip = CLIPS.find((c) => c.id === record.id);
     if (clip) problems.push(...stillProblems(record.poster, poster, clip.viewport));
     const checked = capturedClipProblems(record.file, video);
+    process.stdout.write(
+      `${record.file}: ${(video.length / 1000).toFixed(1)} KB, ${((checked.durationMs ?? 0) / 1000).toFixed(1)} s\n`,
+    );
     problems.push(...checked.problems);
     if (checked.durationMs !== undefined) durations.set(record.id, checked.durationMs);
     clips.push({ id: record.id, video, poster });

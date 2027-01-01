@@ -117,7 +117,8 @@ export const CLIPS: readonly ClipEntry[] = [
       'Add an outbound leg with the kit JSON outbound channel.',
       'Close the form without saving.',
     ],
-    viewport: VIEWPORT,
+    // Over 1.5 MB at 1280 by 800 in the first capture (WP-1002 deliverable 3).
+    viewport: SMALL_VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
@@ -131,7 +132,8 @@ export const CLIPS: readonly ClipEntry[] = [
       'Switch to the Visual tab.',
       'Move from node to node on the canvas with the arrow keys.',
     ],
-    viewport: VIEWPORT,
+    // Over 1.5 MB at 1280 by 800 in the first capture (WP-1002 deliverable 3).
+    viewport: SMALL_VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
