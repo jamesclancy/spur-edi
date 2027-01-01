@@ -30,9 +30,10 @@ const activity: HelpTarget = {
   label: 'Artifacts, runs and traces',
 };
 
-// SPEC-Q-1220: the guide has no page of its own for the Audit log and Alert rules screens, so
-// they link the sections that describe them: roles and the audit trail in access management, and
-// the overdue acknowledgement alerts.
+// SPEC-Q-1220 (answered 2027-01-01, specs/questions/Q-1220.md): the guide has no page of its own
+// for the Audit log and Alert rules screens yet, so they link the sections that describe them:
+// roles and the audit trail in access management, and the overdue acknowledgement alerts. A
+// backlog item writes both pages and repoints these two entries.
 /** Screen path under /t/[tenant] (nav.ts `Screen.path`) to its guide page (WP-910 AC2). */
 export const SCREEN_HELP: Readonly<Record<string, HelpTarget>> = {
   '': { ...activity, label: 'The dashboard and monitoring' },
