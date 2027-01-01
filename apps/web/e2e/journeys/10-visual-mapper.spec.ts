@@ -18,6 +18,10 @@ import { passPresignedRequests, signIn } from './stack-helpers.ts';
 // save and see the test cases run; drag "Look up a code" onto an output field and pick a code list;
 // insert a counter with place mode by keyboard only; axe with the palette, place mode and the form
 // open in both themes; the viewer sees no palette.
+// WP-924b AC7: drag a node, save and publish with the layout in the publish diff, reopen the
+// published version and see the node where it was left; nudge one by keyboard only; reset the
+// layout; hand-edit the layout comment and see the warning, with axe on the "Move node" control
+// and the warning in both themes; the viewer sees the layout and cannot move nodes.
 // Tagged e2e-stack. Controls are reached with focus(), as a Tab would, and used with keys only.
 
 const RUN = Date.now().toString(36).toUpperCase();
@@ -508,6 +512,143 @@ test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag a
   ).toHaveCount(1);
 });
 
+test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publish the layout, reset it', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(6 * 60_000);
+  await passPresignedRequests(page);
+  const studio = `/t/acme/config/mappings/${DEMO_MAPPING}`;
+  await signIn(page, studio);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Demo');
+  await addCase(page, 'po-7001', true);
+  await openVisualTab(page);
+  const canvas = page.getByRole('region', { name: 'Mapping canvas' });
+  const status = page.locator('section[aria-label="Mapping canvas"] [role="status"]');
+  const DATE = 'Step 4, output field: header · orderDate';
+  const date = canvas.locator(`.react-flow__node[aria-label="${DATE}"]`);
+  const placeOf = () => date.evaluate((el) => (el as HTMLElement).style.transform);
+  /** The "Move node" buttons, in the toolbar React Flow draws beside node `id`. */
+  const moveControl = (id: string | null) =>
+    canvas
+      .locator(`.react-flow__node-toolbar[data-id="${id}"]`)
+      .getByRole('group', { name: 'Move node' });
+  /**
+   * Waits until the canvas takes edits: nodes are draggable only once the graph has caught up
+   * with the draft (a stale canvas is read-only, so a drag or a nudge would do nothing).
+   */
+  const editable = () => expect(date).toHaveClass(/\bdraggable\b/, { timeout: 30_000 });
+  await editable();
+  const computed = await placeOf();
+
+  // Drag the node by its body (not its step number, which moves the step).
+  await date.scrollIntoViewIfNeeded();
+  const box = await date.boundingBox();
+  if (!box) throw new Error('no order date node');
+  const from = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.75 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 160, from.y + 96, { steps: 10 });
+  await page.mouse.up();
+  await expect(status).toHaveText(`Moved node ${DATE}`);
+  const dragged = await placeOf();
+  expect(dragged).not.toBe(computed);
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+
+  // Save and publish: the publish diff shows the layout comment.
+  await press(page.getByRole('button', { name: 'Save draft' }));
+  await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
+    timeout: 60_000,
+  });
+  const publishButton = page.getByRole('button', { name: 'Publish', exact: true });
+  await expect(publishButton).toBeEnabled();
+  await press(publishButton);
+  const publish = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
+  await expect(
+    publish
+      .getByRole('region', { name: 'Diff from the published version' })
+      .locator('ins')
+      .filter({ hasText: '/* spur-layout v1 ' }),
+  ).toHaveCount(1);
+  // "Publish version N" stays disabled until the dialog's own test run reports back.
+  await expect(publish.getByText(/^All \d+ test cases pass\.$/)).toBeVisible({ timeout: 60_000 });
+  await type(page, publish.getByLabel('Release notes'), `Tidied the layout ${RUN}`);
+  const publishVersion = publish.getByRole('button', { name: /^Publish version/ });
+  await expect(publishVersion).toBeEnabled();
+  await press(publishVersion);
+  const published = page.getByText(/^Published version \d+\.$/);
+  await expect(published).toBeVisible();
+  const version = Number(/\d+/.exec((await published.textContent()) ?? '')?.[0]);
+
+  // The published version, opened again, shows the node where it was left.
+  await page.goto(`${studio}?version=${version}`);
+  await openVisualTab(page);
+  await expect.poll(placeOf).toBe(dragged);
+
+  // A viewer, in a browser of their own, sees the published layout and cannot move the node.
+  const viewerContext = await browser.newContext();
+  try {
+    const viewer = await viewerContext.newPage();
+    await signIn(viewer, studio, 'viewer@spur.local');
+    await openVisualTab(viewer);
+    const seen = viewer.locator(`.react-flow__node[aria-label="${DATE}"]`);
+    await expect
+      .poll(() => seen.evaluate((el) => (el as HTMLElement).style.transform))
+      .toBe(dragged);
+    await expect(seen).not.toHaveClass(/\bdraggable\b/);
+    await expect(viewer.getByRole('group', { name: 'Move node' })).toHaveCount(0);
+    await expect(viewer.getByRole('button', { name: 'Reset layout' })).toHaveCount(0);
+  } finally {
+    await viewerContext.close();
+  }
+
+  // Back to the mapping: nudge the node by keyboard only.
+  await page.goto(studio);
+  await openVisualTab(page);
+  await expect.poll(placeOf).toBe(dragged);
+  await editable();
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await arrowTo(page, DATE);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(status).toHaveText(`Moved node ${DATE}`);
+  await expect.poll(placeOf).not.toBe(dragged);
+  await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
+
+  // Reset layout asks first, then puts the node back in the computed layout.
+  const resetButton = canvas.getByRole('button', { name: 'Reset layout' });
+  await expect(resetButton).toBeEnabled();
+  await press(resetButton);
+  const ask = page.getByRole('dialog', { name: 'Reset the layout?' });
+  await expect(ask).toBeVisible();
+  await press(ask.getByRole('button', { name: 'Reset', exact: true }));
+  await expect(ask).toBeHidden();
+  await expect(status).toHaveText('Layout reset');
+  await expect.poll(placeOf).toBe(computed);
+
+  // A layout comment edited by hand: the warning, and the computed layout.
+  await press(page.getByRole('tab', { name: 'Code' }));
+  const code = page.getByTestId('mapping-code');
+  await expect(code.locator('.view-line').first()).toBeVisible();
+  await code.locator('.view-line').first().click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/* spur-layout v2 */');
+  await expect(code.locator('.view-line').filter({ hasText: '/* spur-layout v2 */' })).toHaveCount(
+    1,
+  );
+  await openVisualTab(page);
+  const warning = canvas.getByRole('note', { name: 'Saved layout ignored' });
+  await expect(warning).toContainText(
+    'The saved layout is ignored: the saved layout has version v2',
+  );
+  await expect.poll(placeOf).toBe(computed);
+  await editable();
+  await page.locator('.react-flow__node[tabindex="0"]').focus();
+  await arrowTo(page, DATE);
+  await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
+  await axeBothThemes(page, 'mapping studio, the layout warning and "Move node"');
+});
+
 test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-only', async ({
   page,
 }) => {
@@ -537,4 +678,16 @@ test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-
   await expect(canvas.locator('.react-flow__handle.connectable')).toHaveCount(0);
   await page.keyboard.press('m');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // WP-924b AC7: no node can be moved and the layout cannot be reset.
+  const date = canvas.locator(
+    '.react-flow__node[aria-label="Step 4, output field: header · orderDate"]',
+  );
+  await expect(date).not.toHaveClass(/\bdraggable\b/);
+  // (The WP-924b journey checks that a viewer sees a published layout, in its own browser.)
+  await expect(canvas.getByRole('group', { name: 'Move node' })).toHaveCount(0);
+  await expect(canvas.getByRole('button', { name: 'Reset layout' })).toHaveCount(0);
+  await arrowTo(page, 'Step 4, output field: header · orderDate');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(canvas.getByRole('status')).toHaveText('The canvas is read-only.');
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 });

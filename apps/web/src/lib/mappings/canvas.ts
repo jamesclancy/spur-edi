@@ -5,6 +5,8 @@
 // their common form and as read-only code nodes otherwise (the spike's coverage table); a code
 // node knows its line, for "Edit in code". Order-bound calls (counters, state, setBusinessRef,
 // emit) are marked. Edits go through the graph library's operations, never through text.
+// WP-924b: each node has a key (`nodeKey`), and a node whose key has a stored position in the
+// script's layout block (`graph.positions`, WP-924) is placed there instead of by kind.
 // Pure data; components/mappings/mapping-canvas.tsx only renders it.
 
 import type { StructureNode } from '@spur/grammar';
@@ -16,9 +18,12 @@ import {
   type Expr,
   type FieldAddress,
   isEditFailure,
+  type KeyedNode,
   listSteps,
   type MappingGraph,
   movesOff,
+  type NodeIdentity,
+  nodeKeys,
   orderLabel,
   printStep,
   READ_METHODS,
@@ -48,6 +53,11 @@ export type CanvasKind =
 export interface CanvasNode {
   /** Deterministic: kind, step path and place within the step. */
   id: string;
+  /**
+   * The node's key in the layout block (WP-924 `nodeKey`): from its kind and identity, never its
+   * step, so it survives step moves and edits of other steps (WP-924b deliverable 1).
+   */
+  key: string;
   kind: CanvasKind;
   /** `BGM · 1004`, `po`, `for each SG25`, `header · orderNumber`. */
   label: string;
@@ -64,6 +74,7 @@ export interface CanvasNode {
   order?: string;
   /** A code node's first lines and the line of its step in the printed script. */
   code?: { lines: string[]; line: number };
+  /** Its stored position (WP-924b), else the position computed by kind. */
   position: { x: number; y: number };
 }
 
@@ -183,26 +194,42 @@ export function stepLines(graph: MappingGraph): Map<string, number> {
 
 /** The canvas for a graph: nodes in step order, edges and the step list. */
 export function graphToCanvas(graph: MappingGraph): Canvas {
-  const nodes: CanvasNode[] = [];
+  const nodes: Array<Omit<CanvasNode, 'key'>> = [];
+  /** What each node stands for, for its key (WP-924b), in the order of `nodes`. */
+  const keyed: KeyedNode[] = [];
   const edges: CanvasEdge[] = [];
   const rows = [0, 0, 0, 0];
   const [inn, ctx] = graph.params;
   const listed = listSteps(graph);
   const numbers = new Map(listed.map((s) => [s.at.join('.'), s.number]));
 
-  let current: { at: StepPath; scope: StepPath; loop?: string; count: number } = {
+  let current: { at: StepPath; scope: StepPath; loop?: string; count: number; step?: Step } = {
     at: [],
     scope: [],
     count: 0,
   };
+  /**
+   * The variable, output field or statement the values drawn now feed: a value node's key counts
+   * it (`within`), so the same read in two steps gets two keys.
+   */
+  let owner: NodeIdentity | undefined;
+  const VALUE_KINDS = new Set<CanvasKind>(['read', 'context', 'function', 'code']);
 
   const node = (
     kind: CanvasKind,
     label: string,
     address?: CanvasNode['address'],
     extra: Pick<CanvasNode, 'order' | 'code'> = {},
+    identity?: NodeIdentity,
   ): string => {
     const id = `${kind}-${current.at.join('.')}-${current.count++}`;
+    const self: NodeIdentity =
+      identity ?? (address ? { address } : current.step ? { step: current.step } : { name: label });
+    keyed.push({
+      kind,
+      identity: self,
+      ...(VALUE_KINDS.has(kind) && owner !== undefined ? { within: owner } : {}),
+    });
     const column = COLUMN[kind];
     const row = rows[column] ?? 0;
     rows[column] = row + 1;
@@ -222,18 +249,24 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
   };
   const lines = stepLines(graph);
   /** A read-only code node for verbatim text, at its step's line. */
-  const code = (text: string): string => {
+  const code = (text: string, identity?: NodeIdentity): string => {
     const order = orderLabel({ kind: 'code', text }, ctx);
     const shown = text.split('\n');
-    return node('code', shown[0] ?? '', undefined, {
-      code: { lines: shown.slice(0, CODE_LINES), line: lines.get(current.at.join('.')) ?? 1 },
-      ...(order ? { order } : {}),
-    });
+    return node(
+      'code',
+      shown[0] ?? '',
+      undefined,
+      {
+        code: { lines: shown.slice(0, CODE_LINES), line: lines.get(current.at.join('.')) ?? 1 },
+        ...(order ? { order } : {}),
+      },
+      identity,
+    );
   };
   /** A function or action node for a call, marked when the call is order-bound. */
   const callNode = (kind: 'function' | 'action', label: string, e: Expr): string => {
     const order = orderLabel({ kind: 'effect', expr: e }, ctx);
-    return node(kind, label, undefined, order ? { order } : {});
+    return node(kind, label, undefined, order ? { order } : {}, { expr: e });
   };
   /** `fmt.date` for `ctx.fmt.date(…)`, `helper` for `helper(…)`, `.push` for `x.push(…)`. */
   const callLabel = (e: Extract<Expr, { kind: 'call' }>): string => {
@@ -283,18 +316,21 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
   const feeds = (e: Expr, env: Map<string, Binding>, trail: number[]): Feed[] =>
     feedIds(e, env, trail).map((id) => (typeof id === 'string' ? { id, path: trail } : id));
   const feedIds = (e: Expr, env: Map<string, Binding>, trail: number[]): Array<string | Feed> => {
-    if (e.kind === 'code') return [code(e.text)];
+    if (e.kind === 'code') return [code(e.text, { expr: e })];
     if (e.kind === 'ref') {
       const [name, prop] = e.path as [string, string | undefined];
       const bound = env.get(name);
       // `sg.rec`: the record id of a selected input node (DocNode.rec).
       if (prop === 'rec' && e.path.length === 2 && bound?.input != null) {
-        return [node('read', `${bound.input} · rec`)];
+        return [node('read', `${bound.input} · rec`, undefined, {}, { expr: e })];
       }
       if (e.path.length === 1) return bound ? [bound.node] : [];
       // Context values: `ctx.partners.from.code`, `inn.editype`, `inn.messageType`.
-      if (name === ctx) return [node('context', e.path.slice(1).join('.'))];
-      if (name === inn && e.path.length === 2) return [node('context', prop as string)];
+      if (name === ctx)
+        return [node('context', e.path.slice(1).join('.'), undefined, {}, { expr: e })];
+      if (name === inn && e.path.length === 2) {
+        return [node('context', prop as string, undefined, {}, { expr: e })];
+      }
       return bound ? [bound.node] : [];
     }
     if (e.kind === 'call' && e.target && READ_METHODS.has(e.method)) {
@@ -309,13 +345,15 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
         // A path or field computed at run time has no address, so it cannot be dragged.
         const known = !label.includes('…');
         const address = field === undefined ? { path } : { path, field };
-        return [node('read', label, known ? address : undefined)];
+        return [
+          node('read', label, known ? address : undefined, {}, known ? { address } : { expr: e }),
+        ];
       }
     }
     if (e.kind === 'call') {
       const isCtx = e.target?.kind === 'ref' && e.target.path[0] === ctx;
       if (isCtx && e.target?.kind === 'ref' && e.target.path.length === 1) {
-        if (e.method === 'now') return [node('context', 'now')];
+        if (e.method === 'now') return [node('context', 'now', undefined, {}, { expr: e })];
         if (e.method === 'newDoc') return [];
       }
       // A call is a function node fed by its arguments (and its receiver, unless that is ctx).
@@ -337,15 +375,19 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     const target = (field: string | undefined, from: Feed[]) => {
       const label = `${path ?? '?'} · ${field ?? '*'}`;
       const address = path === null ? undefined : field === undefined ? { path } : { path, field };
-      const id = node('target', label, address);
+      const id = node('target', label, address, {}, address ? { address } : { name: label });
       for (const s of from) edge(s.id, id, s.path);
       feeding = null;
     };
-    if (obj.kind !== 'object') return target(undefined, feeds(obj, env, []));
+    if (obj.kind !== 'object') {
+      owner = { address: { path: path ?? '?' } };
+      return target(undefined, feeds(obj, env, []));
+    }
     for (const f of obj.fields) {
       const name = prefix ? `${prefix}.${f.key}` : f.key;
       if (f.value.kind === 'object') fields(path, f.value, env, name);
       else {
+        owner = { address: { path: path ?? '?', field: name } };
         feeding =
           path === null ? null : { at: current.at, field: name, target: `${path} · ${name}` };
         target(name, feeds(f.value, env, []));
@@ -375,7 +417,9 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     if (e.method === 'set' && receiver && receiver.output !== null && receiver.output !== '') {
       // DocNode.set(field, value) on an output record: a target field. It takes no drop: the
       // library joins only path writes (WP-833).
-      const id = node('target', `${receiver.output} · ${literal(e.args[0]) ?? '…'}`);
+      const label = `${receiver.output} · ${literal(e.args[0]) ?? '…'}`;
+      owner = { name: label };
+      const id = node('target', label, undefined, {}, { name: label });
       for (const src of e.args[1] ? sources(e.args[1], env) : []) edge(src, id);
       return;
     }
@@ -390,6 +434,7 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
       return;
     }
     const id = callNode('action', callLabel(e), e);
+    owner = { expr: e };
     const fed = isCtx ? e.args : subExprs(e);
     for (const src of fed.flatMap((x) => sources(x, env))) edge(src, id);
   };
@@ -401,11 +446,19 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     loop?: string,
   ) => {
     body.forEach((s, i) => {
-      current = { at: [...scope, i], scope, count: 0, ...(loop === undefined ? {} : { loop }) };
+      current = {
+        at: [...scope, i],
+        scope,
+        count: 0,
+        step: s,
+        ...(loop === undefined ? {} : { loop }),
+      };
+      owner = { step: s };
       switch (s.kind) {
         case 'bind': {
           const binding = { input: inputOf(s.value, env), output: outputOf(s.value, env) };
-          const id = node('variable', s.name);
+          owner = { name: s.name };
+          const id = node('variable', s.name, undefined, {}, { name: s.name });
           if (s.value.kind === 'call' && WRITE_METHODS.has(s.value.method)) write(s.value, env);
           else {
             feeding = { at: current.at, target: s.name };
@@ -418,7 +471,7 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
         case 'loop': {
           const input = inputOf(s.over, env);
           const label = `for each ${input ?? '…'}`;
-          const id = node('loop', label);
+          const id = node('loop', label, undefined, {}, { name: s.item });
           const inner = new Map(env);
           inner.set(s.item, { node: id, input, output: null });
           walk(s.body, inner, current.at, label);
@@ -473,6 +526,15 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
   };
   walk(graph.body, new Map(), []);
 
+  // WP-924b: keys in step order (Q-1211), and stored positions over the computed ones.
+  const keys = nodeKeys(keyed);
+  const stored = graph.positions ?? {};
+  const placed: CanvasNode[] = nodes.map((n, i) => {
+    const key = keys[i] as string;
+    const at = Object.hasOwn(stored, key) ? stored[key] : undefined;
+    return { ...n, key, ...(at ? { position: { x: at.x, y: at.y } } : {}) };
+  });
+
   const steps = listed.map(({ at, number, step }): CanvasStep => {
     const i = at.at(-1) as number;
     const order = step.kind === 'loop' ? null : orderLabel(step, ctx);
@@ -489,7 +551,7 @@ export function graphToCanvas(graph: MappingGraph): Canvas {
     };
   });
   const off = movesOff(graph);
-  return { nodes, edges, steps, ...(off ? { movesOff: off } : {}) };
+  return { nodes: placed, edges, steps, ...(off ? { movesOff: off } : {}) };
 }
 
 const fail = (reason: string): EditResult => ({ kind: 'failure', reason });
