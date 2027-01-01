@@ -86,6 +86,12 @@ export interface WebmOptions {
   timecodeScale?: number;
   /** Adds a Void element so the file reaches about this many bytes. */
   padTo?: number;
+  /** A Title element in Info. */
+  title?: string;
+  /** MuxingApp and WritingApp in Info, as an encoder writes them. */
+  apps?: [muxing: string, writing: string];
+  /** A Tags element with one SimpleTag per pair. */
+  tags?: [name: string, value: string][];
 }
 
 /** A minimal WebM: EBML header, Info, Tracks and one Cluster with two blocks. */
@@ -96,8 +102,31 @@ export function webm(options: WebmOptions = {}): Buffer {
     Buffer.concat([
       el(0x2ad7b1, uint(options.timecodeScale ?? 1_000_000)),
       ...(options.durationMs === undefined ? [] : [el(0x4489, float64(options.durationMs))]),
+      ...(options.title === undefined ? [] : [el(0x7ba9, Buffer.from(options.title))]),
+      ...(options.apps === undefined
+        ? []
+        : [el(0x4d80, Buffer.from(options.apps[0])), el(0x5741, Buffer.from(options.apps[1]))]),
     ]),
   );
+  const tags =
+    options.tags === undefined
+      ? []
+      : [
+          el(
+            0x1254c367,
+            el(
+              0x7373,
+              Buffer.concat(
+                options.tags.map(([name, value]) =>
+                  el(
+                    0x67c8,
+                    Buffer.concat([el(0x45a3, Buffer.from(name)), el(0x4487, Buffer.from(value))]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ];
   const track = (number: number, type: number, codec: string) =>
     el(
       0xae,
@@ -120,7 +149,9 @@ export function webm(options: WebmOptions = {}): Buffer {
     0x1f43b675,
     Buffer.concat([el(0xe7, uint(0)), block(0), block(Math.min(last, 30_000))]),
   );
-  let body = Buffer.concat(options.noBlocks === true ? [info, tracks] : [info, tracks, cluster]);
+  let body = Buffer.concat(
+    options.noBlocks === true ? [info, tracks, ...tags] : [info, tracks, ...tags, cluster],
+  );
   if (last > 30_000 && options.noBlocks !== true) {
     const later = el(0x1f43b675, Buffer.concat([el(0xe7, uint(last)), block(0)]));
     body = Buffer.concat([body, later]);

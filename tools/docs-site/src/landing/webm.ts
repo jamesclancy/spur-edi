@@ -18,6 +18,12 @@ export interface WebmInfo {
    * finite, non-negative values; undefined when neither gives one.
    */
   durationMs?: number;
+  /** Info's Title, when the file has one. */
+  title?: string;
+  /** Info's MuxingApp and WritingApp, when present: what the encoder writes by default. */
+  apps?: string[];
+  /** Each SimpleTag's name and string value, in file order, when the file has tags. */
+  tags?: { name: string; value: string }[];
 }
 
 const EBML = 0x1a45dfa3;
@@ -35,9 +41,28 @@ const CLUSTER_TIMECODE = 0xe7;
 const BLOCK_GROUP = 0xa0;
 const BLOCK = 0xa1;
 const SIMPLE_BLOCK = 0xa3;
+const TITLE = 0x7ba9;
+const MUXING_APP = 0x4d80;
+const WRITING_APP = 0x5741;
+const TAGS = 0x1254c367;
+const TAG = 0x7373;
+const SIMPLE_TAG = 0x67c8;
+const TAG_NAME = 0x45a3;
+const TAG_STRING = 0x4487;
 
 /** Master elements the walk enters; every other element is skipped whole. */
-const MASTERS = new Set([EBML, SEGMENT, INFO, TRACKS, TRACK_ENTRY, CLUSTER, BLOCK_GROUP]);
+const MASTERS = new Set([
+  EBML,
+  SEGMENT,
+  INFO,
+  TRACKS,
+  TRACK_ENTRY,
+  CLUSTER,
+  BLOCK_GROUP,
+  TAGS,
+  TAG,
+  SIMPLE_TAG,
+]);
 
 /** A variable-length integer: its value (marker bit kept for ids), length and unknown-size flag. */
 function vint(buf: Buffer, at: number, keepMarker: boolean) {
@@ -77,6 +102,10 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
   let duration: number | undefined;
   let clusterTime = 0;
   let lastBlock: number | undefined;
+  let title: string | undefined;
+  const apps: string[] = [];
+  const tags: { name: string; value: string }[] = [];
+  const text = (data: Buffer) => data.toString('utf8').replace(/\0+$/, '');
   let at = 0;
   while (at < buf.length) {
     const id = vint(buf, at, true);
@@ -102,7 +131,13 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
     else if (elementId === CODEC_ID && track !== undefined) {
       track.codec = data.toString('latin1').replace(/\0+$/, '');
     } else if (elementId === CLUSTER_TIMECODE) clusterTime = readUint(data);
-    else if (elementId === SIMPLE_BLOCK || elementId === BLOCK) {
+    else if (elementId === TITLE) title = text(data);
+    else if (elementId === MUXING_APP || elementId === WRITING_APP) apps.push(text(data));
+    else if (elementId === TAG_NAME) tags.push({ name: text(data), value: '' });
+    else if (elementId === TAG_STRING) {
+      const tag = tags[tags.length - 1];
+      if (tag !== undefined) tag.value = text(data);
+    } else if (elementId === SIMPLE_BLOCK || elementId === BLOCK) {
       const trackNumber = vint(data, 0, false);
       if (trackNumber !== undefined && data.length >= trackNumber.length + 2) {
         const time = clusterTime + data.readInt16BE(trackNumber.length);
@@ -119,6 +154,9 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
     (v): v is number => v !== undefined && Number.isFinite(v) && v >= 0,
   );
   const info: WebmInfo = { docType, tracks };
+  if (title !== undefined) info.title = title;
+  if (apps.length > 0) info.apps = apps;
+  if (tags.length > 0) info.tags = tags;
   if (candidates.length > 0) info.durationMs = toMs(Math.max(...candidates));
   return info;
 }
@@ -149,5 +187,35 @@ export function clipProblems(file: string, info: WebmInfo | { error: string }): 
     }
   }
   if (info.durationMs === undefined) problems.push(`${file}: duration unknown`);
+  return problems;
+}
+
+/**
+ * Tags an encoder writes by default (WP-1002 AC7): the encoder's name and each track's duration.
+ * Anything else, such as a title or a comment, was added after recording.
+ */
+export const CLIP_DEFAULT_TAGS = ['ENCODER', 'DURATION'];
+
+/** A value that names a file, a folder or an address: a slash, a backslash or an at sign. */
+const PATH_LIKE = /[\\/@]/;
+
+/** Metadata a landing clip must not carry: a title, a tag beyond the defaults, a path. */
+export function clipMetadataProblems(file: string, info: WebmInfo | { error: string }): string[] {
+  if ('error' in info) return [];
+  const problems: string[] = [];
+  if (info.title !== undefined) {
+    problems.push(`${file}: has a title ("${info.title}"); clips carry only the encoder defaults`);
+  }
+  const tags = info.tags ?? [];
+  for (const tag of tags) {
+    if (!CLIP_DEFAULT_TAGS.includes(tag.name.toUpperCase())) {
+      problems.push(`${file}: has a ${tag.name} tag; clips carry only the encoder defaults`);
+    }
+  }
+  for (const value of [...(info.apps ?? []), ...tags.map((t) => t.value)]) {
+    if (PATH_LIKE.test(value)) {
+      problems.push(`${file}: metadata "${value}" looks like a path or an address`);
+    }
+  }
   return problems;
 }

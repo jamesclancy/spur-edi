@@ -5,6 +5,7 @@ import { type RenderedPage, renderPage } from '../render.ts';
 import type { PageIndexEntry } from '../site.ts';
 import { type ClipUse, checkBudget, type StillUse } from './budget.ts';
 import { pngSize, type Size, svgProblems, svgSize, svgTitleDesc } from './images.ts';
+import { checkShotsManifest, SHOTS_MANIFEST, type ShotsManifest } from './shots-manifest.ts';
 import { type Block, type LandingSource, parseLanding } from './source.ts';
 import { LANDING_STYLESHEET, landingPage, type RenderedBlock } from './template.ts';
 import { clipProblems, readWebm } from './webm.ts';
@@ -44,12 +45,19 @@ const fail = (problems: string[]): LandingBuild => ({
   problems,
 });
 
-function listAssets(dir: string): Map<string, Asset> {
+/** Every file under `dir`, by its path relative to `dir` with `/` between folders. */
+function listAssets(dir: string, prefix = ''): Map<string, Asset> {
   const assets = new Map<string, Asset>();
   if (!existsSync(dir)) return assets;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    assets.set(entry.name, { name: entry.name, bytes: readFileSync(join(dir, entry.name)) });
+    const name = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) {
+      for (const [sub, asset] of listAssets(join(dir, entry.name), `${name}/`)) {
+        assets.set(sub, asset);
+      }
+    } else if (entry.isFile()) {
+      assets.set(name, { name, bytes: readFileSync(join(dir, entry.name)) });
+    }
   }
   return assets;
 }
@@ -63,10 +71,39 @@ class Context {
   readonly fragments: { label: string; page: RenderedPage; key: string; markdown: string }[] = [];
   readonly sourceDir: string;
   readonly assets: Map<string, Asset>;
+  /** The generated images and clips (WP-1002), when the manifest parses. */
+  readonly shots?: ShotsManifest;
 
   constructor(sourceDir: string) {
     this.sourceDir = sourceDir;
     this.assets = listAssets(join(sourceDir, ASSETS_DIR));
+    const checked = checkShotsManifest(
+      new Map([...this.assets].map(([name, asset]) => [name, asset.bytes])),
+    );
+    this.problems.push(...checked.problems);
+    if (checked.manifest !== undefined) this.shots = checked.manifest;
+    // The manifest is build input, not a page asset: it is neither referenced nor copied.
+    this.assets.delete(SHOTS_MANIFEST);
+  }
+
+  /**
+   * The landing source uses the text the capture script recorded for a generated file (WP-1002
+   * AC6): an image's alt text, a clip's caption and steps.
+   */
+  sameAsManifest(
+    key: string,
+    file: string,
+    what: 'alt text' | 'caption' | 'steps',
+    actual: unknown,
+  ) {
+    const image = this.shots?.images.find((entry) => entry.file === file);
+    const clip = this.shots?.clips.find((entry) => entry.file === file);
+    const wanted =
+      what === 'alt text' ? image?.alt : what === 'caption' ? clip?.caption : clip?.steps;
+    if (wanted === undefined || JSON.stringify(wanted) === JSON.stringify(actual)) return;
+    this.problems.push(
+      `${SOURCE_FILE}: ${key}: use the ${what} of ${file} in ${ASSETS_DIR}/${SHOTS_MANIFEST}: ${JSON.stringify(wanted)}`,
+    );
   }
 
   asset(key: string, name: string): Asset | undefined {
@@ -129,6 +166,9 @@ function renderBlock(ctx: Context, block: Block): RenderedBlock | undefined {
       const { image, key } = block;
       const light = ctx.still(`${key}.image.light`, image.light);
       const dark = ctx.still(`${key}.image.dark`, image.dark);
+      for (const file of [image.light, image.dark]) {
+        ctx.sameAsManifest(`${key}.image.alt`, file, 'alt text', image.alt);
+      }
       if (light === undefined || dark === undefined) return undefined;
       if (light.size.width !== dark.size.width || light.size.height !== dark.size.height) {
         ctx.problems.push(
@@ -181,6 +221,8 @@ function renderBlock(ctx: Context, block: Block): RenderedBlock | undefined {
       const { clip, key } = block;
       const poster = ctx.still(`${key}.clip.poster`, clip.poster);
       const video = ctx.asset(`${key}.clip.file`, clip.file);
+      ctx.sameAsManifest(`${key}.clip.caption`, clip.file, 'caption', clip.caption);
+      ctx.sameAsManifest(`${key}.clip.steps`, clip.file, 'steps', clip.steps);
       if (video === undefined || poster === undefined) return undefined;
       const file = `${ASSETS_DIR}/${clip.file}`;
       const info = readWebm(video.bytes);
