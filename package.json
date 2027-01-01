@@ -22,6 +22,7 @@
     "docs:gen": "turbo run gen --filter=@spur/docs-site",
     "landing:build": "pnpm run docs:build && node tools/docs-site/src/cli/landing.ts",
     "landing:shots": "turbo run build --filter=@spur/starter-kit^... --output-logs=errors-only && node apps/web/e2e/landing/shots.ts",
+    "landing:clips": "turbo run build --filter=@spur/starter-kit^... --output-logs=errors-only && node apps/web/e2e/landing/shots.ts --clips",
     "test:int": "turbo run test:int",
     "test:int:affected": "TURBO_SCM_BASE=origin/main turbo run test:int --affected",
     "golden:update": "SPUR_GOLDEN_UPDATE=1 turbo run test --force",

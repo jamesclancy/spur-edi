@@ -13,6 +13,17 @@ import {
 import { ownerConnectionFromEnv } from '../../../../packages/db/src/cli/env.ts';
 import { createDbClient, createTenantWithAdmin } from '../../../../packages/db/src/index.ts';
 import { eventually, passPresignedRequests, signInAs } from '../journeys/stack-helpers.ts';
+import {
+  type Box,
+  cameraPlan,
+  FOCUS,
+  type FocusRegion,
+  FULL_FRAME,
+  type LineRecord,
+  transformFor,
+} from './camera.ts';
+import { loadNarration } from './narration.ts';
+import { PACING, waitAfterAction } from './pacing.ts';
 import { chooseFile, whenHydrated } from './ready.ts';
 import {
   CLIPS,
@@ -22,10 +33,12 @@ import {
   KIT_ORDER_OUTPUT,
   KIT_ORDER_REF,
   routeFor,
+  SCRIPTED_STEPS,
   SHOTS,
   type ShotEntry,
   TENANT_NAME,
   type Theme,
+  VIEWPORT,
 } from './shot-list.ts';
 
 // WP-1002 AC1 and AC8: the landing page's screenshots and clips, taken from the real console on
@@ -39,6 +52,10 @@ import {
 // metadata and writes the manifest. Never part of `pnpm test:e2e` or the stack journeys.
 // WP-1002b: `next dev` shows a screen before React hydrates it, so every step acts on a control
 // only once it is hydrated (ready.ts); a click or file set before then is lost.
+// WP-1006: each clip is a narrated walkthrough. Its steps come from its narration file; each
+// step's action starts with its line while the camera eases to the line's focus region, and the
+// next line waits for the action and the line's measured audio. The raw recording and the timing
+// of every line go to capture.json; shots.ts mixes in the voice, encodes and writes the captions.
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const KIT_PACKAGE = join(REPO, 'packages/starter-kit');
@@ -52,6 +69,10 @@ const STAGE = env('LANDING_SHOTS_STAGE');
 const KIT_ROOT = env('LANDING_KIT_ROOT');
 const KIT_ZIP = env('LANDING_KIT_ZIP');
 const SLUG = env('LANDING_TENANT_SLUG');
+/** WP-1006: each clip line's measured audio length, from the voice run before the capture. */
+const VOICE_PLAN = env('LANDING_VOICE_PLAN');
+/** `pnpm landing:clips` records the clips only and leaves the stills as they are. */
+const CLIPS_ONLY = process.env.LANDING_CLIPS_ONLY === '1';
 /** The kit's routes and the sample folder each takes its files from. */
 const KIT_ROUTES: Record<string, string> = {
   'KIT-CSV-JSON': 'csv-to-json',
@@ -64,7 +85,7 @@ const KIT_ROUTES: Record<string, string> = {
 /** `next dev` compiles a route on its first visit. */
 const PAGE_TIMEOUT = 90_000;
 const RUN_TIMEOUT = 180_000;
-/** A pause between a clip's steps, so a viewer can follow them. */
+/** A short pause inside a step, between key presses, so a viewer can follow them. */
 const PACE_MS = 500;
 /** The Next.js dev tools badge is not part of the console: hidden in every picture and clip. */
 const HIDE_DEV_TOOLS = 'nextjs-portal { display: none !important; }';
@@ -241,8 +262,6 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
   },
 };
 
-const pace = (page: Page) => page.waitForTimeout(PACE_MS);
-
 /** Clicks a control once React has hydrated it, so the click is not lost. */
 async function clickHydrated(control: Locator): Promise<void> {
   await whenHydrated(control);
@@ -263,61 +282,209 @@ async function setValue(control: Locator, value: string): Promise<void> {
   else await control.fill(value);
 }
 
-/** Each clip's scripted steps after its start route, in the order the entry's text lists them. */
-const STEPS: Record<string, (page: Page) => Promise<void>> = {
-  'build-route': async (page) => {
-    await clickHydrated(page.getByRole('button', { name: 'New route' }));
-    const dialog = page.locator('[role=dialog][data-state=open]');
-    await expect(dialog).toBeVisible();
-    await pace(page);
-    await dialog.getByLabel(/^Code/).pressSequentially('KIT-TOUR', { delay: 40 });
-    await dialog
-      .getByLabel(/^Name/)
-      .pressSequentially('Kit tour: CSV orders to JSON', { delay: 25 });
-    await pace(page);
-    await dialog.getByRole('button', { name: 'Add inbound legs' }).click();
-    const inbound = dialog.getByRole('group', { name: 'Inbound legs 1' });
-    for (const [field, value] of [
-      ['Channel', 'KIT-CSV-JSON-IN'],
-      ['Editype', 'CSV'],
-      ['Message type', 'kit_order_v1'],
-      ['Fixed from partner', 'KIT-NORTH'],
-      ['Fixed to partner', 'KIT-HOME'],
-    ] as const) {
-      await setValue(inbound.getByLabel(new RegExp(`^${field}`)).first(), value);
-    }
-    await pace(page);
-    await dialog.getByRole('button', { name: 'Add outbound legs' }).click();
-    const outbound = dialog.getByRole('group', { name: 'Outbound legs 1' });
-    await setValue(outbound.getByLabel(/^Channel/).first(), 'KIT-CSV-JSON-OUT');
-    await pace(page);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await pace(page);
+/**
+ * WP-1006 deliverable 4: the capture's own pointer highlight, drawn on the control each step acts
+ * on so the viewer sees where the click lands. It is a page element the capture adds, never the
+ * console's; it moves with the camera because it sits in the transformed page.
+ */
+const POINTER_CSS = `#spur-capture-pointer { position: absolute; z-index: 2147483647; width: 40px; height: 40px;
+margin: -20px 0 0 -20px; border: 3px solid #c2410c; border-radius: 50%; background: rgb(194 65 12 / 0.15);
+pointer-events: none; opacity: 0; transition: left 350ms ease-in-out, top 350ms ease-in-out, opacity 200ms; }`;
+
+/** Moves the pointer highlight onto a control, then clicks it once React has hydrated it. */
+async function pointAndClick(control: Locator): Promise<void> {
+  await pointAt(control);
+  await clickHydrated(control);
+}
+
+async function pointAt(control: Locator): Promise<void> {
+  await control.scrollIntoViewIfNeeded();
+  const centre = await control.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const cam = (window as { __spurCamera?: { tx: number; ty: number; scale: number } })
+      .__spurCamera ?? { tx: 0, ty: 0, scale: 1 };
+    return {
+      x: (r.x + r.width / 2 + window.scrollX - cam.tx) / cam.scale,
+      y: (r.y + r.height / 2 + window.scrollY - cam.ty) / cam.scale,
+    };
+  });
+  await control.page().evaluate((at) => {
+    const ring = document.getElementById('spur-capture-pointer');
+    if (ring === null) return;
+    ring.style.left = `${at.x}px`;
+    ring.style.top = `${at.y}px`;
+    ring.style.opacity = '1';
+  }, centre);
+  // The ring's eased move (350 ms) finishes before the click.
+  await control.page().waitForTimeout(400);
+}
+
+/**
+ * Eases the camera to a focus region (CR-178 section 7): a CSS transform on the page, so text is
+ * redrawn sharp at the zoomed size. Waits for the region to be on screen; returns its box in page
+ * coordinates, or undefined for the full frame.
+ */
+async function moveCamera(page: Page, region: FocusRegion | undefined): Promise<Box | undefined> {
+  let box: Box | undefined;
+  let target = { tx: 0, ty: 0, scale: 1 };
+  if (region?.selector !== undefined) {
+    const found = page.locator(region.selector).first();
+    await expect(found, `the focus region ${region.selector} is on screen`).toBeVisible({
+      timeout: PAGE_TIMEOUT,
+    });
+    const m = await found.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const cam = (window as { __spurCamera?: { tx: number; ty: number; scale: number } })
+        .__spurCamera ?? { tx: 0, ty: 0, scale: 1 };
+      return {
+        r: { x: r.x, y: r.y, width: r.width, height: r.height },
+        scroll: { x: window.scrollX, y: window.scrollY },
+        cam,
+      };
+    });
+    box = {
+      x: (m.r.x + m.scroll.x - m.cam.tx) / m.cam.scale,
+      y: (m.r.y + m.scroll.y - m.cam.ty) / m.cam.scale,
+      width: m.r.width / m.cam.scale,
+      height: m.r.height / m.cam.scale,
+    };
+    target = transformFor(box, region.scale, page.viewportSize() ?? VIEWPORT, m.scroll);
+  }
+  await page.evaluate(
+    ({ t, ms }) => {
+      const html = document.documentElement;
+      html.style.transformOrigin = '0 0';
+      html.style.transition = `transform ${ms}ms cubic-bezier(0.65, 0, 0.35, 1)`;
+      html.style.transform = `translate(${t.tx}px, ${t.ty}px) scale(${t.scale})`;
+      (window as { __spurCamera?: typeof t }).__spurCamera = t;
+    },
+    { t: target, ms: CAMERA_MOVE_MS },
+  );
+  return box;
+}
+
+const CAMERA_MOVE_MS = 700;
+
+/**
+ * Each clip's scripted steps after its start route, one per narration line (SCRIPTED_STEPS).
+ * A step starts with its line and does what the line says; the camera moves at the same time.
+ */
+const STEPS: Record<string, Record<string, (page: Page) => Promise<void>>> = {
+  'build-route': {
+    'open-form': async (page) => {
+      await pointAndClick(page.getByRole('button', { name: 'New route' }));
+      await expect(page.locator('[role=dialog][data-state=open]')).toBeVisible();
+    },
+    'code-name': async (page) => {
+      const dialog = page.locator('[role=dialog][data-state=open]');
+      const code = dialog.getByLabel(/^Code/);
+      await pointAt(code);
+      await code.pressSequentially('KIT-TOUR', { delay: 60 });
+      const name = dialog.getByLabel(/^Name/);
+      await pointAt(name);
+      await name.pressSequentially('Kit tour: CSV orders to JSON', { delay: 40 });
+    },
+    'inbound-leg': async (page) => {
+      const dialog = page.locator('[role=dialog][data-state=open]');
+      await pointAndClick(dialog.getByRole('button', { name: 'Add inbound legs' }));
+      const inbound = dialog.getByRole('group', { name: 'Inbound legs 1' });
+      for (const [field, value] of [
+        ['Channel', 'KIT-CSV-JSON-IN'],
+        ['Editype', 'CSV'],
+        ['Message type', 'kit_order_v1'],
+        ['Fixed from partner', 'KIT-NORTH'],
+        ['Fixed to partner', 'KIT-HOME'],
+      ] as const) {
+        const control = inbound.getByLabel(new RegExp(`^${field}`)).first();
+        await pointAt(control);
+        await setValue(control, value);
+      }
+    },
+    'outbound-leg': async (page) => {
+      const dialog = page.locator('[role=dialog][data-state=open]');
+      await pointAndClick(dialog.getByRole('button', { name: 'Add outbound legs' }));
+      const channel = dialog
+        .getByRole('group', { name: 'Outbound legs 1' })
+        .getByLabel(/^Channel/)
+        .first();
+      await pointAt(channel);
+      await setValue(channel, 'KIT-CSV-JSON-OUT');
+    },
+    review: async (page) => {
+      await expect(page.getByRole('group', { name: 'Outbound legs 1' })).toBeVisible();
+    },
+    close: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[role=dialog][data-state=open]')).toBeHidden();
+    },
   },
-  'edit-mapping': async (page) => {
-    await pace(page);
-    await page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true }).click();
-    await expect(page).toHaveURL(/\/config\/mappings\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
-    await pace(page);
-    await clickHydrated(page.getByRole('tab', { name: 'Visual' }));
-    await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
-    await showCanvas(page);
-    await pace(page);
-    const node = page.locator('.react-flow__node[tabindex="0"]').first();
-    await whenHydrated(node);
-    await node.focus();
-    for (let i = 0; i < 3; i += 1) {
-      await page.keyboard.press('ArrowDown');
-      await pace(page);
-    }
+  'edit-mapping': {
+    'open-list': async (page) => {
+      await expect(page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true })).toBeVisible();
+    },
+    'open-mapping': async (page) => {
+      await pointAndClick(page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true }));
+      await expect(page).toHaveURL(/\/config\/mappings\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
+      await expect(page.getByRole('tablist', { name: 'Mapping views' })).toBeVisible({
+        timeout: PAGE_TIMEOUT,
+      });
+    },
+    'visual-tab': async (page) => {
+      await pointAndClick(page.getByRole('tab', { name: 'Visual' }));
+      await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
+      await showCanvas(page);
+    },
+    canvas: async (page) => {
+      const node = page.locator('.react-flow__node[tabindex="0"]').first();
+      await whenHydrated(node);
+      await pointAt(node);
+      await node.focus();
+      for (let i = 0; i < 2; i += 1) {
+        await page.waitForTimeout(PACE_MS);
+        await page.keyboard.press('ArrowDown');
+      }
+    },
+    keyboard: async (page) => {
+      for (let i = 0; i < 3; i += 1) {
+        await page.waitForTimeout(PACE_MS);
+        await page.keyboard.press('ArrowDown');
+      }
+    },
+    'wrap-up': async () => {},
   },
-  'track-document': async (page) => {
-    await pace(page);
-    await page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }).click();
-    await expect(page).toHaveURL(/\/trace\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
-    await expect(page.getByRole('main')).toContainText(KIT_ORDER_OUTPUT, { timeout: PAGE_TIMEOUT });
-    await pace(page);
+  'track-document': {
+    'open-inbound': async (page) => {
+      await expect(
+        page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }),
+      ).toBeVisible();
+    },
+    'open-trace': async (page) => {
+      await pointAndClick(
+        page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }),
+      );
+      await expect(page).toHaveURL(/\/trace\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
+      await expect(page.getByRole('main')).toContainText(KIT_ORDER_OUTPUT, {
+        timeout: PAGE_TIMEOUT,
+      });
+    },
+    lineage: async (page) => {
+      await expect(page.getByTestId('lineage-graph')).toBeVisible();
+    },
+    documents: async () => {},
+    outputs: async (page) => {
+      await expect(page.getByTestId('lineage-graph')).toContainText(KIT_ORDER_OUTPUT);
+    },
+    details: async (page) => {
+      const details = page
+        .getByTestId('lineage-graph')
+        .getByRole('button', { name: new RegExp(`^Details of .*${KIT_ORDER_OUTPUT}`) })
+        .first();
+      await pointAndClick(details);
+      await expect(page.getByRole('complementary', { name: 'Node details' })).toContainText(
+        KIT_ORDER_OUTPUT,
+      );
+    },
+    'wrap-up': async () => {},
   },
 };
 
@@ -344,6 +511,14 @@ interface Record_ {
   theme?: Theme;
   file: string;
   poster?: string;
+  /** WP-1006: each narration line's timing, camera and region, and the recording's length. */
+  lines?: LineRecord[];
+  totalMs?: number;
+}
+
+/** The voice run's measured line lengths, by clip and step. */
+async function voicePlan(): Promise<Record<string, Record<string, number>>> {
+  return JSON.parse(await readFile(VOICE_PLAN, 'utf8')) as Record<string, Record<string, number>>;
 }
 
 async function picture(page: Page, file: string): Promise<void> {
@@ -371,12 +546,18 @@ async function recordClip(
   browser: Browser,
   state: Awaited<ReturnType<BrowserContext['storageState']>>,
   clip: ClipEntry,
+  audio: Record<string, number>,
   records: Record_[],
 ) {
   const steps = STEPS[clip.id];
   const ready = READY[clip.id];
   if (steps === undefined || ready === undefined)
     throw new Error(`no steps for the clip ${clip.id}`);
+  expect(Object.keys(steps), `the steps of ${clip.id}`).toEqual(SCRIPTED_STEPS[clip.id]);
+  const { narration } = loadNarration(clip.id);
+  const plan = cameraPlan(narration);
+  expect(plan.problems, `the camera plan of ${clip.id}`).toEqual([]);
+  const regions = FOCUS[clip.id] ?? {};
   const videoDir = join(STAGE, 'video', clip.id);
   const context = await browser.newContext({
     storageState: state,
@@ -386,29 +567,86 @@ async function recordClip(
     locale: 'en-US',
     recordVideo: { dir: videoDir, size: clip.viewport },
   });
-  await context.addInitScript((css) => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const style = document.createElement('style');
-      style.textContent = css;
-      document.head.append(style);
-    });
-  }, HIDE_DEV_TOOLS);
+  await context.addInitScript(
+    ({ css, pointer }) => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = `${css}\n${pointer}\nhtml { overflow: hidden; }`;
+        document.head.append(style);
+        const ring = document.createElement('div');
+        ring.id = 'spur-capture-pointer';
+        ring.setAttribute('aria-hidden', 'true');
+        document.body.append(ring);
+      });
+    },
+    { css: HIDE_DEV_TOOLS, pointer: POINTER_CSS },
+  );
   const page = await context.newPage();
+  // The recording starts with the page; line times are measured from here.
+  const videoStart = Date.now();
+  const lines: LineRecord[] = [];
+  let totalMs = 0;
   try {
     await open(page, clip.route);
     await ready(page);
     const poster = `clips/${clip.id}-poster.png`;
     await picture(page, poster);
-    await steps(page);
+    // The clip opens on the full screen and holds it (CR-178 section 7).
+    await page.waitForTimeout(PACING.openMs);
+    for (const [index, line] of narration.lines.entries()) {
+      const shot = plan.shots[index];
+      const act = steps[line.step];
+      const audioMs = audio[line.step];
+      if (shot === undefined || act === undefined || audioMs === undefined) {
+        throw new Error(`clip ${clip.id} step ${line.step}: no action, camera or audio`);
+      }
+      const startMs = Date.now() - videoStart;
+      const actionStart = Date.now();
+      // The step's action starts with its line; the camera moves at the same time, once.
+      const [box] = await Promise.all([
+        shot.moves ? moveCamera(page, regions[line.focus]) : Promise.resolve(lines.at(-1)?.region),
+        act(page),
+      ]);
+      const actionMs = Date.now() - actionStart;
+      lines.push({
+        step: line.step,
+        focus: line.focus,
+        scale: shot.scale,
+        ...(box === undefined ? {} : { region: box }),
+        moves: shot.moves ? 1 : 0,
+        startMs,
+        durationMs: audioMs,
+      });
+      // The next line waits for both the action and the audio, then the line's pause.
+      await page.waitForTimeout(
+        waitAfterAction({
+          audioMs,
+          actionMs,
+          pauseMs: line.pauseAfterMs ?? 0,
+          moves: shot.moves,
+        }),
+      );
+    }
+    // It closes on the full screen, held.
+    await moveCamera(page, regions[FULL_FRAME]);
+    await page.waitForTimeout(PACING.closeMs);
     await expectNoErrorPage(page, clip.id);
+    totalMs = Date.now() - videoStart;
   } finally {
     await context.close();
   }
   const video = page.video();
   if (video === null) throw new Error(`the clip ${clip.id} recorded no video`);
-  const file = `clips/${clip.id}.webm`;
+  const file = `clips/${clip.id}.raw.webm`;
   await copyFile(await video.path(), join(STAGE, file));
-  records.push({ kind: 'clip', id: clip.id, file, poster: `clips/${clip.id}-poster.png` });
+  records.push({
+    kind: 'clip',
+    id: clip.id,
+    file,
+    poster: `clips/${clip.id}-poster.png`,
+    lines,
+    totalMs,
+  });
 }
 
 test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the starter kit on the local stack', async ({
@@ -489,6 +727,7 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
 
   await test.step('photograph each shot in both themes', async () => {
     capturedAt = new Date().toISOString();
+    if (CLIPS_ONLY) return;
     for (const shot of SHOTS)
       for (const theme of shot.themes) await takeShot(page, shot, theme, records);
   });
@@ -501,7 +740,8 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
       await READY[clip.id]?.(page);
     }
     const state = await context.storageState();
-    for (const clip of CLIPS) await recordClip(browser, state, clip, records);
+    const audio = await voicePlan();
+    for (const clip of CLIPS) await recordClip(browser, state, clip, audio[clip.id] ?? {}, records);
   });
 
   await context.close();

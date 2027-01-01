@@ -1,3 +1,5 @@
+import { narrationSteps } from './narration.ts';
+
 // WP-1002 deliverables 2 and 3: the landing page's screenshots and clips, one entry each. The
 // capture (capture.spec.ts) performs what each entry says on the local stack with the starter kit
 // imported; the text here (alt text, captions, steps) is what the manifest records and what the
@@ -12,9 +14,8 @@ export interface Viewport {
   height: number;
 }
 
-/** WP-1002: stills at 1280 by 800; a clip may drop to 1024 by 640 to fit its budget. */
+/** WP-1002: stills at 1280 by 800; WP-1006: clips too (the 1024 by 640 fallback is gone). */
 export const VIEWPORT: Viewport = { width: 1280, height: 800 };
-export const SMALL_VIEWPORT: Viewport = { width: 1024, height: 640 };
 
 export const THEMES: readonly Theme[] = ['light', 'dark'];
 
@@ -36,7 +37,10 @@ export interface ClipEntry {
   /** The route the clip's browser context opens on; recording starts there. */
   route: string;
   caption: string;
-  /** The text alternative: the steps the clip performs, in order. */
+  /**
+   * The text alternative: the steps the clip performs, in order. WP-1006: the first sentence of
+   * each line of the clip's narration (docs/landing/narration/<id>.yaml).
+   */
   steps: string[];
   viewport: Viewport;
   /** Each clip is recorded once, in the light theme, and serves both themes (Q-1162). */
@@ -111,15 +115,8 @@ export const CLIPS: readonly ClipEntry[] = [
     id: 'build-route',
     route: '/t/{tenant}/config/routes',
     caption: 'Filling in a new route.',
-    steps: [
-      'Open the Routes list and select New route.',
-      'Enter a code and a name.',
-      'Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners.',
-      'Add an outbound leg with the kit JSON outbound channel.',
-      'Close the form without saving.',
-    ],
-    // Over 1.5 MB at 1280 by 800 in the first capture (WP-1002 deliverable 3).
-    viewport: SMALL_VIEWPORT,
+    steps: narrationSteps('build-route'),
+    viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
@@ -127,14 +124,8 @@ export const CLIPS: readonly ClipEntry[] = [
     id: 'edit-mapping',
     route: '/t/{tenant}/config/mappings',
     caption: 'Opening a mapping in the visual mapper.',
-    steps: [
-      'Open the Mappings list.',
-      'Open the kit mapping KIT-CSV-TO-JSON.',
-      'Switch to the Visual tab.',
-      'Move from node to node on the canvas with the arrow keys.',
-    ],
-    // Over 1.5 MB at 1280 by 800 in the first capture (WP-1002 deliverable 3).
-    viewport: SMALL_VIEWPORT,
+    steps: narrationSteps('edit-mapping'),
+    viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
@@ -142,16 +133,30 @@ export const CLIPS: readonly ClipEntry[] = [
     id: 'track-document',
     route: '/t/{tenant}/inbound',
     caption: 'Tracking a kit file from Inbound to its trace.',
-    steps: [
-      'Open the Inbound list.',
-      `Open the trace of the kit file ${KIT_CSV_FILE}.`,
-      'Read the lineage from the received file to the delivered files.',
-    ],
+    steps: narrationSteps('track-document'),
     viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
 ];
+
+/**
+ * WP-1006: the steps capture.spec.ts scripts for each clip, in order. Each has a narration line
+ * (checks.ts narrationProblems), so no step happens without the voice saying it.
+ */
+export const SCRIPTED_STEPS: Readonly<Record<string, readonly string[]>> = {
+  'build-route': ['open-form', 'code-name', 'inbound-leg', 'outbound-leg', 'review', 'close'],
+  'edit-mapping': ['open-list', 'open-mapping', 'visual-tab', 'canvas', 'keyboard', 'wrap-up'],
+  'track-document': [
+    'open-inbound',
+    'open-trace',
+    'lineage',
+    'documents',
+    'outputs',
+    'details',
+    'wrap-up',
+  ],
+};
 
 /** The capture tenant's display name; its slug gets a random suffix so each run starts fresh. */
 export const TENANT_NAME = 'Kit Tour Company';
@@ -168,6 +173,7 @@ export const KIT_ADMIN = {
 export const shotFile = (id: string, theme: Theme) => `shots/${id}-${theme}.png`;
 export const clipFile = (id: string) => `clips/${id}.webm`;
 export const posterFile = (id: string) => `clips/${id}-poster.png`;
+export const captionsFile = (id: string) => `clips/${id}.vtt`;
 
 /** A route with the capture tenant's slug. */
 export const routeFor = (route: string, slug: string) => route.replace('{tenant}', slug);

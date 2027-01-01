@@ -16,6 +16,7 @@ import {
 } from '../../../../tools/docs-site/src/landing/webm.ts';
 import {
   type ClipEntry,
+  captionsFile,
   clipFile,
   posterFile,
   type ShotEntry,
@@ -24,15 +25,11 @@ import {
   type Viewport,
 } from './shot-list.ts';
 
-/**
- * The clip's video codec as the file names it. Q-1161 expected VP8; the Playwright in use records
- * VP9, which the landing build accepts too (WP-1001 CLIP_CODECS), so the manifest records what the
- * file holds.
- */
-export function clipCodec(bytes: Buffer): string {
+/** A clip's track of a type (1 video, 2 audio) as the file names it, for the manifest. */
+export function clipTrack(bytes: Buffer, type: 1 | 2) {
   const info = readWebm(bytes);
-  if ('error' in info) return '';
-  return info.tracks.find((t) => t.type === 1)?.codec ?? '';
+  if ('error' in info) return undefined;
+  return info.tracks.find((t) => t.type === type);
 }
 
 export interface CapturedImage {
@@ -45,6 +42,13 @@ export interface CapturedClip {
   id: string;
   video: Buffer;
   poster: Buffer;
+  /** WP-1006: the WebVTT captions written from the narration and the measured audio. */
+  captions: Buffer;
+  /** The encoded clip's measured loudness and true peak. */
+  loudness: { loudnessLufs: number; truePeakDbtp: number };
+  narration: { file: string; sha256: string };
+  voice: 'kokoro/af_heart' | 'piper/en_US-ljspeech';
+  tools: { engine: string; model: string; ffmpeg: string };
 }
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
@@ -69,8 +73,8 @@ export function stillProblems(file: string, bytes: Buffer, viewport: Viewport): 
 }
 
 /**
- * A clip's problems: not a silent VP8 or VP9 WebM, 20 seconds or longer, 1.5 MB or larger, or carrying
- * metadata beyond the encoder's defaults. Returns the duration when the file has one.
+ * A clip's problems: not one VP9 and one Opus track, 90 seconds or longer, 6 MB or larger, or
+ * carrying metadata beyond the encoder's defaults (CR-178). Returns the duration when known.
  */
 export function capturedClipProblems(
   file: string,
@@ -176,6 +180,7 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
       const clip = clipOf(captured.id);
       const durationMs = input.durations.get(captured.id);
       if (durationMs === undefined) throw new Error(`clip ${captured.id} has no duration`);
+      const audio = clipTrack(captured.video, 2);
       return {
         id: clip.id,
         file: clipFile(clip.id),
@@ -187,13 +192,26 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
         bytes: captured.video.length,
         sha256: sha256(captured.video),
         durationMs,
-        codec: clipCodec(captured.video),
-        audio: 'none' as const,
+        codec: clipTrack(captured.video, 1)?.codec ?? '',
+        audio: {
+          codec: audio?.codec ?? '',
+          channels: audio?.channels ?? 0,
+          sampleRate: audio?.sampleRate ?? 0,
+          ...captured.loudness,
+        },
         poster: {
           file: posterFile(clip.id),
           bytes: captured.poster.length,
           sha256: sha256(captured.poster),
         },
+        captions: {
+          file: captionsFile(clip.id),
+          bytes: captured.captions.length,
+          sha256: sha256(captured.captions),
+        },
+        narration: { ...captured.narration },
+        voice: captured.voice,
+        tools: { ...captured.tools },
         caption: clip.caption,
         steps: [...clip.steps],
       };
