@@ -13,9 +13,15 @@ import {
 } from '@spur/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { Editype, GrammarInput } from '../../gql/graphql';
-import { GrammarEditorQuery, SaveGrammarDraftMutation } from '../../lib/grammars/documents';
+import {
+  GrammarEditorQuery,
+  GrammarListQuery,
+  SaveGrammarDraftMutation,
+} from '../../lib/grammars/documents';
+import { createDirectoryReader, type DirectoryReader } from '../../lib/grammars/edifact/client';
+import { draftFromBuilt, existingGrammar } from '../../lib/grammars/edifact-import';
 import {
   blankGrammar,
   copyGrammar,
@@ -28,9 +34,10 @@ import {
 import { EDITYPES, editypeLabel } from '../../lib/routing-forms';
 import { clientQuery } from '../client-graphql';
 import { useTenant } from '../providers';
+import { EdifactImportFields } from './edifact-import';
 import { SaveCodeLists } from './save-code-lists';
 
-type Mode = 'blank' | 'copy' | 'import';
+type Mode = 'blank' | 'copy' | 'import' | 'edifact';
 
 /** A grammar of the list the user can copy. */
 export interface CopyChoice {
@@ -46,21 +53,39 @@ const MODES: { id: Mode; label: string }[] = [
   { id: 'blank', label: 'Blank grammar' },
   { id: 'copy', label: 'Copy of an existing grammar' },
   { id: 'import', label: 'Import an X12 template' },
+  { id: 'edifact', label: 'Import a UN/EDIFACT directory' },
 ];
 
 const errorText = (e: SaveError) => `${e.code}: ${e.message}`;
 
-/** A draft saved from a template that defines code lists: the dialog's result step (WP-916). */
+/** A draft saved from an import that brings code lists: the dialog's result step (WP-916). */
 interface SavedImport {
   id: string;
   label: string;
+  /** What defines the code lists: the X12 template or the directory's message. */
+  source: 'template' | 'message';
   codeLists: GeneratedCodeList[];
 }
 
+/** The tenant's grammar an EDIFACT import would duplicate (WP-918 deliverable 4). */
+interface Duplicate {
+  id: string;
+  label: string;
+}
+
+/** What a save sends, and the code lists the result step then offers. */
+interface DraftPlan {
+  input: GrammarInput;
+  label?: string;
+  source?: SavedImport['source'];
+  codeLists?: GeneratedCodeList[];
+}
+
 /**
- * "New grammar" on the grammar list (WP-825, REQ-WEB-011): a blank grammar, a copy, or an X12
- * template imported in the browser, saved as a draft through `saveGrammarDraft`; the editor then
- * opens on it. The list renders this for Developer and Admin only (REQ-WEB-004).
+ * "New grammar" on the grammar list (WP-825, REQ-WEB-011): a blank grammar, a copy, an X12
+ * template, or one message of a UN/EDIFACT directory (WP-918), imported in the browser and saved
+ * as the tenant's draft through `saveGrammarDraft`; the editor then opens on it. The list renders
+ * this for Developer and Admin only (REQ-WEB-004).
  */
 export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
   const tenant = useTenant();
@@ -76,25 +101,44 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [errors, setErrors] = useState<SaveError[]>([]);
   const [saved, setSaved] = useState<SavedImport | null>(null);
+  const [edifactType, setEdifactType] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState<Duplicate | null>(null);
+  // WP-917's worker starts on the first directory read and stops with the dialog.
+  const reader = useRef<DirectoryReader | null>(null);
+  const directoryReader = () => {
+    reader.current ??= createDirectoryReader();
+    return reader.current;
+  };
+  const dropReader = () => {
+    reader.current?.dispose();
+    reader.current = null;
+  };
+  useEffect(() => dropReader, []);
   const openDraft = (id: string) => {
     setOpen(false);
+    dropReader();
     router.push(`/t/${tenant}/config/grammars/${id}`);
   };
   const save = useMutation({
     mutationFn: async (): Promise<SaveError[]> => {
-      const input = await draftInput();
-      if ('errors' in input) return input.errors;
-      const result = await clientQuery(SaveGrammarDraftMutation, tenant, { input });
+      setDuplicate(null);
+      const plan = await draftInput();
+      if ('errors' in plan) return plan.errors;
+      if ('duplicate' in plan) {
+        setDuplicate(plan.duplicate);
+        return [];
+      }
+      const result = await clientQuery(SaveGrammarDraftMutation, tenant, { input: plan.input });
       const { grammar, errors: userErrors } = result.saveGrammarDraft;
       if (userErrors.length === 0 && grammar) {
         await queryClient.invalidateQueries({ queryKey: ['grammars', tenant] });
-        if (mode === 'import' && template?.ok === true && template.codeLists.length > 0) {
-          // The result step: the template's code lists can be saved too before the editor opens.
-          const { messageType, version } = template.grammar;
+        if (plan.codeLists && plan.codeLists.length > 0) {
+          // The result step: the import's code lists can be saved too before the editor opens.
           setSaved({
             id: grammar.id,
-            label: `x12 ${messageType} v${version}`,
-            codeLists: template.codeLists,
+            label: `${plan.label} v${grammar.version}`,
+            source: plan.source ?? 'template',
+            codeLists: plan.codeLists,
           });
         } else openDraft(grammar.id);
       }
@@ -112,11 +156,16 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
     setFileNote(null);
     setErrors([]);
     setSaved(null);
+    setEdifactType(null);
+    setDuplicate(null);
+    dropReader();
     save.reset();
   };
 
   /** The `saveGrammarDraft` input of the chosen way, or errors to show without calling it. */
-  async function draftInput(): Promise<GrammarInput | { errors: SaveError[] }> {
+  async function draftInput(): Promise<
+    DraftPlan | { errors: SaveError[] } | { duplicate: Duplicate }
+  > {
     if (mode === 'import') {
       if (template?.ok !== true) {
         return {
@@ -125,10 +174,18 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
       }
       // The body is the importer's grammar as it is, the same as the CLI writes (REQ-GRM-020).
       const { grammar } = template;
-      return { editype: 'X12', messageType: grammar.messageType, body: grammar };
+      return {
+        input: { editype: 'X12', messageType: grammar.messageType, body: grammar },
+        label: `x12 ${grammar.messageType}`,
+        source: 'template',
+        codeLists: template.codeLists,
+      };
     }
+    if (mode === 'edifact') return edifactInput();
     const name = messageType.trim();
-    if (mode === 'blank') return { editype, messageType: name, body: blankGrammar(editype, name) };
+    if (mode === 'blank') {
+      return { input: { editype, messageType: name, body: blankGrammar(editype, name) } };
+    }
     const result = await clientQuery(GrammarEditorQuery, tenant, { id: sourceId });
     const source = result.grammar;
     if (!source) {
@@ -136,10 +193,47 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
     }
     const { body, extendsId } = copyGrammar(source, name);
     return {
-      editype: source.editype,
-      messageType: name,
-      ...(extendsId ? { extendsId } : {}),
-      body,
+      input: {
+        editype: source.editype,
+        messageType: name,
+        ...(extendsId ? { extendsId } : {}),
+        body,
+      },
+    };
+  }
+
+  /**
+   * The chosen directory message as the tenant's own EDIFACT draft (WP-918, Q-1095): the body is
+   * the generated grammar as it is. A tenant grammar of that message type is named instead, and
+   * nothing is saved (deliverable 4). Only the chosen message's grammar and code lists leave the
+   * worker; the files themselves never leave the browser (AC5).
+   */
+  async function edifactInput(): Promise<
+    DraftPlan | { errors: SaveError[] } | { duplicate: Duplicate }
+  > {
+    if (edifactType === null) {
+      return { errors: [{ code: 'CONFIG_INVALID', message: 'Choose a message type' }] };
+    }
+    const draft = draftFromBuilt(await directoryReader().build(edifactType));
+    const { grammars: listed } = await clientQuery(GrammarListQuery, tenant, {
+      editype: 'EDIFACT',
+      search: draft.messageType,
+      includeArchived: true,
+    });
+    const found = existingGrammar(listed, draft.messageType);
+    if (found) {
+      return {
+        duplicate: {
+          id: found.id,
+          label: `edifact ${found.messageType} v${found.version} (${found.status.toLowerCase()})`,
+        },
+      };
+    }
+    return {
+      input: { editype: 'EDIFACT', messageType: draft.messageType, body: draft.body },
+      label: `edifact ${draft.messageType}`,
+      source: 'message',
+      codeLists: draft.codeLists,
     };
   }
 
@@ -170,11 +264,13 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
   };
 
   const split = splitSaveErrors(errors);
-  const needsName = mode !== 'import';
+  const needsName = mode !== 'import' && mode !== 'edifact';
   const ready =
     mode === 'import'
       ? template?.ok === true
-      : messageType.trim() !== '' && (mode === 'blank' || sourceId !== '');
+      : mode === 'edifact'
+        ? edifactType !== null
+        : messageType.trim() !== '' && (mode === 'blank' || sourceId !== '');
   const typeId = `${ids}-type`;
   const typeErrId = `${ids}-type-err`;
 
@@ -184,6 +280,7 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
       onOpenChange={(next) => {
         setOpen(next);
         if (next) reset();
+        else dropReader();
       }}
     >
       <DialogTrigger asChild>
@@ -210,6 +307,7 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
                     onChange={() => {
                       setMode(m.id);
                       setErrors([]);
+                      setDuplicate(null);
                     }}
                   />
                   {m.label}
@@ -260,6 +358,17 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
               <ImportFields template={template} fileNote={fileNote} onFile={onFile} />
             )}
 
+            {mode === 'edifact' && (
+              <EdifactImportFields
+                reader={directoryReader}
+                onPick={(picked) => {
+                  setEdifactType(picked);
+                  setDuplicate(null);
+                  setErrors([]);
+                }}
+              />
+            )}
+
             {needsName && (
               <div className="flex flex-col gap-1 text-sm">
                 <label htmlFor={typeId}>Message type</label>
@@ -278,6 +387,19 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
               </div>
             )}
 
+            {duplicate && (
+              <div role="alert" className="flex flex-col gap-2 text-sm">
+                <p>
+                  The tenant already has {duplicate.label}. Nothing was saved; open that grammar to
+                  change it.
+                </p>
+                <div>
+                  <Button type="button" variant="secondary" onClick={() => openDraft(duplicate.id)}>
+                    Open the existing grammar
+                  </Button>
+                </div>
+              </div>
+            )}
             {save.isError && (
               <p role="alert" className="text-sm">
                 Saving failed: {save.error.message}
@@ -311,13 +433,13 @@ export function NewGrammar({ grammars }: { grammars: readonly CopyChoice[] }) {
   );
 }
 
-/** The code lists of a template, by code. */
+/** The code lists of an import, by code. */
 const listNames = (lists: readonly GeneratedCodeList[]) =>
   `${lists.length} code list${lists.length === 1 ? '' : 's'} (${lists.map((l) => l.code).join(', ')})`;
 
 /**
- * The result step of an import whose template defines code lists (WP-916): the draft is saved;
- * a Developer or Admin may also save the code lists (REQ-CL-001, REQ-WEB-004), then open the draft.
+ * The result step of an import that brings code lists (WP-916, WP-918): the draft is saved; a
+ * Developer or Admin may also save the code lists (REQ-CL-001, REQ-WEB-004), then open the draft.
  */
 function DraftSaved({ saved, onOpen }: { saved: SavedImport; onOpen: () => void }) {
   const canSaveLists = useCan('editCodeList');
@@ -325,7 +447,8 @@ function DraftSaved({ saved, onOpen }: { saved: SavedImport; onOpen: () => void 
     <div className="mt-3 flex flex-col gap-3 text-sm">
       <p role="status">Draft saved: {saved.label}.</p>
       <p>
-        The template also defines {listNames(saved.codeLists)}. They are not part of the draft
+        The {saved.source === 'message' ? 'message also uses' : 'template also defines'}{' '}
+        {listNames(saved.codeLists)}. They are not part of the draft
         {canSaveLists
           ? '; save them to the tenant here, or later on the Code lists screen.'
           : ': create them on the Code lists screen.'}
