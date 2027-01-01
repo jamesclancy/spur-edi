@@ -13,6 +13,7 @@ import {
 import { ownerConnectionFromEnv } from '../../../../packages/db/src/cli/env.ts';
 import { createDbClient, createTenantWithAdmin } from '../../../../packages/db/src/index.ts';
 import { eventually, passPresignedRequests, signInAs } from '../journeys/stack-helpers.ts';
+import { chooseFile, whenHydrated } from './ready.ts';
 import {
   CLIPS,
   type ClipEntry,
@@ -36,6 +37,8 @@ import {
 // step or missing element fails the capture, so no picture shows a screen the console lacks.
 // It writes raw files and capture.json to LANDING_SHOTS_STAGE; shots.ts checks them, strips
 // metadata and writes the manifest. Never part of `pnpm test:e2e` or the stack journeys.
+// WP-1002b: `next dev` shows a screen before React hydrates it, so every step acts on a control
+// only once it is hydrated (ready.ts); a click or file set before then is lost.
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const KIT_PACKAGE = join(REPO, 'packages/starter-kit');
@@ -70,13 +73,17 @@ test.describe.configure({ timeout: 40 * 60_000 });
 
 const path = (route: string) => routeFor(route, SLUG);
 
-/** Opens a console route and fails on an error answer or an error page (AC8). */
+/**
+ * Opens a console route and fails on an error answer or an error page (AC8). It returns once the
+ * shell is hydrated: the search palette marks itself ready when it listens (as monitoring.spec.ts).
+ */
 async function open(page: Page, route: string): Promise<void> {
   const response: Response | null = await page.goto(path(route), { timeout: PAGE_TIMEOUT });
   expect(response?.status() ?? 0, `${route} answers without an error`).toBeLessThan(400);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible({
     timeout: PAGE_TIMEOUT,
   });
+  await page.locator('button[data-shortcuts="ready"]').waitFor({ timeout: PAGE_TIMEOUT });
   await expectNoErrorPage(page, route);
 }
 
@@ -134,7 +141,9 @@ async function runOnce(page: Page, code: string): Promise<number> {
   const option = select.locator('option').filter({ hasText: `${code} · ` });
   await expect(option, `Runs offers the route ${code}`).toHaveCount(1, { timeout: PAGE_TIMEOUT });
   await select.selectOption({ label: (await option.textContent())?.trim() ?? code });
-  await page.getByRole('button', { name: 'Run route now' }).click();
+  const run = page.getByRole('button', { name: 'Run route now' });
+  await whenHydrated(run);
+  await run.click();
   const final = /^Run \S+ ended (\w+): (\d+) pending, (\d+) ok, (\d+) error$/;
   const ended = page.getByText(final);
   const still = page.getByText(/^Run \S+ is still running after \d+ checks/);
@@ -186,7 +195,7 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
   'visual-mapper': async (page) => {
     await page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true }).click();
     await expect(page).toHaveURL(/\/config\/mappings\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
-    await page.getByRole('tab', { name: 'Visual' }).click();
+    await clickHydrated(page.getByRole('tab', { name: 'Visual' }));
     await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
     await showCanvas(page);
   },
@@ -210,8 +219,10 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByRole('group', { name: 'Inbound legs 1' })).toBeVisible();
   },
   'documents-search': async (page) => {
-    await page.getByLabel('Business reference', { exact: true }).fill(KIT_ORDER_REF);
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    const reference = page.getByLabel('Business reference', { exact: true });
+    await whenHydrated(reference);
+    await reference.fill(KIT_ORDER_REF);
+    await clickHydrated(page.getByRole('button', { name: 'Apply filters' }));
     await expect(page).toHaveURL(new RegExp(`[?&]businessRef=${KIT_ORDER_REF}(?:&|$)`));
     // The list keeps the previous rows while it fetches: wait until every row is the filtered one.
     const rows = page
@@ -232,6 +243,12 @@ const REACH: Record<string, (page: Page) => Promise<void>> = {
 
 const pace = (page: Page) => page.waitForTimeout(PACE_MS);
 
+/** Clicks a control once React has hydrated it, so the click is not lost. */
+async function clickHydrated(control: Locator): Promise<void> {
+  await whenHydrated(control);
+  await control.click();
+}
+
 /** Scrolls the mapping canvas into the window: it starts below the palette, off screen. */
 async function showCanvas(page: Page): Promise<void> {
   const canvas = page.locator('.react-flow').first();
@@ -249,7 +266,7 @@ async function setValue(control: Locator, value: string): Promise<void> {
 /** Each clip's scripted steps after its start route, in the order the entry's text lists them. */
 const STEPS: Record<string, (page: Page) => Promise<void>> = {
   'build-route': async (page) => {
-    await page.getByRole('button', { name: 'New route' }).click();
+    await clickHydrated(page.getByRole('button', { name: 'New route' }));
     const dialog = page.locator('[role=dialog][data-state=open]');
     await expect(dialog).toBeVisible();
     await pace(page);
@@ -283,11 +300,13 @@ const STEPS: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true }).click();
     await expect(page).toHaveURL(/\/config\/mappings\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
     await pace(page);
-    await page.getByRole('tab', { name: 'Visual' }).click();
+    await clickHydrated(page.getByRole('tab', { name: 'Visual' }));
     await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
     await showCanvas(page);
     await pace(page);
-    await page.locator('.react-flow__node[tabindex="0"]').first().focus();
+    const node = page.locator('.react-flow__node[tabindex="0"]').first();
+    await whenHydrated(node);
+    await node.focus();
     for (let i = 0; i < 3; i += 1) {
       await page.keyboard.press('ArrowDown');
       await pace(page);
@@ -305,7 +324,9 @@ const STEPS: Record<string, (page: Page) => Promise<void>> = {
 /** The start route's screen is ready: what the clip's first step needs is on screen. */
 const READY: Record<string, (page: Page) => Promise<void>> = {
   'build-route': async (page) => {
-    await expect(page.getByRole('button', { name: 'New route' })).toBeVisible();
+    const button = page.getByRole('button', { name: 'New route' });
+    await expect(button).toBeVisible();
+    await whenHydrated(button);
   },
   'edit-mapping': async (page) => {
     await expect(page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true })).toBeVisible();
@@ -415,15 +436,17 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
   await test.step('import the starter kit with preview and apply', async () => {
     await open(page, '/t/{tenant}/admin/bundles');
     const name = 'spur-starter-kit.zip';
-    await page.getByLabel('Bundle file').setInputFiles({
+    const form = page.getByRole('form', { name: 'Upload a bundle' });
+    // The field must hold the bundle when the hydrated form submits, or no upload reaches the API.
+    await chooseFile(form.getByLabel('Bundle file'), {
       name,
       mimeType: 'application/zip',
       buffer: await readFile(KIT_ZIP),
     });
-    await page.getByRole('button', { name: 'Upload and preview' }).click();
+    await clickHydrated(form.getByRole('button', { name: 'Upload and preview' }));
     const preview = page.getByRole('region', { name: `Preview of ${name}` });
     await expect(preview).toBeVisible({ timeout: PAGE_TIMEOUT });
-    await preview.getByRole('button', { name: 'Apply this diff' }).click();
+    await clickHydrated(preview.getByRole('button', { name: 'Apply this diff' }));
     await expect(page.getByText(/^Import run [0-9a-f-]+ ended OK/)).toBeVisible({
       timeout: RUN_TIMEOUT,
     });
