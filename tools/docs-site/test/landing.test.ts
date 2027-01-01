@@ -98,11 +98,17 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     execFileSync(process.execPath, [landingCli, '--index', index, '--out', second]);
     const a = readTree(first);
     const b = readTree(second);
-    expect([...a.keys()]).toEqual(['index.html', 'manifest.json', 'styles.css']);
+    // WP-1003: the real page ships the how-it-works diagram, one still that serves both themes.
+    expect([...a.keys()]).toEqual([
+      'assets/how-it-works.svg',
+      'index.html',
+      'manifest.json',
+      'styles.css',
+    ]);
     for (const [path, bytes] of a)
       expect(bytes.equals(b.get(path) ?? Buffer.alloc(0)), path).toBe(true);
-    expect(out).toMatch(/light theme: 0 stills/);
-    expect(out).toMatch(/dark theme: 0 stills/);
+    expect(out).toMatch(/light theme: 1 still/);
+    expect(out).toMatch(/dark theme: 1 still/);
     expect(out).toMatch(/clips \(both themes\): 0/);
   });
 
@@ -170,14 +176,14 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
 });
 
 describe('AC2 link check (REQ-WEB-019)', () => {
-  it('REQ-WEB-019 AC2 the placeholder get-started links pass against the guide index', () => {
+  it('REQ-WEB-019 AC2 the get-started links pass against the guide index', () => {
     const result = build(landingDir);
     expect(result.problems).toEqual([]);
     const page = result.files.get('index.html')?.toString() ?? '';
     const get = page.slice(page.indexOf('<h2 id="get-started">'));
     for (const href of [
       '../docs/getting-started.html',
-      '../docs/concepts.html',
+      '../docs/starter-kit.html',
       '../docs/index.html',
     ]) {
       expect(get).toContain(`href="${href}"`);
@@ -985,7 +991,7 @@ describe('AC8 no unbacked claim (Q-1092, REQ-WEB-021)', () => {
 });
 
 describe('WP-901b no planning ids on the public page', () => {
-  it('REQ-WEB-021 the placeholder page names no work package, question or change request', () => {
+  it('REQ-WEB-021 the landing page names no work package, question or change request', () => {
     const page = html(landingDir);
     expect(page.match(/\b(?:WP-\d{3,4}[a-z]?|Q-\d+|CR-\d+)\b/g)).toBeNull();
   });
