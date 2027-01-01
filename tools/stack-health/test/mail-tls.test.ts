@@ -6,7 +6,13 @@ import { join } from 'node:path';
 import { createServer as createTlsServer, TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { MAIL_TLS_MOUNT, mailTlsProblems, parseComposeDocument } from '../src/compose-rules.ts';
+import {
+  GREENMAIL_MIN_STARTUP_TIMEOUT_MS,
+  greenmailStartupProblems,
+  MAIL_TLS_MOUNT,
+  mailTlsProblems,
+  parseComposeDocument,
+} from '../src/compose-rules.ts';
 import { loadStackConfig } from '../src/config.ts';
 import {
   checkSmtpStartTls,
@@ -84,6 +90,44 @@ describe('mail twins in docker/compose.yaml (WP-406b)', () => {
     ]);
     expect(mailTlsProblems(parseComposeDocument({ services: {} }))).toEqual([
       'mailpit: missing',
+      'greenmail: missing',
+    ]);
+  });
+});
+
+describe('greenmail start-up in docker/compose.yaml (WP-853)', () => {
+  const withOpts = (opts: string | undefined) =>
+    parseComposeDocument({
+      services: {
+        greenmail: {
+          image: 'greenmail/standalone:2.1.18',
+          environment: opts === undefined ? {} : { GREENMAIL_OPTS: opts },
+        },
+      },
+    });
+
+  it('AC1 NFR-13 G0 greenmail waits at least 30 s for its servers to start', () => {
+    expect(GREENMAIL_MIN_STARTUP_TIMEOUT_MS).toBe(30_000);
+    expect(greenmailStartupProblems(compose)).toEqual([]);
+  });
+
+  it('AC2 flags a missing, a short and a non-numeric startup timeout', () => {
+    const missing =
+      'greenmail: GREENMAIL_OPTS lacks -Dgreenmail.startup.timeout (GreenMail waits 2 s)';
+    expect(greenmailStartupProblems(withOpts(undefined))).toEqual([missing]);
+    expect(greenmailStartupProblems(withOpts('-Dgreenmail.setup.test.imaps'))).toEqual([missing]);
+    expect(greenmailStartupProblems(withOpts('-Dgreenmail.startup.timeout=2000'))).toEqual([
+      'greenmail: -Dgreenmail.startup.timeout=2000 is under 30000 ms',
+    ]);
+    expect(greenmailStartupProblems(withOpts('-Dgreenmail.startup.timeout=30s'))).toEqual([
+      'greenmail: -Dgreenmail.startup.timeout=30s is under 30000 ms',
+    ]);
+    expect(
+      greenmailStartupProblems(
+        withOpts('-Dgreenmail.setup.test.imaps\n-Dgreenmail.startup.timeout=45000'),
+      ),
+    ).toEqual([]);
+    expect(greenmailStartupProblems(parseComposeDocument({ services: {} }))).toEqual([
       'greenmail: missing',
     ]);
   });
