@@ -1,5 +1,5 @@
 # WP-1002b: Landing capture waits for the console to hydrate before it acts
-Phase: P10 · Packages: apps/web/e2e/landing (capture steps and a readiness helper), apps/web/e2e (a mock-suite check of the helper), apps/web/test (unit tests), docs/landing (the first committed set and the feature tour's image and clip blocks, when the capture passes) · Depends on: WP-1002
+Phase: P10 · Packages: apps/web/e2e/landing (capture steps and a readiness helper), apps/web/e2e (a mock-suite check of the helper), apps/web/test (unit tests), tools/docs-site (the clip's video source in the landing template, and the landing tests that assumed no committed set), docs/landing (the first committed set and the feature tour's image and clip blocks, when the capture passes) · Depends on: WP-1002
 Requirements: REQ-WEB-020, REQ-WEB-021; Q-1161, Q-1162; WP-1002 AC1, AC8
 
 ## Goal
@@ -28,6 +28,10 @@ WP-1002 (the capture script, shot and clip lists, manifest); the G9 gate run tha
    bundles screen.
 4. When the capture passes locally: the first screenshot set and manifest, written only by the
    script, in its own commit, and the feature tour's image and clip blocks in `docs/landing`.
+5. Found once real clips were on the page: the landing template wrote each `<video>` with no
+   source, only the download link, so no clip could play (the served page's clip test timed out).
+   The template adds a `<source>` naming the WebM file; the landing tests that expected a text-only
+   feature tour check the committed set instead.
 
 ## Acceptance criteria
 - [ ] AC1 The import step waits for the hydrated file field, sets the kit bundle, asserts the field
@@ -42,6 +46,8 @@ WP-1002 (the capture script, shot and clip lists, manifest); the G9 gate run tha
   with its manifest; `pnpm landing:shots --check`, the landing build, the size and clip budgets and
   the manifest check pass. If the capture still fails, only the fix is committed and the failure is
   reported.
+- [ ] AC5 Each clip on the landing page names its WebM file as the video's source, so it plays when
+  started (unit test over the template; the served page's clip test in `welcome.spec.ts`) (Q-1161).
 
 ## Test plan
 Vitest in `apps/web/test` for the hydration check; one mock-suite Playwright test
@@ -55,7 +61,7 @@ Changing any console screen; lengthening timeouts; running the capture in CI.
 None.
 
 ## Size
-About 200 changed lines, not counting the committed images, clips and manifest.
+About 300 changed lines, not counting the committed images, clips and manifest.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.
