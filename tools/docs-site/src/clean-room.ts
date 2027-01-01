@@ -48,11 +48,28 @@ const ST_SEGMENT = /(?<![A-Za-z0-9])ST([*|^!])([A-Za-z0-9]{2,6})\1/g;
 /** A grammar's `transactionSetId` setting, in YAML, JSON or code. */
 const SET_ID_SETTING = /\btransactionSetId["']?\s*[:=]\s*["']?([A-Za-z0-9]+)/g;
 /**
- * A bare host name with a public top-level domain, such as `sftp.partner.com` in a channel setting;
- * the wording check finds host names in URLs and email addresses only.
+ * A bare host name, such as `sftp.partner.de` in a channel setting; the wording check finds host
+ * names in URLs and email addresses only. Lower case only, so code such as `mapping.Source` is
+ * not a candidate; the last label decides whether it is a plausible top-level domain.
  */
-const BARE_HOST =
-  /(?<![\w.@/-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|dev|cloud|biz|eu|co\.uk)(?![\w-])/gi;
+const BARE_HOST = /(?<![\w.@/${-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24})(?![\w(-])/g;
+/**
+ * Generic top-level domains a host name is likely to end in, and the private-use suffixes that
+ * look like a real network (`.local`, `.internal`, ...). Any two-letter label is a country code.
+ */
+const GENERIC_TLDS = new Set(
+  (
+    'com net org info biz pro mobi asia tel travel jobs coop aero museum int edu gov mil ' +
+    'io dev cloud ai co shop store online site tech xyz top club live news digital ' +
+    'network systems solutions services company global group agency business center ' +
+    'works tools software hosting link space website media blog trade market express ' +
+    'local lan internal intranet corp home private'
+  ).split(' '),
+);
+/** Two-letter endings that are file extensions or property names far more often than hosts. */
+const CODE_SUFFIXES = new Set(
+  'id js ts md sh py rb go db gz rs cs kt pl to at is in it as us or if do no on ok'.split(' '),
+);
 const RFC_2606_EXAMPLE = /(?:^|\.)example\.(?:com|net|org)$/i;
 
 export interface CleanRoomFinding {
@@ -99,7 +116,13 @@ function transactionSetFindings(
 }
 
 function bareHostFindings(line: string): { text: string; reason: string }[] {
-  return [...line.matchAll(BARE_HOST)]
+  // A placeholder before the labels (`${tenant}.partner.de`) hides nothing: drop it first.
+  const text = line.replace(/\$?\{[^}]*\}\./g, ' ');
+  return [...text.matchAll(BARE_HOST)]
+    .filter((m) => {
+      const tld = m[1] ?? '';
+      return tld.length === 2 ? !CODE_SUFFIXES.has(tld) : GENERIC_TLDS.has(tld);
+    })
     .map((m) => m[0])
     .filter((name) => !RFC_2606_EXAMPLE.test(name))
     .map((name) => ({ text: name, reason: `host name "${name}" is not an RFC 2606 name` }));

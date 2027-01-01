@@ -79,6 +79,35 @@ describe('WP-911 AC3 the scan fails on each kind of forbidden content', () => {
     ]);
   });
 
+  it('WP-911 AC3 review a bare host with any country or generic top-level domain fails', () => {
+    const root = fakeRepo({
+      'kit/hosts.json': [
+        '{ "host": "sftp.other.de" }',
+        '{ "host": "edi.partner.fr", "mx": "mail.buyer.shop" }',
+        '{ "host": "as2.acme.example", "backup": "files.test", "seed": "admin@spur.local" }',
+      ].join('\n'),
+      'kit/code.ts': 'const n = row.id + path.md + index.ts + item.length;\n',
+    });
+    expect(texts(root, ['kit'])).toEqual([
+      'kit/hosts.json:1: sftp.other.de',
+      'kit/hosts.json:2: edi.partner.fr',
+      'kit/hosts.json:2: mail.buyer.shop',
+      'kit/hosts.json:3: spur.local',
+    ]);
+  });
+
+  it('WP-911 AC3 review a placeholder does not hide the real host after it', () => {
+    const root = fakeRepo({
+      'a.md': [
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the point
+        'Call https://${tenant}.realcorp.com/api or {tenant}.other.de, not https://${tenant}.example.com.',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder is the point
+        'A bare `${host}` or `postgres://${user}@${host}:5432` names no host.',
+      ].join('\n'),
+    });
+    expect(texts(root, ['a.md'])).toEqual(['a.md:1: realcorp.com', 'a.md:1: other.de']);
+  });
+
   it('WP-911 AC3 an address outside the documentation ranges fails; 192.0.2.0/24 and kin pass', () => {
     const root = fakeRepo({
       'a.md': 'Connect to 192.0.2.10, 198.51.100.7 or 203.0.113.9, never 8.8.4.4 or 10.1.2.3.\n',

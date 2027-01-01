@@ -90,9 +90,13 @@ export function findingsInLine(raw: string): { text: string; reason: string }[] 
     ...[...line.matchAll(/\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi)].map((m) => m[0]),
   ];
   for (const host of hosts) {
-    // A template placeholder such as `${host}` is not a host name.
-    if (host === undefined || /^\[|^\d+(?:\.\d+){3}$|[${]/.test(host)) continue;
-    const name = host.replace(/[.!?]+$/, '');
+    if (host === undefined) continue;
+    // A template placeholder such as `${host}` or `{tenant}` names no host, but the labels after
+    // it do: `${tenant}.realcorp.com` is checked as `realcorp.com`.
+    const rest = host.replace(/\$?\{[^}]*\}/g, '').replace(/^[.-]+/, '');
+    if (rest !== host && !rest.includes('.')) continue;
+    if (/^\[|^\d+(?:\.\d+){3}$|[${}]/.test(rest)) continue;
+    const name = rest.replace(/[.!?]+$/, '');
     if (!RESERVED_HOST.test(name)) {
       found.push({ text: name, reason: `host name "${name}" is not an RFC 2606 name` });
     }
