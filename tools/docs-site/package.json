@@ -9,6 +9,7 @@
     "build": "node src/cli/build.ts && node src/cli/landing.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
     "gen": "node src/cli/gen.ts"
   },
   "dependencies": {
@@ -17,14 +18,21 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@spur/adapters-local": "workspace:*",
+    "@spur/api": "workspace:*",
     "@spur/channels": "workspace:*",
+    "@spur/cli": "workspace:*",
+    "@spur/db": "workspace:*",
     "@spur/domain": "workspace:*",
     "@spur/edi-core": "workspace:*",
+    "@spur/edifact-importer": "workspace:*",
+    "@spur/engine": "workspace:*",
     "@spur/form-schemas": "workspace:*",
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
     "@spur/mcp": "workspace:*",
+    "@spur/ports": "workspace:*",
     "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@spur/worker": "workspace:*",
