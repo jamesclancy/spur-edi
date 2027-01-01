@@ -533,6 +533,12 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
     canvas
       .locator(`.react-flow__node-toolbar[data-id="${id}"]`)
       .getByRole('group', { name: 'Move node' });
+  /**
+   * Waits until the canvas takes edits: nodes are draggable only once the graph has caught up
+   * with the draft (a stale canvas is read-only, so a drag or a nudge would do nothing).
+   */
+  const editable = () => expect(date).toHaveClass(/\bdraggable\b/, { timeout: 30_000 });
+  await editable();
   const computed = await placeOf();
 
   // Drag the node by its body (not its step number, which moves the step).
@@ -554,7 +560,9 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await expect(page.getByText(/Tests ran: [1-9]\d* passed, 0 failed\./)).toBeVisible({
     timeout: 60_000,
   });
-  await press(page.getByRole('button', { name: 'Publish', exact: true }));
+  const publishButton = page.getByRole('button', { name: 'Publish', exact: true });
+  await expect(publishButton).toBeEnabled();
+  await press(publishButton);
   const publish = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
   await expect(
     publish
@@ -562,8 +570,12 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
       .locator('ins')
       .filter({ hasText: '/* spur-layout v1 ' }),
   ).toHaveCount(1);
+  // "Publish version N" stays disabled until the dialog's own test run reports back.
+  await expect(publish.getByText(/^All \d+ test cases pass\.$/)).toBeVisible({ timeout: 60_000 });
   await type(page, publish.getByLabel('Release notes'), `Tidied the layout ${RUN}`);
-  await press(publish.getByRole('button', { name: /^Publish version/ }));
+  const publishVersion = publish.getByRole('button', { name: /^Publish version/ });
+  await expect(publishVersion).toBeEnabled();
+  await press(publishVersion);
   const published = page.getByText(/^Published version \d+\.$/);
   await expect(published).toBeVisible();
   const version = Number(/\d+/.exec((await published.textContent()) ?? '')?.[0]);
@@ -594,6 +606,7 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await page.goto(studio);
   await openVisualTab(page);
   await expect.poll(placeOf).toBe(dragged);
+  await editable();
   await page.locator('.react-flow__node[tabindex="0"]').focus();
   await arrowTo(page, DATE);
   await page.keyboard.press('Shift+ArrowRight');
@@ -602,25 +615,34 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
 
   // Reset layout asks first, then puts the node back in the computed layout.
-  await press(canvas.getByRole('button', { name: 'Reset layout' }));
+  const resetButton = canvas.getByRole('button', { name: 'Reset layout' });
+  await expect(resetButton).toBeEnabled();
+  await press(resetButton);
   const ask = page.getByRole('dialog', { name: 'Reset the layout?' });
+  await expect(ask).toBeVisible();
   await press(ask.getByRole('button', { name: 'Reset', exact: true }));
+  await expect(ask).toBeHidden();
   await expect(status).toHaveText('Layout reset');
   await expect.poll(placeOf).toBe(computed);
 
   // A layout comment edited by hand: the warning, and the computed layout.
   await press(page.getByRole('tab', { name: 'Code' }));
   const code = page.getByTestId('mapping-code');
+  await expect(code.locator('.view-line').first()).toBeVisible();
   await code.locator('.view-line').first().click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('/* spur-layout v2 */');
+  await expect(code.locator('.view-line').filter({ hasText: '/* spur-layout v2 */' })).toHaveCount(
+    1,
+  );
   await openVisualTab(page);
   const warning = canvas.getByRole('note', { name: 'Saved layout ignored' });
   await expect(warning).toContainText(
     'The saved layout is ignored: the saved layout has version v2',
   );
   await expect.poll(placeOf).toBe(computed);
+  await editable();
   await page.locator('.react-flow__node[tabindex="0"]').focus();
   await arrowTo(page, DATE);
   await expect(moveControl(await date.getAttribute('data-id'))).toBeVisible();
