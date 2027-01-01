@@ -140,6 +140,27 @@ describe('WP-924b deliverable 2 dragging a node', () => {
   });
 });
 
+describe('WP-924b the "Move to" menu and a node drag', () => {
+  it('WP-924b a node drag closes an open "Move to" menu (WP-921 review follow-up)', async () => {
+    render(<Stateful onChange={vi.fn()} />);
+    const header = wrapper(nodeOf('header · orderNumber').id);
+    act(() => header.focus());
+    press(header, 't');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    const other = wrapper(nodeOf('for each SG25').id);
+    await act(async () => {
+      fireEvent.mouseDown(other, { clientX: 10, clientY: 10, button: 0, view: window });
+      for (let i = 1; i <= 6; i++) {
+        fireEvent.mouseMove(window, { clientX: 10 + i * 10, clientY: 10, view: window });
+      }
+      fireEvent.mouseUp(window, { clientX: 70, clientY: 10, view: window });
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    // d3-drag swallows the click that ends a drag until its next tick; let it pass.
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+  });
+});
+
 describe('WP-924b deliverable 3 the "Move node" buttons and Shift+arrows', () => {
   it('WP-924b AC5 WCAG 2.5.7 the focused node has four "Move node" buttons that move it one grid step', () => {
     const onChange = vi.fn();

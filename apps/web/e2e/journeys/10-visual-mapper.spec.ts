@@ -514,6 +514,7 @@ test('WP-923 AC7 @e2e-stack journey: insert functions from the palette by drag a
 
 test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publish the layout, reset it', async ({
   page,
+  browser,
 }) => {
   test.setTimeout(6 * 60_000);
   await passPresignedRequests(page);
@@ -571,6 +572,23 @@ test('WP-924b AC7 @e2e-stack journey: move a node by drag and by keyboard, publi
   await page.goto(`${studio}?version=${version}`);
   await openVisualTab(page);
   await expect.poll(placeOf).toBe(dragged);
+
+  // A viewer, in a browser of their own, sees the published layout and cannot move the node.
+  const viewerContext = await browser.newContext();
+  try {
+    const viewer = await viewerContext.newPage();
+    await signIn(viewer, studio, 'viewer@spur.local');
+    await openVisualTab(viewer);
+    const seen = viewer.locator(`.react-flow__node[aria-label="${DATE}"]`);
+    await expect
+      .poll(() => seen.evaluate((el) => (el as HTMLElement).style.transform))
+      .toBe(dragged);
+    await expect(seen).not.toHaveClass(/\bdraggable\b/);
+    await expect(viewer.getByRole('group', { name: 'Move node' })).toHaveCount(0);
+    await expect(viewer.getByRole('button', { name: 'Reset layout' })).toHaveCount(0);
+  } finally {
+    await viewerContext.close();
+  }
 
   // Back to the mapping: nudge the node by keyboard only.
   await page.goto(studio);
@@ -638,15 +656,12 @@ test('WP-836 AC4 REQ-WEB-004 @e2e-stack journey: a viewer opens the canvas read-
   await expect(canvas.locator('.react-flow__handle.connectable')).toHaveCount(0);
   await page.keyboard.press('m');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  // WP-924b AC7: the published layout shows, and no node can be moved or the layout reset.
+  // WP-924b AC7: no node can be moved and the layout cannot be reset.
   const date = canvas.locator(
     '.react-flow__node[aria-label="Step 4, output field: header · orderDate"]',
   );
   await expect(date).not.toHaveClass(/\bdraggable\b/);
-  // The WP-924b journey published the order date dragged off its computed column (x = 840).
-  await expect
-    .poll(() => date.evaluate((el) => (el as HTMLElement).style.transform))
-    .not.toMatch(/^translate\(840px,/);
+  // (The WP-924b journey checks that a viewer sees a published layout, in its own browser.)
   await expect(canvas.getByRole('group', { name: 'Move node' })).toHaveCount(0);
   await expect(canvas.getByRole('button', { name: 'Reset layout' })).toHaveCount(0);
   await arrowTo(page, 'Step 4, output field: header · orderDate');

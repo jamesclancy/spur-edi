@@ -101,7 +101,9 @@ export function layoutWarningOf(graph: MappingGraph): string | undefined {
 
 /** The notice above the canvas when the script's layout block is ignored (deliverable 4). */
 export function layoutWarningText(warning: string): string {
-  const head = `The saved layout is ignored: ${warning}. The canvas shows the computed layout.`;
+  // The library's reasons may end with ", so it is ignored"; the sentence already says so.
+  const why = warning.replace(/,? so (it|the layout) is ignored$/, '');
+  const head = `The saved layout is ignored: ${why}. The canvas shows the computed layout.`;
   return EXTRA_COMMENT.test(warning)
     ? `${head} Remove the extra spur-layout comment in the Code tab: a node move or Reset layout never removes it.`
     : `${head} The next node move or Reset layout rewrites it.`;
