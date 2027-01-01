@@ -200,8 +200,11 @@ services:
     image: greenmail/standalone:2.1.18
     environment:
       # Plain IMAP stays inside the container for the health check only; it is not published.
+      # GreenMail gives each server 2 s to start and then exits; building the TLS context took
+      # longer while the whole stack started on a CI runner, so allow 30 s (WP-853).
       GREENMAIL_OPTS: >-
         -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s
+        -Dgreenmail.startup.timeout=30000
         -Dgreenmail.hostname=0.0.0.0
         -Dgreenmail.tls.keystore.file=/spur-mail-tls/dev-only-server.p12
         -Dgreenmail.tls.keystore.password=dev-only-greenmail-keystore

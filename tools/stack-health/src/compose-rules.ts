@@ -314,3 +314,27 @@ export function mailTlsProblems(compose: ComposeFile): string[] {
   }
   return problems;
 }
+
+/** GreenMail's default is 2,000 ms per server; 30 s covers a cold JVM among a dozen containers. */
+export const GREENMAIL_MIN_STARTUP_TIMEOUT_MS = 30_000;
+const STARTUP_TIMEOUT_FLAG = '-Dgreenmail.startup.timeout';
+
+/**
+ * WP-853 (NFR-13, G0): GreenMail gives each server 2 s to start, then exits. IMAPS and POP3S build
+ * a TLS context from the keystore first, and while the whole stack starts on a shared CI runner
+ * that took longer: the container exited with "Could not start mail server imaps" and the stack
+ * never became healthy. GREENMAIL_OPTS must set a startup timeout of at least 30 s.
+ */
+export function greenmailStartupProblems(compose: ComposeFile): string[] {
+  const greenmail = compose.services.greenmail;
+  if (!greenmail) return ['greenmail: missing'];
+  const opts = (environmentOf(greenmail).GREENMAIL_OPTS ?? '').split(/\s+/);
+  const flag = opts.find((o) => o.startsWith(`${STARTUP_TIMEOUT_FLAG}=`));
+  if (!flag)
+    return [`greenmail: GREENMAIL_OPTS lacks ${STARTUP_TIMEOUT_FLAG} (GreenMail waits 2 s)`];
+  const value = flag.slice(STARTUP_TIMEOUT_FLAG.length + 1);
+  if (!/^\d+$/.test(value) || Number(value) < GREENMAIL_MIN_STARTUP_TIMEOUT_MS) {
+    return [`greenmail: ${flag} is under ${GREENMAIL_MIN_STARTUP_TIMEOUT_MS} ms`];
+  }
+  return [];
+}
