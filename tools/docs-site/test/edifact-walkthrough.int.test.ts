@@ -62,7 +62,8 @@ import {
 // editor does; step 3 adds the partner, channels, mapping, rule and route with the values of the
 // page's tables (in a bundle, standing in for the console forms), drops the test case's message
 // into the inbound folder of the local worker (`pnpm dev:lite`) and compares the delivered file
-// with the output the page prints. SPEC-Q-1214: the bundle script is the command-line path.
+// with the output the page prints. SPEC-Q-1214 (answered): the bundle script is the command-line path
+// until a `spur grammar import-pack` command replaces it.
 
 const edifact = readPage('edifact.md');
 const clock = { now: () => new Date() };

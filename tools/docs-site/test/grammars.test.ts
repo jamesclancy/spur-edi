@@ -99,19 +99,22 @@ describe('WP-919 the UN/EDIFACT walkthrough on the command line', () => {
     expect(ran.stdout.trim()).toBe(outputOf(MAPPING_TEST));
   });
 
-  it('WP-919 AC1 without a pack the mapping test stops and says how to generate one, as the page says', () => {
-    const line = commandLine(edifact, MAPPING_TEST, `${EDIFACT_PACKS_ENV}=`);
-    const bare = line.replace(/^\S+=\S+ /, '');
-    const ran = runNodeLine(bare, dirs, REPO);
-    // A pack in the repository's own folder would be found; the check needs none there.
-    const ownPack = join(OWN_PACKS_ROOT, 'D96A', PACK_MANIFEST);
-    if (readable(ownPack)) return;
-    expect(ran.status).toBe(2);
-    expect(ran.stderr).toContain('needs the UN/EDIFACT D96A pack');
-    const text = plainText(section(edifact, MAPPING_TEST));
-    expect(text).toContain('exits with 2');
-    expect(text).toContain('needs the UN/EDIFACT D96A pack');
-  });
+  // A D96A pack in the repository's own folder would be found, so the check is skipped, visibly,
+  // in a checkout that holds one.
+  const ownPack = readable(join(OWN_PACKS_ROOT, 'D96A', PACK_MANIFEST));
+  it.skipIf(ownPack)(
+    'WP-919 AC1 without a pack the mapping test stops and says how to generate one, as the page says (skipped when packages/grammar-packs/edifact/D96A holds a pack)',
+    () => {
+      const line = commandLine(edifact, MAPPING_TEST, `${EDIFACT_PACKS_ENV}=`);
+      const bare = line.replace(/^\S+=\S+ /, '');
+      const ran = runNodeLine(bare, dirs, REPO);
+      expect(ran.status).toBe(2);
+      expect(ran.stderr).toContain('needs the UN/EDIFACT D96A pack');
+      const text = plainText(section(edifact, MAPPING_TEST));
+      expect(text).toContain('exits with 2');
+      expect(text).toContain('needs the UN/EDIFACT D96A pack');
+    },
+  );
 
   it('WP-919 AC1 the bundle script writes a bundle the import reads: the draft grammar and its code lists', () => {
     const line = commandLine(edifact, CLI_TENANT, 'node docs/guide/grammars/pack-to-bundle.ts');
