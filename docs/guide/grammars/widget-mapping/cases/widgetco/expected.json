@@ -1,0 +1,8 @@
+{
+  "header": {
+    "orderNumber": "W-100",
+    "orderDate": "2026-12-31",
+    "buyer": { "id": "WIDGETCO", "name": "Widget Company (walkthrough)" }
+  },
+  "lines": [{ "lineNumber": 1, "item": "Blue sprocket", "quantity": 4 }]
+}
