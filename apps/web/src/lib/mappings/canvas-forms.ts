@@ -82,11 +82,15 @@ export const CONTEXT_LABEL: Record<(typeof CONTEXT_VALUES)[number], string> = {
   messageType: 'Input message type',
 };
 
-/** Variable and loop item names of the graph, in step order (the library checks visibility). */
+/**
+ * Variable and loop item names of the graph, in step order, each once (two loops may both bind
+ * `sg`; the library checks visibility).
+ */
 export function variableNames(graph: MappingGraph): string[] {
-  return listSteps(graph).flatMap(({ step }) =>
+  const names = listSteps(graph).flatMap(({ step }) =>
     step.kind === 'bind' ? [step.name] : step.kind === 'loop' ? [step.item] : [],
   );
+  return [...new Set(names)];
 }
 
 /** Where a value can come from: input fields, variables, context values and typed text. */

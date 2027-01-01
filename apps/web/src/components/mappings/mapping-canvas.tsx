@@ -51,6 +51,8 @@ import {
   graphToCanvas,
   NODE_HEIGHT,
   NODE_WIDTH,
+  paneRequest,
+  paneTarget,
   parseHandleData,
   scopeOptions,
 } from '../../lib/mappings/canvas';
@@ -87,12 +89,15 @@ import {
   stepMoves,
 } from '../../lib/mappings/canvas-moves';
 import type { StudioGrammars } from '../../lib/mappings/docs';
-import { HANDLE_MIME } from '../../lib/mappings/handles';
+import { lastStep } from '../../lib/mappings/filters';
+import { graphRefs, HANDLE_MIME, type HandleNode } from '../../lib/mappings/handles';
 import { CanvasHelp } from './canvas-help';
 import { CanvasLoopForm } from './canvas-loop-form';
 import { useFunctionPalette } from './canvas-palette';
+import { CanvasPane, usePaneLayout } from './canvas-panes';
 import { CanvasStepForm } from './canvas-step-form';
 import { CanvasStepList, type Follow } from './canvas-step-list';
+import { FilterEditor } from './filter-editor';
 import { MoveToMenu } from './move-to-menu';
 import { type DragOrigin, type DropState, useStepDrag } from './use-step-drag';
 import { useWriteChoice } from './write-choice-dialog';
@@ -684,6 +689,123 @@ export function MappingCanvas({
     addLine();
   };
 
+  // WP-854: the grammar panes beside the canvas. Selecting a field chooses it for the map command
+  // and the form, as Space does on a node; an input field dropped on an output pane field writes
+  // through `write`, like a drop on a canvas node.
+  const refs = useMemo(() => graphRefs(graph), [graph]);
+  const [filterPath, setFilterPath] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const layout = usePaneLayout(area);
+  /** The segment path the "Only where" filter was applied to from the filter editor. */
+  const [filterOn, setFilterOn] = useState<string | null>(null);
+  const onPaneSelect = (node: HandleNode) => {
+    if (!editable) return;
+    if (node.side === 'from') setFilterPath(node.path);
+    if (node.field === undefined) return;
+    const key = `${node.path} · ${node.field}`;
+    if (node.side === 'from') {
+      setInput(key);
+      // A field of the segment the filter was set for keeps it; any other field clears it.
+      if (filterOn === node.path && filter !== '') {
+        setMessage(`Chose ${key} as the input field, only where ${filter}.`);
+      } else {
+        setFilter('');
+        setFilterOn(null);
+        setMessage(`Chose ${key} as the input field.`);
+      }
+    } else {
+      // M writes where a drop on this field would: its loop, when only a loop sets it.
+      const target = paneTarget(canvas, { path: node.path, field: node.field });
+      setOutput(key);
+      setScopeKey(
+        target.kind === 'node'
+          ? target.node.scope.join('.')
+          : target.kind === 'write'
+            ? target.scope.join('.')
+            : '',
+      );
+      setMessage(`Chose ${key} as the output field. Press M to map.`);
+    }
+  };
+  /** M in a pane: the map command, refused when the pane cannot tell which step to join. */
+  const onPaneMap = (el: HTMLElement) => {
+    const to = options.outputs.find((o) => o.key === output);
+    const target = to && paneTarget(canvas, to);
+    if (target?.kind === 'ambiguous') {
+      setMessage(`Not changed: ${target.why}.`);
+      return;
+    }
+    addLine(() => (el.isConnected ? el : null));
+  };
+  const onPaneDrop = (node: HandleNode, raw: string, el: HTMLElement) => {
+    const data = parseHandleData(raw);
+    if (data?.side !== 'from' || data.field === undefined || node.field === undefined) {
+      setMessage('Drop an input field on an output field.');
+      return;
+    }
+    const from = { path: data.path, field: data.field };
+    const to = { path: node.path, field: node.field };
+    write(paneRequest(graph, canvas, from, to), {
+      done: `Added a mapping line from ${from.path} · ${from.field} to ${to.path} · ${to.field}.`,
+      source: `${from.path} · ${from.field}`,
+      returnFocus: () => (el.isConnected ? el : null),
+    });
+  };
+  const onFilter = (path: string) => {
+    const f = lastStep(path)?.filters[0];
+    if (f?.op !== '=') {
+      setMessage('A mapping line filter must be a field equal to a value.');
+      return;
+    }
+    setFilter(`${f.field}=${f.value}`);
+    setFilterOn(filterPath);
+    setMessage(`Filter ${f.field}=${f.value} set for the next mapping line.`);
+  };
+  const panes = grammars
+    ? {
+        input: (
+          <CanvasPane
+            side="from"
+            grammar={grammars.from}
+            label="Input grammar"
+            refs={refs}
+            editable={editable}
+            narrow={layout === 'narrow'}
+            onSelect={onPaneSelect}
+            onMap={onPaneMap}
+          >
+            {editable && grammars.from && (
+              <section aria-labelledby={`${ids}-filter-pane`} className="mt-3 flex flex-col gap-1">
+                <h4 id={`${ids}-filter-pane`} className="text-sm font-medium">
+                  Filter
+                </h4>
+                {filterPath === null ? (
+                  <p className="text-xs text-fg-muted">
+                    Select an input segment or field to filter it.
+                  </p>
+                ) : (
+                  <FilterEditor grammar={grammars.from} path={filterPath} onApply={onFilter} />
+                )}
+              </section>
+            )}
+          </CanvasPane>
+        ),
+        output: (
+          <CanvasPane
+            side="to"
+            grammar={grammars.to}
+            label="Output grammar"
+            refs={refs}
+            editable={editable}
+            narrow={layout === 'narrow'}
+            onSelect={onPaneSelect}
+            onDropHandle={onPaneDrop}
+            onMap={onPaneMap}
+          />
+        ),
+      }
+    : null;
+
   /** Space on a node: an input field node becomes the input, an output field node the output. */
   const choose = (node: CanvasNode) => {
     if (!editable) {
@@ -797,6 +919,9 @@ export function MappingCanvas({
         the arrow keys, or use the step list and the forms below the canvas. Steps move only in
         scripts with no code and no calls the canvas can't check.
         {editable &&
+          grammars &&
+          ' Drag a field from the input grammar pane onto an output field on the canvas or in the output grammar pane, or select a field in each pane and press M.'}
+        {editable &&
           ' Drag a node, or use its "Move node" buttons or Shift and an arrow key, to tidy the layout; positions are saved in the script.'}
       </p>
       <p id={`${ids}-keys`} className="sr-only">
@@ -842,55 +967,72 @@ export function MappingCanvas({
         </div>
       )}
       {palette.palette}
-      {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
+      {/* WP-854: the panes beside the canvas when the area is wide, else below it (in that order). */}
       <div
-        ref={flow}
-        data-testid="mapping-canvas"
-        aria-describedby={`${ids}-hint`}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
-        className="h-[560px] rounded-md border border-border bg-bg"
+        ref={area}
+        className={cn(
+          'grid gap-3',
+          panes && layout === 'beside' && 'grid-cols-[14rem_minmax(0,1fr)_14rem]',
+          panes && layout === 'below' && 'grid-cols-2',
+        )}
       >
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          // WP-924b: editors drag nodes by their body; the step grip, handles and buttons are
-          // `nodrag`, so a drag never starts from them.
-          nodesDraggable={editable}
-          snapToGrid
-          snapGrid={[GRID, GRID]}
-          onNodesChange={onNodesChange}
-          onNodeDragStart={() => setMenuNode(null)}
-          onNodeDragStop={onNodeDragStop}
-          nodesConnectable={editable}
-          nodesFocusable
-          edgesFocusable={false}
-          elementsSelectable={false}
-          // The canvas's own keys (canvas-a11y.ts) replace React Flow's: no Space panning, no
-          // Backspace deleting, no arrow keys moving a node's position.
-          disableKeyboardA11y
-          deleteKeyCode={null}
-          panActivationKeyCode={null}
-          selectionKeyCode={null}
-          multiSelectionKeyCode={null}
-          isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
-          onConnect={onConnect}
-          // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
-          // clicking a code node opens its code, like its button.
-          onNodeClick={(_event, n: CardNode) => {
-            // The clicked node takes the "Move node" buttons (WP-924b, single pointer).
-            setActive(n.id);
-            if (!palette.choose(n.data.node)) onEditNode(n.data.node);
-          }}
-          fitView
-          minZoom={0.1}
+        {layout === 'beside' && panes?.input}
+        {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
+        <div
+          ref={flow}
+          data-testid="mapping-canvas"
+          aria-describedby={`${ids}-hint`}
+          onKeyDown={onKeyDown}
+          onFocus={onFocus}
+          className={cn(
+            'h-[560px] rounded-md border border-border bg-bg',
+            panes && layout === 'below' && 'col-span-2',
+          )}
         >
-          <Background />
-          <Controls showInteractive={false} />
-          {palette.zones}
-        </ReactFlow>
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            // WP-924b: editors drag nodes by their body; the step grip, handles and buttons are
+            // `nodrag`, so a drag never starts from them.
+            nodesDraggable={editable}
+            snapToGrid
+            snapGrid={[GRID, GRID]}
+            onNodesChange={onNodesChange}
+            onNodeDragStart={() => setMenuNode(null)}
+            onNodeDragStop={onNodeDragStop}
+            nodesConnectable={editable}
+            nodesFocusable
+            edgesFocusable={false}
+            elementsSelectable={false}
+            // The canvas's own keys (canvas-a11y.ts) replace React Flow's: no Space panning, no
+            // Backspace deleting, no arrow keys moving a node's position.
+            disableKeyboardA11y
+            deleteKeyCode={null}
+            panActivationKeyCode={null}
+            selectionKeyCode={null}
+            multiSelectionKeyCode={null}
+            isValidConnection={(c) => canConnect(canvas, c.source, c.target)}
+            onConnect={onConnect}
+            // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
+            // clicking a code node opens its code, like its button.
+            onNodeClick={(_event, n: CardNode) => {
+              // The clicked node takes the "Move node" buttons (WP-924b, single pointer).
+              setActive(n.id);
+              if (!palette.choose(n.data.node)) onEditNode(n.data.node);
+            }}
+            fitView
+            minZoom={0.1}
+          >
+            <Background />
+            <Controls showInteractive={false} />
+            {palette.zones}
+          </ReactFlow>
+        </div>
+        {layout === 'beside' && panes?.output}
+        {layout !== 'beside' && panes?.input}
+        {layout !== 'beside' && panes?.output}
       </div>
 
       {editable && (

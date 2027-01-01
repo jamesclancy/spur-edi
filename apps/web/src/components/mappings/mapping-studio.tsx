@@ -184,6 +184,10 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
   const [cleanText, setCleanText] = useState(text);
   const [tab, setTab] = useState<'code' | 'visual'>('code');
   const [visualOpened, setVisualOpened] = useState(false);
+  // WP-854: while the Visual tab shows, the mapping takes the full width, so the grammar panes fit
+  // beside the canvas; the test cases and output move below it unless the user keeps them beside.
+  const [sideColumns, setSideColumns] = useState(false);
+  const roomy = tab === 'visual' && !sideColumns;
   const [compileMarkers, setCompileMarkers] = useState<EditorMarker[]>([]);
   const [saveErrors, setSaveErrors] = useState<UserErrorLike[]>([]);
   const [report, setReport] = useState<{ report: Report; source: string } | null>(null);
@@ -349,6 +353,169 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
     void queryClient.invalidateQueries({ queryKey: ['mapping-files', tenant, mapping.id] });
   };
 
+  // WP-854: the three columns, rendered in the order they are shown (WCAG 2.4.3): while the
+  // Visual tab gives the mapping the full width it comes first. Keyed, so React moves them
+  // without remounting the editors.
+  const casesSection = (
+    <section
+      key="cases"
+      aria-labelledby="mapping-cases-h"
+      className="min-w-0 resize-x overflow-auto"
+    >
+      <h2 id="mapping-cases-h" className="text-lg font-semibold">
+        Test cases
+      </h2>
+      {report && (
+        <p className="text-sm">
+          {report.report.passed} passed, {report.report.failed} failed
+        </p>
+      )}
+      {canEdit && (
+        <div className="mt-2">
+          <TestCaseDialog mappingId={mapping.id} onSaved={onCaseSaved} />
+        </div>
+      )}
+      {cases.length === 0 ? (
+        <p className="text-sm">No test cases yet.</p>
+      ) : (
+        <ul className="mt-2 flex flex-col gap-1">
+          {cases.map((c) => {
+            const s = caseStatus(results.get(c.id));
+            return (
+              <li key={c.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-pressed={selected === c.id}
+                  onClick={() => selectCase(c.id)}
+                  className={cn(
+                    'w-full rounded border border-border px-2 py-1 text-left text-sm',
+                    selected === c.id && 'bg-muted',
+                    focusRing,
+                  )}
+                >
+                  {c.name} <span className="text-fg-muted">({s})</span>
+                </button>
+                {canEdit && (
+                  <TestCaseDialog mappingId={mapping.id} existing={c} onSaved={onCaseSaved} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {warnings.length > 0 && (
+        <section aria-labelledby="mapping-warnings-h" className="mt-3" data-testid="usage-warnings">
+          <h3 id="mapping-warnings-h" className="font-semibold">
+            Usage warnings
+          </h3>
+          <ul className="mt-1 flex flex-col gap-1 text-sm">
+            {warnings.map((w, i) => (
+              // Two warnings may share a code and lack a path; the report order is stable.
+              <li key={`${i} ${w.code} ${w.path ?? w.fieldAddr ?? ''}`}>
+                <span className="font-mono">{w.path ?? w.fieldAddr ?? ''}</span>: {w.message}{' '}
+                <span className="text-fg-muted">({w.code})</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <h2 id="mapping-input-h" className="mt-4 text-lg font-semibold">
+        Input
+      </h2>
+      <InputPane
+        grammarId={fromGrammarId}
+        grammar={grammars.from}
+        caseInput={caseInput}
+        canParse={canEdit}
+        filesProblem={filesProblem}
+        onRetryFiles={() => void files.refetch()}
+      />
+    </section>
+  );
+  const mappingSection = (
+    <section
+      key="mapping"
+      aria-labelledby="mapping-code-h"
+      className={cn('flex min-w-0 flex-col gap-2', roomy && 'xl:col-span-2')}
+    >
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h2 id="mapping-code-h" className="text-lg font-semibold">
+          Mapping
+        </h2>
+        {unsaved && <span className="text-sm text-fg-muted">Unsaved changes</span>}
+        {tab === 'visual' && (
+          <Button
+            variant="secondary"
+            className="ml-auto px-2 py-0.5 text-sm"
+            aria-pressed={sideColumns}
+            onClick={() => setSideColumns((v) => !v)}
+          >
+            Test cases and output beside the canvas
+          </Button>
+        )}
+      </div>
+      {/* WP-835: Code and Visual over one draft; both stay mounted, so neither loses state. */}
+      <TabsRoot
+        value={tab}
+        onValueChange={(v) => {
+          const next = v === 'visual' ? 'visual' : 'code';
+          setTab(next);
+          if (next === 'visual') setVisualOpened(true);
+        }}
+      >
+        <TabsList aria-label="Mapping views">
+          <TabsTrigger value="code">Code</TabsTrigger>
+          <TabsTrigger value="visual">Visual</TabsTrigger>
+        </TabsList>
+        <TabsContent value="code" forceMount hidden={tab !== 'code'} className="mt-2">
+          <MappingEditor
+            value={viewed ? viewed.source : text}
+            onChange={onDraftText}
+            readOnly={readOnly}
+            markers={markers}
+            libs={libs}
+            grammars={grammars}
+            label={`Mapping ${mapping.code} ${viewed ? `version ${viewed.version}` : 'source'}${readOnly ? ' (read-only)' : ''}`}
+            goTo={goTo}
+          />
+        </TabsContent>
+        <TabsContent value="visual" forceMount hidden={tab !== 'visual'} className="mt-2">
+          {visualOpened && (
+            <Suspense fallback={<p className="text-sm">Loading the visual view…</p>}>
+              <MappingVisual
+                source={viewed ? viewed.source : text}
+                {...(readOnly ? {} : { onSource: onDraftText })}
+                active={tab === 'visual'}
+                grammars={grammars}
+                onEditInCode={openCode}
+              />
+            </Suspense>
+          )}
+        </TabsContent>
+      </TabsRoot>
+    </section>
+  );
+  const outputSection = (
+    <section
+      key="output"
+      aria-labelledby="mapping-output-h"
+      className="min-w-0 resize-x overflow-auto"
+    >
+      <h2 id="mapping-output-h" className="text-lg font-semibold">
+        Output
+      </h2>
+      <CaseOutput
+        result={current}
+        view={view}
+        onView={setView}
+        onGoTo={setGoTo}
+        grammar={grammars.to}
+        expectedUrl={caseFiles?.expectedDownloadUrl ?? null}
+        filesProblem={filesProblem}
+      />
+    </section>
+  );
+
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-3">
@@ -439,142 +606,17 @@ function Loaded({ mapping: initial, link }: { mapping: Mapping; link: StudioLink
           </div>
         )}
       </div>
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(14rem,1fr)_minmax(0,2.5fr)_minmax(14rem,1.5fr)]">
-        <section aria-labelledby="mapping-cases-h" className="min-w-0 resize-x overflow-auto">
-          <h2 id="mapping-cases-h" className="text-lg font-semibold">
-            Test cases
-          </h2>
-          {report && (
-            <p className="text-sm">
-              {report.report.passed} passed, {report.report.failed} failed
-            </p>
-          )}
-          {canEdit && (
-            <div className="mt-2">
-              <TestCaseDialog mappingId={mapping.id} onSaved={onCaseSaved} />
-            </div>
-          )}
-          {cases.length === 0 ? (
-            <p className="text-sm">No test cases yet.</p>
-          ) : (
-            <ul className="mt-2 flex flex-col gap-1">
-              {cases.map((c) => {
-                const s = caseStatus(results.get(c.id));
-                return (
-                  <li key={c.id} className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      aria-pressed={selected === c.id}
-                      onClick={() => selectCase(c.id)}
-                      className={cn(
-                        'w-full rounded border border-border px-2 py-1 text-left text-sm',
-                        selected === c.id && 'bg-muted',
-                        focusRing,
-                      )}
-                    >
-                      {c.name} <span className="text-fg-muted">({s})</span>
-                    </button>
-                    {canEdit && (
-                      <TestCaseDialog mappingId={mapping.id} existing={c} onSaved={onCaseSaved} />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {warnings.length > 0 && (
-            <section
-              aria-labelledby="mapping-warnings-h"
-              className="mt-3"
-              data-testid="usage-warnings"
-            >
-              <h3 id="mapping-warnings-h" className="font-semibold">
-                Usage warnings
-              </h3>
-              <ul className="mt-1 flex flex-col gap-1 text-sm">
-                {warnings.map((w, i) => (
-                  // Two warnings may share a code and lack a path; the report order is stable.
-                  <li key={`${i} ${w.code} ${w.path ?? w.fieldAddr ?? ''}`}>
-                    <span className="font-mono">{w.path ?? w.fieldAddr ?? ''}</span>: {w.message}{' '}
-                    <span className="text-fg-muted">({w.code})</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <h2 id="mapping-input-h" className="mt-4 text-lg font-semibold">
-            Input
-          </h2>
-          <InputPane
-            grammarId={fromGrammarId}
-            grammar={grammars.from}
-            caseInput={caseInput}
-            canParse={canEdit}
-            filesProblem={filesProblem}
-            onRetryFiles={() => void files.refetch()}
-          />
-        </section>
-        <section aria-labelledby="mapping-code-h" className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h2 id="mapping-code-h" className="text-lg font-semibold">
-              Mapping
-            </h2>
-            {unsaved && <span className="text-sm text-fg-muted">Unsaved changes</span>}
-          </div>
-          {/* WP-835: Code and Visual over one draft; both stay mounted, so neither loses state. */}
-          <TabsRoot
-            value={tab}
-            onValueChange={(v) => {
-              const next = v === 'visual' ? 'visual' : 'code';
-              setTab(next);
-              if (next === 'visual') setVisualOpened(true);
-            }}
-          >
-            <TabsList aria-label="Mapping views">
-              <TabsTrigger value="code">Code</TabsTrigger>
-              <TabsTrigger value="visual">Visual</TabsTrigger>
-            </TabsList>
-            <TabsContent value="code" forceMount hidden={tab !== 'code'} className="mt-2">
-              <MappingEditor
-                value={viewed ? viewed.source : text}
-                onChange={onDraftText}
-                readOnly={readOnly}
-                markers={markers}
-                libs={libs}
-                grammars={grammars}
-                label={`Mapping ${mapping.code} ${viewed ? `version ${viewed.version}` : 'source'}${readOnly ? ' (read-only)' : ''}`}
-                goTo={goTo}
-              />
-            </TabsContent>
-            <TabsContent value="visual" forceMount hidden={tab !== 'visual'} className="mt-2">
-              {visualOpened && (
-                <Suspense fallback={<p className="text-sm">Loading the visual view…</p>}>
-                  <MappingVisual
-                    source={viewed ? viewed.source : text}
-                    {...(readOnly ? {} : { onSource: onDraftText })}
-                    active={tab === 'visual'}
-                    grammars={grammars}
-                    onEditInCode={openCode}
-                  />
-                </Suspense>
-              )}
-            </TabsContent>
-          </TabsRoot>
-        </section>
-        <section aria-labelledby="mapping-output-h" className="min-w-0 resize-x overflow-auto">
-          <h2 id="mapping-output-h" className="text-lg font-semibold">
-            Output
-          </h2>
-          <CaseOutput
-            result={current}
-            view={view}
-            onView={setView}
-            onGoTo={setGoTo}
-            grammar={grammars.to}
-            expectedUrl={caseFiles?.expectedDownloadUrl ?? null}
-            filesProblem={filesProblem}
-          />
-        </section>
+      <div
+        className={cn(
+          'mt-4 grid gap-4',
+          roomy
+            ? 'xl:grid-cols-2'
+            : 'xl:grid-cols-[minmax(14rem,1fr)_minmax(0,2.5fr)_minmax(14rem,1.5fr)]',
+        )}
+      >
+        {roomy
+          ? [mappingSection, casesSection, outputSection]
+          : [casesSection, mappingSection, outputSection]}
       </div>
       <section aria-labelledby="mapping-history-h" className="mt-6">
         <h2 id="mapping-history-h" className="text-lg font-semibold">

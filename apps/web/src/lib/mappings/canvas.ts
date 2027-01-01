@@ -741,3 +741,63 @@ export function scopeOptions(
       .map((n) => ({ key: n.at.join('.'), scope: n.at, label: `Step ${n.step}: ${n.label}` })),
   ];
 }
+
+/** Where a write to an output field chosen in the output grammar pane goes (WP-854). */
+export type PaneTarget =
+  | { kind: 'node'; node: CanvasNode }
+  | { kind: 'write'; scope: StepPath; write: StepPath }
+  | { kind: 'top' }
+  | { kind: 'ambiguous'; why: string };
+
+/**
+ * The step a drop or M onto an output pane field joins: the field's own node at top level, else its
+ * only node (inside a loop); for a field no step sets yet, the one loop write of its record when
+ * the record is written only there; else a new top-level write. A field or record set in more than
+ * one loop step is ambiguous: the pane cannot tell which to join, so the canvas node must be used.
+ */
+export function paneTarget(canvas: Canvas, to: FieldAddress): PaneTarget {
+  const record = canvas.nodes.filter((n) => n.kind === 'target' && n.address?.path === to.path);
+  const exact = record.filter((n) => n.address?.field === to.field);
+  const top = exact.find((n) => n.scope.length === 0);
+  if (top) return { kind: 'node', node: top };
+  const [only, ...more] = exact;
+  if (only && more.length === 0) return { kind: 'node', node: only };
+  const label = `${to.path} · ${to.field}`;
+  if (only) {
+    return {
+      kind: 'ambiguous',
+      why: `${label} is set in more than one step: drop on its node on the canvas`,
+    };
+  }
+  if (record.length === 0 || record.some((n) => n.scope.length === 0)) return { kind: 'top' };
+  const writes = new Map(record.map((n) => [n.at.join('.'), n]));
+  if (writes.size > 1) {
+    return {
+      kind: 'ambiguous',
+      why: `${to.path} is written in more than one step: choose where in the "Add a mapping line" form`,
+    };
+  }
+  const [write] = writes.values();
+  if (!write) return { kind: 'top' };
+  return { kind: 'write', scope: write.scope, write: write.at };
+}
+
+/** The write request of a pane drop or M onto `to` (WP-854), or why the pane cannot choose. */
+export function paneRequest(
+  graph: MappingGraph,
+  canvas: Canvas,
+  from: FieldAddress,
+  to: FieldAddress,
+): WriteRequest | EditFailure {
+  const target = paneTarget(canvas, to);
+  switch (target.kind) {
+    case 'node':
+      return dropRequest(graph, target.node, from);
+    case 'write':
+      return fieldRequest(graph, target.scope, from, to, target.write);
+    case 'top':
+      return fieldRequest(graph, [], from, to);
+    case 'ambiguous':
+      return failure(target.why);
+  }
+}
