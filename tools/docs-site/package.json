@@ -24,6 +24,7 @@
     "@spur/grammar": "workspace:*",
     "@spur/grammar-packs": "workspace:*",
     "@spur/mapping-sdk": "workspace:*",
+    "@spur/mcp": "workspace:*",
     "@spur/script-runtime": "workspace:*",
     "@spur/tsconfig": "workspace:*",
     "@spur/worker": "workspace:*",
