@@ -1,0 +1,520 @@
+# The landing page's claims register (WP-1003 deliverable 6, REQ-WEB-021). Not published.
+#
+# Every sentence of the page, as the reader sees it (links as their text, no Markdown), has one
+# entry here with what backs it: a guide page or anchor (`guide`, checked against the guide's
+# page and anchor index), a file in the repository (`code`) or a named test (`test`). The tests in
+# tools/docs-site/test/landing-content.test.ts fail when a sentence of the page has no entry, when
+# an entry's text is no longer on the page, or when a backing does not exist. The Yes and No cells
+# of the role table are checked against the console's role rules by the same tests.
+claims:
+  # Title and summary.
+  - id: summary
+    text: >-
+      Spur receives business documents from trading partners, checks them, translates them between
+      EDI and formats such as CSV, JSON and XML, and sends the results on, with a record of every
+      step.
+    backing:
+      - guide: concepts.md#concepts
+      - guide: concepts.md#grammars
+      - guide: concepts.md#artifacts-runs-and-traces
+
+  # Use cases.
+  - id: use-intro
+    text: A few of the flows Spur runs.
+    backing:
+      - guide: index.md
+  - id: use-invented
+    text: The partners and files in them are invented.
+    backing:
+      - test:
+          file: tools/docs-site/test/landing-content.test.ts
+          name: ADR-012 Q-1095 WP-1003 AC5 the page and its sources hold no standard term
+      - guide: starter-kit.md#starter-kit
+  - id: use-edifact-title
+    text: Orders, invoices and despatch advices in EDIFACT.
+    backing:
+      - guide: grammars/edifact.md#unedifact-directories
+  - id: use-edifact-grammars
+    text: >-
+      A retailer and its suppliers exchange them as UN/EDIFACT interchanges, checked against
+      grammars the retailer generates from its own UNECE download.
+    backing:
+      - guide: grammars/edifact.md#step-1-get-a-directory-pack
+      - guide: grammars/edifact.md#why-spur-ships-no-directory
+      - code: tools/edifact-importer/src
+  - id: use-edifact-acks
+    text: >-
+      Spur acknowledges each file it receives, matches the acknowledgements that come back to the
+      files it sent, and marks a late one overdue.
+    backing:
+      - guide: acknowledgements.md#acknowledgements-spur-sends
+      - guide: acknowledgements.md#matching-an-acknowledgement-to-our-file
+      - guide: acknowledgements.md#overdue-acknowledgements
+      - code: packages/engine/src/acks/contrl.ts
+      - code: packages/engine/src/acks/match.ts
+      - code: packages/engine/src/acks/sweep.ts
+  - id: use-edifact-read
+    text: Read UN/EDIFACT directories and acknowledgements.
+    backing:
+      - guide: grammars/edifact.md
+      - guide: acknowledgements.md
+  - id: use-erp-title
+    text: From CSV or JSON to the customer's EDI, and back.
+    backing:
+      - guide: starter-kit.md#what-is-inside
+  - id: use-erp-out
+    text: >-
+      A supplier's ERP writes orders as CSV or JSON, a mapping turns each one into the customer's
+      EDI, and Spur adds the envelope and control numbers from the customer's envelope profile.
+    backing:
+      - guide: starter-kit.md#sending-x12
+      - guide: envelopes.md#envelope-profiles
+      - guide: envelopes.md#control-numbers
+      - code: packages/engine/src/envelope/profile.ts
+  - id: use-erp-back
+    text: EDI that comes back is mapped to the JSON the ERP reads.
+    backing:
+      - guide: starter-kit.md#what-is-inside
+      - code: packages/starter-kit/kit/mappings.json
+  - id: use-erp-kit
+    text: >-
+      The starter kit does both, from JSON to X12 and from X12 to JSON, for its invented partners
+      KIT-NORTH and KIT-SOUTH.
+    backing:
+      - guide: starter-kit.md#what-is-inside
+      - code: packages/starter-kit/kit/partners.json
+      - code: packages/starter-kit/expected
+  - id: use-files-title
+    text: A file dropped over SFTP, or pushed over AS2 or HTTP.
+    backing:
+      - guide: channels/index.md#directions
+  - id: use-files-in
+    text: A partner drops a file in an SFTP folder, or pushes it to an AS2 or HTTPS endpoint.
+    backing:
+      - guide: channels/sftp.md#sftp-server
+      - guide: channels/as2.md#inbound
+      - guide: channels/http.md#http-in
+  - id: use-files-flow
+    text: >-
+      An inbound channel receives it, a route parses and translates it, and an outbound channel
+      delivers the result, for example to an S3 bucket or to another partner's SFTP server.
+    backing:
+      - guide: concepts.md#routes
+      - guide: channels/s3.md#s3
+      - guide: channels/sftp.md#sftp
+  - id: use-files-read
+    text: The channels guide covers each type.
+    backing:
+      - guide: channels/index.md
+  - id: use-x12-title
+    text: X12 with definitions you supply.
+    backing:
+      - guide: grammars/x12.md#x12-definitions
+  - id: use-x12-import
+    text: >-
+      Spur ships the X12 envelope only, so a buyer that trades in X12 describes each transaction set
+      it is licensed to use in a JSON template and imports it, in the console or on the command
+      line.
+    backing:
+      - guide: grammars/x12.md#write-the-template
+      - guide: grammars/x12.md#import-on-the-command-line
+      - guide: grammars/x12.md#import-in-the-console
+      - code: specs/adr/012-x12-definitions.md
+  - id: use-x12-envelope
+    text: Spur then writes the envelopes, numbers them and sends X12 acknowledgements.
+    backing:
+      - guide: envelopes.md#example-an-x12-interchange
+      - guide: envelopes.md#control-numbers
+      - guide: acknowledgements.md#acknowledgements-spur-sends
+      - code: packages/engine/src/acks/x12.ts
+  - id: use-x12-read
+    text: Read X12 definitions.
+    backing:
+      - guide: grammars/x12.md
+  - id: use-onboard-title
+    text: The next partner, set up like the last one.
+    backing:
+      - guide: onboarding.md#partner-onboarding
+  - id: use-onboard-flow
+    text: >-
+      The guided flow New partner from a model copies a partner's envelope profiles, channels,
+      routes and translation rules, and asks only for the fields that must differ.
+    backing:
+      - guide: onboarding.md#new-partner-from-a-model-partner
+      - code: apps/web/src/lib/config/new-from-model.ts
+  - id: use-onboard-checklist
+    text: Each partner's go-live checklist then shows what is done and what is missing.
+    backing:
+      - guide: onboarding.md#go-live-checklist
+      - code: apps/web/src/lib/go-live.ts
+  - id: use-onboard-read
+    text: Read partner onboarding.
+    backing:
+      - guide: onboarding.md#new-partner-from-a-model-partner
+
+  # Who can use it.
+  - id: who-intro
+    text: Spur is built for four kinds of organisation.
+    backing:
+      - guide: index.md
+  - id: who-retail
+    text: >-
+      Retailers and buyers send orders to their suppliers and receive invoices, despatch advices and
+      acknowledgements.
+    backing:
+      - guide: acknowledgements.md#acknowledgements-the-partner-sends-us
+      - guide: grammars/edifact.md#unedifact-directories
+  - id: who-supplier
+    text: >-
+      Suppliers and manufacturers turn their customers' EDI into the CSV, JSON or XML their own
+      systems read, and send their answers back as EDI.
+    backing:
+      - guide: starter-kit.md#what-is-inside
+      - guide: mappings/index.md#how-a-mapping-runs
+  - id: who-logistics
+    text: >-
+      Logistics and fulfilment providers collect files over SFTP, FTP, AS2, HTTP or mail and deliver
+      each one in the format and over the channel its recipient expects.
+    backing:
+      - guide: channels/index.md#channels
+      - guide: concepts.md#routes
+  - id: who-integrators
+    text: >-
+      Integrators and software teams run Spur for others, with each customer in its own isolated
+      tenant.
+    backing:
+      - guide: concepts.md#tenants-and-roles
+  - id: who-roles-intro
+    text: Inside a tenant, each person has one of four roles.
+    backing:
+      - guide: concepts.md#tenants-and-roles
+      - code: packages/ui/src/roles.ts
+  - id: who-roles-order
+    text: Each role can do everything the roles below it in the table can.
+    backing:
+      - guide: concepts.md#tenants-and-roles
+      - test:
+          file: tools/docs-site/test/landing-content.test.ts
+          name: REQ-WEB-004 WP-1003 AC3 each Yes and No equals the console role rules
+  - id: who-roles-enforced
+    text: The console hides what a role may not do, and the API checks every request again.
+    backing:
+      - guide: concepts.md#tenants-and-roles
+      - guide: admin/access.md#the-api-enforces-every-check
+  - id: who-admin
+    text: >-
+      Runs the tenant: invites people, sets their roles, creates API keys, sets channel secrets and
+      applies config bundles.
+    backing:
+      - guide: admin/access.md#what-each-role-may-do
+      - test:
+          file: tools/docs-site/test/landing-content.test.ts
+          name: REQ-WEB-004 WP-1003 AC3 each Yes and No equals the console role rules
+  - id: who-developer
+    text: >-
+      Builds the integrations: partners, channels, routes, grammars, mappings and code lists, and
+      publishes them.
+    backing:
+      - guide: admin/access.md#what-each-role-may-do
+      - test:
+          file: tools/docs-site/test/landing-content.test.ts
+          name: REQ-WEB-004 WP-1003 AC3 each Yes and No equals the console role rules
+  - id: who-operator
+    text: >-
+      Runs the daily flow: follows files, downloads payloads, and retries, reprocesses or resends
+      documents.
+    backing:
+      - guide: admin/access.md#what-each-role-may-do
+      - test:
+          file: tools/docs-site/test/landing-content.test.ts
+          name: REQ-WEB-004 WP-1003 AC3 each Yes and No equals the console role rules
+  - id: who-viewer
+    text: >-
+      Watches the flow: dashboards, lists, traces and metadata, with every configuration screen
+      read-only.
+    backing:
+      - guide: admin/access.md#what-each-role-may-do
+      - guide: concepts.md#tenants-and-roles
+  - id: who-scoped
+    text: >-
+      A membership can also be limited to some partners: an Operator or a Viewer who sees only those
+      partners' files and documents.
+    backing:
+      - guide: admin/access.md#partner-scoped-memberships
+      - guide: admin/access.md#what-a-scoped-member-sees
+  - id: who-read
+    text: Read access management for every permission.
+    backing:
+      - guide: admin/access.md#what-each-role-may-do
+
+  # Feature tour.
+  - id: tour-routes-title
+    text: Routes.
+    backing:
+      - guide: concepts.md#routes
+  - id: tour-routes-legs
+    text: >-
+      A route ties inbound legs, which say where files are collected and what to expect, to outbound
+      legs, which say where the results go, in which envelope, and whether documents are merged into
+      one file.
+    backing:
+      - guide: concepts.md#routes
+      - guide: envelopes.md#merging-documents-into-files
+      - code: packages/engine/src/envelope/merge.ts
+  - id: tour-routes-passthrough
+    text: >-
+      A passthrough route checks each file against its grammar and forwards its documents without a
+      mapping.
+    backing:
+      - guide: concepts.md#routes
+      - guide: starter-kit.md#what-is-inside
+      - test:
+          file: packages/engine/test/parse/passthrough.test.ts
+          name: REQ-CH-001 Q-267 AC5 one passthrough file keeps its original name
+  - id: tour-routes-runs
+    text: A route runs on a schedule, when a file arrives, or by hand.
+    backing:
+      - guide: concepts.md#routes
+      - guide: channels/index.md#polling
+  - id: tour-routes-read
+    text: Read about routes in Concepts.
+    backing:
+      - guide: concepts.md#routes
+  - id: tour-mappings-title
+    text: Mappings and the visual mapper.
+    backing:
+      - guide: mappings/index.md#mappings
+      - guide: mappings/visual.md#the-visual-mapping-canvas
+  - id: tour-mappings-sandbox
+    text: A mapping is a TypeScript script that runs in a sandbox with limits on memory and time.
+    backing:
+      - guide: mappings/index.md#limits
+      - code: packages/script-runtime/src/sandbox
+  - id: tour-mappings-tests
+    text: >-
+      Saving a draft runs its test cases, and publishing needs every case to pass unless an Admin
+      records a reason to override.
+    backing:
+      - guide: mappings/index.md#versions-test-cases-and-publishing
+      - guide: concepts.md#mappings-and-test-cases
+      - code: packages/ui/src/roles.ts
+  - id: tour-mappings-visual
+    text: >-
+      The Visual tab shows the same script as a graph: drop an input field on an output field, wrap
+      a value in a function from the palette or reorder steps, all from the keyboard too, and each
+      edit is written back into the script.
+    backing:
+      - guide: mappings/visual.md#code-and-visual-over-one-draft
+      - guide: mappings/visual.md#dropping-on-a-mapped-field
+      - guide: mappings/visual.md#function-palette
+      - guide: mappings/visual.md#reordering-steps
+      - guide: mappings/visual.md#keyboard
+      - code: packages/mapping-graph/src/print.ts
+      - code: apps/web/e2e/journeys/10-visual-mapper.spec.ts
+  - id: tour-mappings-read
+    text: Read mappings and the visual mapping canvas.
+    backing:
+      - guide: mappings/index.md
+      - guide: mappings/visual.md
+  - id: tour-grammars-title
+    text: Grammars.
+    backing:
+      - guide: grammars/index.md#getting-grammars
+  - id: tour-grammars-what
+    text: >-
+      A grammar describes one message type in EDIFACT, X12, XML, JSON, CSV or fixed-width: its
+      syntax, its structure and its records.
+    backing:
+      - guide: concepts.md#grammars
+  - id: tour-grammars-versions
+    text: A draft is tested against a sample file and published as a version that never changes.
+    backing:
+      - guide: concepts.md#grammars
+      - guide: grammars/index.md#drafts-versions-and-publishing
+  - id: tour-grammars-sources
+    text: >-
+      Spur ships invented samples, imports the X12 definitions you supply, and builds UN/EDIFACT
+      grammars from a directory you download from UNECE, in your browser or on your own machine.
+    backing:
+      - guide: grammars/index.md#samples
+      - guide: grammars/x12.md#x12-definitions
+      - guide: grammars/edifact.md#in-the-browser
+      - guide: grammars/edifact.md#on-the-command-line
+      - code: apps/web/src/lib/grammars/edifact-import.ts
+  - id: tour-grammars-read
+    text: Read getting grammars.
+    backing:
+      - guide: grammars/index.md
+  - id: tour-tracking-title
+    text: Tracking and search.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+  - id: tour-tracking-records
+    text: >-
+      Spur records every file received, every document parsed or translated and every file sent,
+      with its stage, its status and its lineage.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+      - code: packages/tracking/src/store.ts
+  - id: tour-tracking-screens
+    text: >-
+      The Inbound, Documents, Outbound and Errors screens list them, and Trace finds one by business
+      reference, control reference, filename or id and shows its path from the file received to the
+      file sent.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+      - code: apps/web/src/lib/nav.ts
+      - code: apps/web/src/lib/trace-search.ts
+  - id: tour-tracking-immutable
+    text: Stored payloads never change, and a retry makes new records.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+  - id: tour-tracking-read
+    text: Read artifacts, runs and traces.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+  - id: tour-acks-title
+    text: Acknowledgements.
+    backing:
+      - guide: acknowledgements.md#acknowledgements
+  - id: tour-acks-send
+    text: >-
+      Spur writes EDIFACT and X12 acknowledgements itself from the parse result (accepted, accepted
+      with errors or rejected), as each partner's settings ask.
+    backing:
+      - guide: acknowledgements.md#acknowledgements-spur-sends
+      - guide: acknowledgements.md#partner-settings
+      - code: packages/engine/src/acks/generate.ts
+  - id: tour-acks-match
+    text: >-
+      Acknowledgements that partners send back are matched to the files they answer, and one that
+      does not arrive in time becomes overdue.
+    backing:
+      - guide: acknowledgements.md#matching-an-acknowledgement-to-our-file
+      - guide: acknowledgements.md#overdue-acknowledgements
+      - code: packages/engine/src/acks/sweep.ts
+  - id: tour-acks-read
+    text: Read acknowledgements.
+    backing:
+      - guide: acknowledgements.md
+  - id: tour-mcp-title
+    text: The MCP server.
+    backing:
+      - guide: integrate/mcp.md#mcp-server
+  - id: tour-mcp-tools
+    text: >-
+      An AI assistant can search documents, follow a trace and explain an error through the Model
+      Context Protocol, and retry, reprocess or resend once you confirm each call.
+    backing:
+      - guide: integrate/mcp.md#what-the-assistant-can-do
+      - guide: integrate/mcp.md#write-tools
+      - code: apps/mcp/src/write-tools.ts
+  - id: tour-mcp-modes
+    text: >-
+      It runs locally beside the command line with your API key, or hosted in your own deployment
+      once a platform operator turns it on, where you sign in as you do to the console.
+    backing:
+      - guide: integrate/mcp.md#connect-locally
+      - guide: integrate/mcp.md#connect-to-the-hosted-server
+      - guide: integrate/mcp.md#turn-on-the-hosted-server
+      - code: apps/mcp/src/bin.ts
+      - code: apps/mcp/src/hosted.ts
+  - id: tour-mcp-credential
+    text: >-
+      Each call is an API request with your own credential, so the assistant sees one tenant and can
+      do only what your role allows.
+    backing:
+      - guide: integrate/mcp.md#mcp-server
+      - code: apps/mcp/src/client.ts
+  - id: tour-mcp-payload
+    text: Document contents are off by default, and only an Admin can let the assistant read them.
+    backing:
+      - guide: integrate/mcp.md#payload-access
+      - code: apps/mcp/src/payload-tools.ts
+  - id: tour-mcp-read
+    text: Read MCP server.
+    backing:
+      - guide: integrate/mcp.md
+
+  # How it works: the diagram's description and the list beneath it.
+  - id: how-desc-in
+    text: A sending partner delivers a file to an inbound channel.
+    backing:
+      - guide: concepts.md#channels
+  - id: how-desc-flow
+    text: >-
+      A route parses it with a grammar and translates it with a mapping, Spur wraps the result in an
+      envelope, and an outbound channel delivers it to the receiving partner.
+    backing:
+      - guide: concepts.md#concepts
+      - guide: envelopes.md#envelopes-and-control-numbers
+  - id: how-desc-acks
+    text: Acknowledgements flow back between the partners.
+    backing:
+      - guide: concepts.md#acknowledgements
+  - id: how-step-channel
+    text: >-
+      A sending partner delivers a file to an inbound channel: an SFTP, FTP or mail account, an AS2
+      or HTTP endpoint, an S3 bucket or a local folder.
+    backing:
+      - guide: concepts.md#channels
+      - guide: channels/index.md#channels
+  - id: how-step-parse
+    text: A route collects the file and parses each document in it with its grammar.
+    backing:
+      - guide: concepts.md#routes
+      - guide: concepts.md#grammars
+  - id: how-step-rule
+    text: >-
+      A translation rule picks the mapping for the document's partners and message type, and the
+      mapping writes the output documents.
+    backing:
+      - guide: concepts.md#translation-rules
+      - guide: concepts.md#mappings-and-test-cases
+      - code: packages/engine/src/rules/resolve.ts
+  - id: how-step-envelope
+    text: >-
+      Spur wraps the output in the receiving partner's envelope and numbers it, and an outbound
+      channel delivers it to the receiving partner.
+    backing:
+      - guide: envelopes.md#envelope-profiles
+      - guide: envelopes.md#control-numbers
+  - id: how-step-acks
+    text: >-
+      Acknowledgements go back to the sending partner, and those the receiving partner returns are
+      matched to the files sent.
+    backing:
+      - guide: concepts.md#acknowledgements
+  - id: how-step-trace
+    text: Every step is recorded, so each file sent can be traced back to the file received.
+    backing:
+      - guide: concepts.md#artifacts-runs-and-traces
+  - id: how-hosting
+    text: >-
+      Spur runs on a laptop with Docker or Podman and Compose, and is designed for your own AWS
+      account through its CDK app.
+    backing:
+      - guide: getting-started.md#before-you-start
+      - guide: channels/index.md#runtimes
+      - code: docker/compose.yaml
+      - code: infra/cdk/bin/spur.ts
+  - id: how-read
+    text: Read concepts for each part in more depth.
+    backing:
+      - guide: concepts.md
+
+  # Get started: the three links of Q-1163.
+  - id: start-tutorial
+    text: Build a first route in 15 minutes on your own machine.
+    backing:
+      - guide: getting-started.md#a-first-route-in-15-minutes
+      - code: apps/web/e2e/journeys/12-getting-started.spec.ts
+  - id: start-kit
+    text: Import the starter kit and try its invented partners, routes and sample files.
+    backing:
+      - guide: starter-kit.md#import-it
+      - guide: starter-kit.md#try-it
+  - id: start-guide
+    text: Read the user guide from the start.
+    backing:
+      - guide: index.md

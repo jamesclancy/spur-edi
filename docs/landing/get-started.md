@@ -1,3 +1,3 @@
-- [A first route in 15 minutes](getting-started.md)
-- [Concepts](concepts.md)
-- [User guide home](index.md)
+- [Build a first route in 15 minutes](getting-started.md) on your own machine.
+- [Import the starter kit](starter-kit.md) and try its invented partners, routes and sample files.
+- [Read the user guide](index.md) from the start.
