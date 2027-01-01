@@ -49,14 +49,15 @@ const STAGE = env('LANDING_SHOTS_STAGE');
 const KIT_ROOT = env('LANDING_KIT_ROOT');
 const KIT_ZIP = env('LANDING_KIT_ZIP');
 const SLUG = env('LANDING_TENANT_SLUG');
-const KIT_ROUTES = [
-  'KIT-CSV-JSON',
-  'KIT-FIXED-CSV',
-  'KIT-JSON-X12',
-  'KIT-JSON-XML',
-  'KIT-X12-JSON',
-  'KIT-XML-PASS',
-];
+/** The kit's routes and the sample folder each takes its files from. */
+const KIT_ROUTES: Record<string, string> = {
+  'KIT-CSV-JSON': 'csv-to-json',
+  'KIT-FIXED-CSV': 'fixed-to-csv',
+  'KIT-JSON-X12': 'json-to-x12',
+  'KIT-JSON-XML': 'json-to-xml',
+  'KIT-X12-JSON': 'x12-to-json',
+  'KIT-XML-PASS': 'xml-passthrough',
+};
 /** `next dev` compiles a route on its first visit. */
 const PAGE_TIMEOUT = 90_000;
 const RUN_TIMEOUT = 180_000;
@@ -125,43 +126,50 @@ async function kitOutputs(): Promise<string[]> {
   return out.sort();
 }
 
-/** Starts a kit route on Runs and waits until it ends OK (polling the console). */
-async function runRoute(page: Page, code: string): Promise<void> {
+/** Starts a kit route once on Runs and returns how many items the run ended OK with. */
+async function runOnce(page: Page, code: string): Promise<number> {
   await open(page, '/t/{tenant}/runs');
   const select = page.getByLabel('Route', { exact: true });
   // The route options load after the page renders.
-  await expect(select.locator('option').filter({ hasText: `${code} · ` })).toHaveCount(1, {
-    timeout: PAGE_TIMEOUT,
-  });
-  const label = await select.evaluate(
-    (el, want) =>
-      Array.from((el as HTMLSelectElement).options)
-        .map((o) => o.label)
-        .find((l) => l === want || l.startsWith(`${want} `)),
-    code,
-  );
-  expect(label, `Runs offers the route ${code}`).toBeDefined();
-  await select.selectOption({ label: label as string });
+  const option = select.locator('option').filter({ hasText: `${code} · ` });
+  await expect(option, `Runs offers the route ${code}`).toHaveCount(1, { timeout: PAGE_TIMEOUT });
+  await select.selectOption({ label: (await option.textContent())?.trim() ?? code });
   await page.getByRole('button', { name: 'Run route now' }).click();
-  const ended = page.getByText(/^Run \S+ ended (\w+): \d+ pending, \d+ ok, \d+ error$/);
+  const final = /^Run \S+ ended (\w+): (\d+) pending, (\d+) ok, (\d+) error$/;
+  const ended = page.getByText(final);
   const still = page.getByText(/^Run \S+ is still running after \d+ checks/);
   await expect(ended.or(still)).toBeVisible({ timeout: RUN_TIMEOUT });
   if (await ended.isVisible()) {
     await expect(ended, `the route ${code} runs OK`).toContainText(
       /ended OK: 0 pending, \d+ ok, 0 error/,
     );
-    return;
+    return Number(final.exec((await ended.textContent()) ?? '')?.[3] ?? 0);
   }
-  // The Runs list has the last word: Started, Trigger, Route, Status, …
-  const status = rowOf(page, code).getByRole('cell').nth(3);
+  // The Runs list has the last word: Started, Trigger, Route, Status, Pending, OK, …
+  const row = rowOf(page, code);
   await eventually(
     page,
     path('/t/{tenant}/runs'),
     async () => {
-      await expect(status).toHaveText('OK', { timeout: 5_000 });
+      await expect(row.getByRole('cell').nth(3)).toHaveText('OK', { timeout: 5_000 });
     },
     RUN_TIMEOUT,
   );
+  return Number((await row.getByRole('cell').nth(5).textContent())?.trim() ?? 0);
+}
+
+/**
+ * Runs a kit route until it has taken in its sample files. A folder channel takes a file once it
+ * is stable, on the poll after the one that first saw it, so the first run may end OK with none.
+ */
+async function runRoute(page: Page, code: string, files: number): Promise<void> {
+  let taken = 0;
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    taken += await runOnce(page, code);
+    if (taken >= files) return;
+    await page.waitForTimeout(2_000);
+  }
+  throw new Error(`the route ${code} took in ${taken} of its ${files} sample files`);
 }
 
 /** What each shot does on its route before the picture (the entry's `reach`). */
@@ -415,7 +423,10 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
       await writeFile(part, await readFile(join(KIT_PACKAGE, 'samples', folder, name)));
       await rename(part, join(inbox, name));
     }
-    for (const code of KIT_ROUTES) await runRoute(page, code);
+    const samples = await kitSamples();
+    for (const [code, folder] of Object.entries(KIT_ROUTES)) {
+      await runRoute(page, code, samples.filter((sample) => sample.folder === folder).length);
+    }
   });
 
   await test.step('wait until every expected file is on Outbound', async () => {
