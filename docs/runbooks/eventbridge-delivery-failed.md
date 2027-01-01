@@ -2,7 +2,8 @@
 
 `spur:alarm-id` = `eventbridge-delivery-failed`. Alarm `spur-<env>-eventbridge-delivery-failed`.
 Fires on any `FailedInvocations` of the rules `spur-<env>-inbox-object-created`,
-`spur-<env>-transfer-as2-events` and `spur-<env>-auth-stack-updated` (WP-810b), or any
+`spur-<env>-transfer-as2-events` (only in an environment with a Transfer Family server, WP-844)
+and `spur-<env>-auth-stack-updated` (WP-810b), or any
 `InvocationDroppedCount` of Scheduler in the groups `spur-<env>-polls` (poll ticks to the ingest
 queue) and `default` (housekeeping, and the `spur-<env>-identity-provider-reconcile` backstop).
 

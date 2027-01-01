@@ -47,13 +47,8 @@ export const test: EnvironmentConfigInput = {
     webServer: { memoryMiB: 1024, timeoutSeconds: 30 },
   },
   inbound: {
-    transfer: {
-      protocols: ['SFTP', 'AS2'],
-      endpoint: 'internet-facing',
-      securityPolicy: 'TransferSecurityPolicy-2024-01',
-      // Partners connect from anywhere unless the operator narrows this.
-      ingressCidrs: ['0.0.0.0/0'],
-    },
+    // WP-844: no Transfer Family server in test, to save its hourly cost (spec owner,
+    // 2027-01-01). No SFTP or AS2 push here, and `as2` channels are refused.
     // Inactive, no domain and no mailbox until WP-603 sets the mail domain.
     ses: { active: false, domains: [], mailboxes: [] },
   },

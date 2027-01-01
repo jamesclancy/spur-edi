@@ -448,21 +448,27 @@ const mailDomain = z
   .string()
   .regex(/^(?!-)[a-z0-9-]{1,63}(\.(?!-)[a-z0-9-]{1,63})+$/, 'must be a lower-case domain name');
 
-/** The pushed-file edge (WP-602c): Transfer Family and SES inbound. */
+/**
+ * The pushed-file edge (WP-602c): Transfer Family and SES inbound. WP-844: `transfer` is optional;
+ * without it the environment has no Transfer Family server, so no SFTP or AS2 push and no `as2`
+ * channels (a server is billed per protocol per hour, idle or not).
+ */
 const inbound = z.strictObject({
-  transfer: z.strictObject({
-    /** The protocols of the one server; both by default. */
-    protocols: z
-      .array(z.enum(['SFTP', 'AS2']))
-      .min(1)
-      .refine((p) => new Set(p).size === p.length, 'must be distinct')
-      .default(['SFTP', 'AS2']),
-    /** `internet-facing`: public subnets with own Elastic IPs; `internal`: application subnets. */
-    endpoint: z.enum(['internet-facing', 'internal']),
-    securityPolicy: z.enum(TRANSFER_SECURITY_POLICIES),
-    /** Networks allowed to reach SFTP (22) and AS2 (5080). */
-    ingressCidrs: z.array(z.union([z.cidrv4(), z.cidrv6()])).min(1),
-  }),
+  transfer: z
+    .strictObject({
+      /** The protocols of the one server; both by default. */
+      protocols: z
+        .array(z.enum(['SFTP', 'AS2']))
+        .min(1)
+        .refine((p) => new Set(p).size === p.length, 'must be distinct')
+        .default(['SFTP', 'AS2']),
+      /** `internet-facing`: public subnets with own Elastic IPs; `internal`: application subnets. */
+      endpoint: z.enum(['internet-facing', 'internal']),
+      securityPolicy: z.enum(TRANSFER_SECURITY_POLICIES),
+      /** Networks allowed to reach SFTP (22) and AS2 (5080). */
+      ingressCidrs: z.array(z.union([z.cidrv4(), z.cidrv6()])).min(1),
+    })
+    .optional(),
   ses: z.strictObject({
     /**
      * Activates the rule set. Only one rule set per region can be active, so it is created
