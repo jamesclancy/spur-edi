@@ -98,12 +98,22 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     execFileSync(process.execPath, [landingCli, '--index', index, '--out', second]);
     const a = readTree(first);
     const b = readTree(second);
-    expect([...a.keys()]).toEqual(['index.html', 'manifest.json', 'styles.css']);
+    // The page, its stylesheet and manifest, and the generated images and clips (WP-1002).
+    expect([...a.keys()].filter((p) => !p.startsWith('assets/'))).toEqual([
+      'index.html',
+      'manifest.json',
+      'styles.css',
+    ]);
+    expect(
+      [...a.keys()]
+        .filter((p) => p.startsWith('assets/'))
+        .every((p) => /^assets\/(?:shots|clips)\//.test(p)),
+    ).toBe(true);
     for (const [path, bytes] of a)
       expect(bytes.equals(b.get(path) ?? Buffer.alloc(0)), path).toBe(true);
-    expect(out).toMatch(/light theme: 0 stills/);
-    expect(out).toMatch(/dark theme: 0 stills/);
-    expect(out).toMatch(/clips \(both themes\): 0/);
+    expect(out).toMatch(/light theme: \d+ stills/);
+    expect(out).toMatch(/dark theme: \d+ stills/);
+    expect(out).toMatch(/clips \(both themes\): \d+/);
   });
 
   it('REQ-WEB-018 AC1 the manifest lists each output file with its size and SHA-256', () => {

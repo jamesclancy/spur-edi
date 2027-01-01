@@ -1,0 +1,288 @@
+{
+  "images": [
+    {
+      "id": "documents-search",
+      "route": "/t/{tenant}/documents",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 73824,
+      "sha256": "d2fe85d2ea59f84764c66ee2a3974402cf9484f7e63c2a7c9b5cd39a7bbe0c66",
+      "file": "shots/documents-search-light.png",
+      "alt": "The Documents list filtered by the business reference KN-1001, showing the kit order with that reference."
+    },
+    {
+      "id": "documents-search",
+      "route": "/t/{tenant}/documents",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 75428,
+      "sha256": "e0137f478ad8546acd9e39c1dfae6f900bec6bbad72928fcc9efbb2b093a7541",
+      "file": "shots/documents-search-dark.png",
+      "alt": "The Documents list filtered by the business reference KN-1001, showing the kit order with that reference."
+    },
+    {
+      "id": "grammar-tree",
+      "route": "/t/{tenant}/config/grammars",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 166185,
+      "sha256": "17f3af00b669677e42e9d75873392410abe7781adb3319c020fe5263a59a1379",
+      "file": "shots/grammar-tree-light.png",
+      "alt": "The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its structure shown as a tree."
+    },
+    {
+      "id": "grammar-tree",
+      "route": "/t/{tenant}/config/grammars",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 169859,
+      "sha256": "216e1880688e9140df04f32ada53c820d1a1e032d0577a3491e05e678a24563a",
+      "file": "shots/grammar-tree-dark.png",
+      "alt": "The grammar editor on the kit grammar ZZ_DEMO_ORDER, an invented demo X12 order, with its structure shown as a tree."
+    },
+    {
+      "id": "outbound",
+      "route": "/t/{tenant}/outbound",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 126753,
+      "sha256": "9cc6e2eb8d947b8385e8560e93d757036e842392d843d45f6f51230748cc8dcf",
+      "file": "shots/outbound-light.png",
+      "alt": "The Outbound list with the files the kit routes delivered, each with its status and acknowledgement state."
+    },
+    {
+      "id": "outbound",
+      "route": "/t/{tenant}/outbound",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 128596,
+      "sha256": "2eb79ba579b53c9010beedc18a2069ae36e2dfc66e303defada9c7a8d8e5634b",
+      "file": "shots/outbound-dark.png",
+      "alt": "The Outbound list with the files the kit routes delivered, each with its status and acknowledgement state."
+    },
+    {
+      "id": "route-form",
+      "route": "/t/{tenant}/config/routes",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 79764,
+      "sha256": "d60adda1eef26f6e664aa0e8c839e54e2b29e516380d73c71b4ee27f67296b7d",
+      "file": "shots/route-form-light.png",
+      "alt": "The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and fixed partners, and its outbound leg."
+    },
+    {
+      "id": "route-form",
+      "route": "/t/{tenant}/config/routes",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 81019,
+      "sha256": "07ff4dc090c6520f230dcb931b0928ab41d51bd71eb7eb46656be3b841d3d9f1",
+      "file": "shots/route-form-dark.png",
+      "alt": "The form of the kit route KIT-CSV-JSON: its inbound leg with channel, format, message type and fixed partners, and its outbound leg."
+    },
+    {
+      "id": "trace",
+      "route": "/t/{tenant}/outbound",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 186321,
+      "sha256": "304978893f26bc4452bc2d4588c89314dc1b1aee12675efa363d5a0b61d3233d",
+      "file": "shots/trace-light.png",
+      "alt": "The trace of the kit order KN-1001: its lineage from the received CSV file kit-orders.csv to the delivered JSON file KN-1001.json."
+    },
+    {
+      "id": "trace",
+      "route": "/t/{tenant}/outbound",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 177234,
+      "sha256": "ee56629f2afe259ba2827440281f39ba0315d3456ae0b406a071ca92363342a4",
+      "file": "shots/trace-dark.png",
+      "alt": "The trace of the kit order KN-1001: its lineage from the received CSV file kit-orders.csv to the delivered JSON file KN-1001.json."
+    },
+    {
+      "id": "visual-mapper",
+      "route": "/t/{tenant}/config/mappings",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 80665,
+      "sha256": "6bde64220765b64f0dc87d882fbbb3dc7d803ff4ee89c3372cf308ab039ee67e",
+      "file": "shots/visual-mapper-light.png",
+      "alt": "The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as nodes on a canvas."
+    },
+    {
+      "id": "visual-mapper",
+      "route": "/t/{tenant}/config/mappings",
+      "theme": "dark",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 72828,
+      "sha256": "62ffe893057969725498cfbc45210b70767671fdf7e13c07b7b87750e5ca2c49",
+      "file": "shots/visual-mapper-dark.png",
+      "alt": "The Visual tab of the mapping studio on the kit mapping from a CSV order to JSON: its steps as nodes on a canvas."
+    }
+  ],
+  "clips": [
+    {
+      "id": "build-route",
+      "route": "/t/{tenant}/config/routes",
+      "theme": "light",
+      "viewport": {
+        "width": 1024,
+        "height": 640
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 1002270,
+      "sha256": "98d3ec5f94308ffc7bcaefc2893277d02b72e9ff8c51bcf0a5c783ec59d05f52",
+      "file": "clips/build-route.webm",
+      "durationMs": 6320,
+      "codec": "V_VP9",
+      "audio": "none",
+      "poster": {
+        "file": "clips/build-route-poster.png",
+        "bytes": 101695,
+        "sha256": "4e5c45a20d7b2ad3da6b860dc2ed9002025b184f058abf7573697879d766b086"
+      },
+      "caption": "Filling in a new route.",
+      "steps": [
+        "Open the Routes list and select New route.",
+        "Enter a code and a name.",
+        "Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners.",
+        "Add an outbound leg with the kit JSON outbound channel.",
+        "Close the form without saving."
+      ]
+    },
+    {
+      "id": "edit-mapping",
+      "route": "/t/{tenant}/config/mappings",
+      "theme": "light",
+      "viewport": {
+        "width": 1024,
+        "height": 640
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 1131012,
+      "sha256": "69f6e9e89fcc0a1bf1f6bf10b0bbad405faca2cf95334a4b1641816c5f4c7a36",
+      "file": "clips/edit-mapping.webm",
+      "durationMs": 8080,
+      "codec": "V_VP9",
+      "audio": "none",
+      "poster": {
+        "file": "clips/edit-mapping-poster.png",
+        "bytes": 105287,
+        "sha256": "1f5ea7e801b89f9b2c343f563fb50fa53ca5360c5a15ba07cab14d99257d7fe4"
+      },
+      "caption": "Opening a mapping in the visual mapper.",
+      "steps": [
+        "Open the Mappings list.",
+        "Open the kit mapping KIT-CSV-TO-JSON.",
+        "Switch to the Visual tab.",
+        "Move from node to node on the canvas with the arrow keys."
+      ]
+    },
+    {
+      "id": "track-document",
+      "route": "/t/{tenant}/inbound",
+      "theme": "light",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "role": "admin",
+      "kitVersion": "1",
+      "commit": "678e2f46fee16bfa2a5df8f53169acf7b3a9043e",
+      "bytes": 700392,
+      "sha256": "e184047ee92737d93a8cd766026882d8c5f431d997b1cf550d7c3ccedff80e38",
+      "file": "clips/track-document.webm",
+      "durationMs": 4000,
+      "codec": "V_VP9",
+      "audio": "none",
+      "poster": {
+        "file": "clips/track-document-poster.png",
+        "bytes": 128513,
+        "sha256": "0af1a602bed29b2a9d6203a086b0756289d0cbd6979c3240f54babe429cebf9f"
+      },
+      "caption": "Tracking a kit file from Inbound to its trace.",
+      "steps": [
+        "Open the Inbound list.",
+        "Open the trace of the kit file kit-orders.csv.",
+        "Read the lineage from the received file to the delivered files."
+      ]
+    }
+  ]
+}
