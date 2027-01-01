@@ -1,8 +1,18 @@
 'use client';
 import '@xyflow/react/dist/style.css';
 import type { EditResult, MappingGraph, StepPath } from '@spur/mapping-graph';
-import { isEditFailure, moveStep, removeStep } from '@spur/mapping-graph';
-import { Button, cn, focusRing } from '@spur/ui';
+import { isEditFailure, moveStep, removeStep, resetPositions } from '@spur/mapping-graph';
+import {
+  Button,
+  cn,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogRoot,
+  DialogTitle,
+  DialogTrigger,
+  focusRing,
+} from '@spur/ui';
 import {
   Background,
   type Connection,
@@ -11,9 +21,11 @@ import {
   Handle,
   MarkerType,
   type Node,
+  type NodeChange,
   type NodeProps,
   Position,
   ReactFlow,
+  type XYPosition,
 } from '@xyflow/react';
 import {
   type DragEvent,
@@ -55,6 +67,18 @@ import {
   mappingLineRequest,
 } from '../../lib/mappings/canvas-forms';
 import {
+  canResetLayout,
+  GRID,
+  LAYOUT_RESET_MESSAGE,
+  layoutWarningOf,
+  layoutWarningText,
+  movedNodeMessage,
+  moveNode,
+  type Nudge,
+  nudgeNode,
+  nudgeOf,
+} from '../../lib/mappings/canvas-layout';
+import {
   blockedMessage,
   movedMessage,
   overMessage,
@@ -86,6 +110,8 @@ type CardData = {
   why?: string;
   /** The step grip and its "Move to" menu; editors only (WP-921 deliverable 2). */
   grip?: CardGrip;
+  /** The "Move node" buttons: on the focused node, for editors (WP-924b deliverable 3). */
+  onNudge?: (node: CanvasNode, direction: Nudge) => void;
 };
 type CardGrip = {
   menuOpen: boolean;
@@ -134,8 +160,47 @@ const DROP_STYLE: Record<DropState, string> = {
 
 const badge = 'rounded bg-muted px-1 font-semibold tabular-nums';
 
+/** The "Move node" buttons in their visual order, each with its arrow. */
+const NUDGES: ReadonlyArray<{ direction: Nudge; arrow: string }> = [
+  { direction: 'left', arrow: '←' },
+  { direction: 'up', arrow: '↑' },
+  { direction: 'down', arrow: '↓' },
+  { direction: 'right', arrow: '→' },
+];
+
+/**
+ * The single-pointer and keyboard alternative to dragging a node (WP-924b deliverable 3, WCAG
+ * 2.5.7): four buttons that move it one grid step, the same as Shift and an arrow key.
+ */
+function MoveNode({ node, onNudge }: { node: CanvasNode; onNudge: CardData['onNudge'] }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; this groups buttons
+    <span role="group" aria-label="Move node" className="nodrag nopan flex gap-0.5 self-start">
+      {NUDGES.map(({ direction, arrow }) => (
+        <button
+          key={direction}
+          type="button"
+          aria-label={`Move node ${direction}`}
+          title={`Move node ${direction}`}
+          onClick={(e) => {
+            // The node's own click does other things (code nodes open their code).
+            e.stopPropagation();
+            onNudge?.(node, direction);
+          }}
+          className={cn(
+            'nodrag nopan rounded border border-border px-1 leading-none text-fg',
+            focusRing,
+          )}
+        >
+          <span aria-hidden="true">{arrow}</span>
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function Card({ data }: NodeProps<CardNode>) {
-  const { node, editable, chosen, onDropField, onEditInCode, drop, why, grip } = data;
+  const { node, editable, chosen, onDropField, onEditInCode, drop, why, grip, onNudge } = data;
   const accepts = editable && droppable(node);
   return (
     <article
@@ -228,6 +293,7 @@ function Card({ data }: NodeProps<CardNode>) {
       {node.loop && node.kind !== 'loop' && (
         <span className="truncate text-fg-muted">in {node.loop}</span>
       )}
+      {onNudge && <MoveNode node={node} onNudge={onNudge} />}
       {node.kind !== 'target' && (
         <Handle
           type="source"
@@ -266,6 +332,11 @@ export interface MappingCanvasProps {
  *
  * WP-836: the nodes are one roving tab stop named by kind, path and step; the canvas answers the
  * shortcuts of canvas-a11y.ts (listed in its help dialog), and the status line announces edits.
+ *
+ * WP-924b: editors drag nodes by their body, or move the focused node with its "Move node"
+ * buttons or Shift and an arrow key; each drop, nudge and Reset layout is one edit that prints
+ * only the script's layout block (canvas-layout.ts). A block that cannot be used shows a warning
+ * above the canvas. Viewers see the stored layout and cannot move nodes.
  */
 export function MappingCanvas({
   graph,
@@ -456,6 +527,58 @@ export function MappingCanvas({
     [blocked, menuNode, canvas, graph, ids, drag, announceBlocked, moveTo, highlight],
   );
 
+  // WP-924b: moving nodes. A drag moves the node on screen only (`dragged`); its drop, a nudge
+  // and Reset layout are one edit each through `apply`, so they print only the layout block.
+  const [dragged, setDragged] = useState<{ id: string; position: XYPosition } | null>(null);
+  const applyMove = useCallback(
+    (node: CanvasNode, result: EditResult): boolean =>
+      apply(
+        result,
+        isEditFailure(result) ? '' : movedNodeMessage(node, result.positionsDropped ?? 0),
+      ),
+    [apply],
+  );
+  const nudge = useCallback(
+    (node: CanvasNode, direction: Nudge) => {
+      applyMove(node, nudgeNode(graph, canvas, node.id, direction));
+    },
+    [graph, canvas, applyMove],
+  );
+  const onNodesChange = useCallback((changes: Iterable<NodeChange<CardNode>>) => {
+    for (const c of changes) {
+      if (c.type === 'position' && c.dragging && c.position) {
+        setDragged({ id: c.id, position: c.position });
+      }
+    }
+  }, []);
+  const onNodeDragStop = useCallback(
+    (_event: unknown, dropped: CardNode) => {
+      setDragged(null);
+      const node = canvas.nodes.find((n) => n.id === dropped.id);
+      if (!node) return;
+      setActive(node.id);
+      const { x, y } = dropped.position;
+      if (x === node.position.x && y === node.position.y) return;
+      applyMove(node, moveNode(graph, canvas, node.id, { x, y }));
+    },
+    [graph, canvas, applyMove],
+  );
+  const warning = layoutWarningOf(graph);
+  const warningText = warning === undefined ? undefined : layoutWarningText(warning);
+  // The warning is announced once, when the canvas first shows it (deliverable 5).
+  const announcedWarning = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (warningText !== undefined && announcedWarning.current !== warningText) {
+      setMessage(warningText);
+    }
+    announcedWarning.current = warningText;
+  }, [warningText]);
+  const [resetOpen, setResetOpen] = useState(false);
+  const resetLayout = () => {
+    setResetOpen(false);
+    apply(resetPositions(graph), LAYOUT_RESET_MESSAGE);
+  };
+
   const nodes = useMemo(
     (): CardNode[] =>
       canvas.nodes.map((node) => {
@@ -466,7 +589,7 @@ export function MappingCanvas({
         return {
           id: node.id,
           type: 'card',
-          position: node.position,
+          position: dragged?.id === node.id ? dragged.position : node.position,
           initialWidth: NODE_WIDTH,
           initialHeight: NODE_HEIGHT,
           ariaLabel: nodeName(node),
@@ -485,6 +608,7 @@ export function MappingCanvas({
               : {}),
             ...(paletteWhy(node) ? { why: paletteWhy(node) } : {}),
             ...(editable ? { grip: gripOf(node) } : {}),
+            ...(editable && node.id === current ? { onNudge: nudge } : {}),
           },
         };
       }),
@@ -501,6 +625,8 @@ export function MappingCanvas({
       gripOf,
       paletteState,
       paletteWhy,
+      dragged,
+      nudge,
     ],
   );
   const edges = useMemo(
@@ -618,6 +744,15 @@ export function MappingCanvas({
       case 'select':
         choose(node);
         return;
+      case 'nudge': {
+        if (!editable) {
+          setMessage('The canvas is read-only.');
+          return;
+        }
+        const direction = nudgeOf(event.key);
+        if (direction) nudge(node, direction);
+        return;
+      }
       case 'remove':
         if (!editable) return;
         if (apply(removeStep(graph, at), `Removed step ${node.step}.`)) {
@@ -652,13 +787,51 @@ export function MappingCanvas({
         mapping line. From the keyboard, Tab to the canvas and move between nodes in step order with
         the arrow keys, or use the step list and the forms below the canvas. Steps move only in
         scripts with no code and no calls the canvas can't check.
+        {editable &&
+          ' Drag a node, or use its "Move node" buttons or Shift and an arrow key, to tidy the layout; positions are saved in the script.'}
       </p>
       <p id={`${ids}-keys`} className="sr-only">
         {editable
-          ? 'Arrow keys: next or previous node. Enter: open. Space: choose the field. M: map. Delete: remove. Alt and arrow: move. Question mark: all shortcuts.'
+          ? 'Arrow keys: next or previous node. Enter: open. Space: choose the field. M: map. Delete: remove. Alt and arrow: move the step. Shift and arrow: move the node. Question mark: all shortcuts.'
           : 'Arrow keys: next or previous node. Enter: open. Question mark: all shortcuts.'}
       </p>
-      <CanvasHelp open={helpOpen} onOpenChange={setHelpOpen} editable={editable} />
+      <div className="flex flex-wrap items-center gap-2">
+        <CanvasHelp open={helpOpen} onOpenChange={setHelpOpen} editable={editable} />
+        {editable && (
+          <DialogRoot open={resetOpen} onOpenChange={setResetOpen}>
+            <DialogTrigger asChild>
+              <Button variant="secondary" className="px-2 py-0.5" disabled={!canResetLayout(graph)}>
+                Reset layout
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogTitle className="text-lg font-semibold">Reset the layout?</DialogTitle>
+              <DialogDescription className="mt-1 text-sm">
+                Every node goes back to the computed layout, and the layout comment is removed from
+                the script. This is a change to the draft: save it to keep it.
+              </DialogDescription>
+              <div className="mt-4 flex justify-end gap-2">
+                <DialogClose asChild>
+                  <Button variant="secondary">Cancel</Button>
+                </DialogClose>
+                <Button onClick={resetLayout}>Reset</Button>
+              </div>
+            </DialogContent>
+          </DialogRoot>
+        )}
+      </div>
+      {warningText !== undefined && (
+        <div
+          role="note"
+          aria-labelledby={`${ids}-layout-warning`}
+          className="rounded-md border border-danger bg-surface px-3 py-2 text-sm text-fg"
+        >
+          <h3 id={`${ids}-layout-warning`} className="font-semibold">
+            Saved layout ignored
+          </h3>
+          <p>{warningText}</p>
+        </div>
+      )}
       {palette.palette}
       {/* Key presses bubble here from the focused node (WP-836): the node is the control. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the nodes inside are the focusable controls */}
@@ -674,7 +847,14 @@ export function MappingCanvas({
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
-          nodesDraggable={false}
+          // WP-924b: editors drag nodes by their body; the step grip, handles and buttons are
+          // `nodrag`, so a drag never starts from them.
+          nodesDraggable={editable}
+          snapToGrid
+          snapGrid={[GRID, GRID]}
+          onNodesChange={onNodesChange}
+          onNodeDragStart={() => setMenuNode(null)}
+          onNodeDragStop={onNodeDragStop}
           nodesConnectable={editable}
           nodesFocusable
           edgesFocusable={false}
@@ -691,6 +871,8 @@ export function MappingCanvas({
           // A node handler gives nodes pointer events, so drops and "Edit in code" reach them;
           // clicking a code node opens its code, like its button.
           onNodeClick={(_event, n: CardNode) => {
+            // The clicked node takes the "Move node" buttons (WP-924b, single pointer).
+            setActive(n.id);
             if (!palette.choose(n.data.node)) onEditNode(n.data.node);
           }}
           fitView

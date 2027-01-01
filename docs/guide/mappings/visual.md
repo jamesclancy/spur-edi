@@ -181,6 +181,50 @@ steps in the code view (the Code tab). Users with the Viewer role see no grips a
 Moving a step changes only where its text is in the script: the step keeps its text and comments,
 and every other line stays as it was. Saving runs the test cases, as any other edit does.
 
+## Tidying the layout
+
+The canvas lays nodes out by kind: inputs on the left, output fields on the right. You can move
+nodes to make a large mapping easier to read. There are three ways to move a node, and each moves
+it on a grid:
+
+- **Drag it.** Drag the body of a node to where you want it. The step number at the top of a node
+  is not for this: dragging it moves the step (see "Reordering steps" above).
+- **Move node buttons.** The focused node shows four arrow buttons, **Move node left**, **up**,
+  **down** and **right**. Click or tap a node to focus it, then press a button to move the node
+  one grid step.
+- **Shift and an arrow key.** On a focused node, Shift with an arrow key moves the node one grid
+  step. The arrow keys alone still move between nodes.
+
+Each move is announced in the canvas's status line, for example "Moved node Step 4, output field:
+header · orderDate".
+
+Positions are saved in the script itself, in one `spur-layout` comment at the end of the script,
+after the default export:
+
+```ts
+/* spur-layout v1 {"nodes":{"3f0c…":[840,88]},"sum":"9a1b…"} */
+```
+
+The comment holds only node keys and numbers, never your field names or values. Because it is part
+of the script, the layout is shared with everyone who opens the mapping, kept with each version,
+and carried in config bundles. Moving a node is a change to the draft like any other: it marks the
+draft unsaved, shows in the Code tab and in the diff when you publish, and you save and publish it
+as usual. Saving still runs the test cases. The runtime ignores the comment, so moving nodes never
+changes what a mapping does. A node with no saved position takes its place in the computed layout.
+
+**Reset layout**, next to the **Keyboard shortcuts** button, puts every node back in the computed
+layout and removes the comment. It asks first, since it changes the draft.
+
+The Code tab shows the comment, and you can edit it there like any other text. If the comment
+cannot be used, the canvas ignores it and says why in a warning above the canvas, then shows the
+computed layout. This happens when the comment was edited by hand, is not valid, is too large, or
+comes from a newer version of Spur. The Visual tab, the test cases and publishing all still work.
+The next node move, or **Reset layout**, writes a new comment in its place. If the warning says
+there is more than one `spur-layout` comment, or that the comment is not at the end of the script,
+remove the extra comment in the Code tab: a move or a reset never deletes text you wrote.
+
+Users with the Viewer role see the saved layout, but cannot move nodes or reset the layout.
+
 ## Keyboard
 
 Everything the canvas does with a mouse can be done from the keyboard. Tab to the canvas, then use
@@ -199,6 +243,7 @@ these keys on a node. The **Keyboard shortcuts** button, or `?`, lists them in t
 | Alt+Up arrow | Move the node's step up |
 | Alt+Down arrow | Move the node's step down |
 | T | Open the "Move to" menu of the node's step |
+| Shift+arrow keys | Move the node one grid step on the canvas |
 | ? | Show these shortcuts |
 
 Ctrl and Cmd combinations are left to the browser and the screen reader. Each node has an

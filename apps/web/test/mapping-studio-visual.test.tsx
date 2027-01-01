@@ -504,3 +504,165 @@ describe('WP-835 deliverable 2 unsaved changes', () => {
     window.removeEventListener('click', after);
   });
 });
+
+// WP-924b movable nodes (REQ-WEB-025): a node move is a draft change like any other.
+describe('WP-924b movable nodes in the studio', () => {
+  const DATE_NAME = 'Step 4, output field: header · orderDate';
+  const dateNode = () =>
+    document.querySelector<HTMLElement>(
+      `.react-flow__node[aria-label="${DATE_NAME}"]`,
+    ) as HTMLElement;
+  const drawnAt = () => {
+    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(dateNode().style.transform);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+  };
+  const nudge = (key = 'ArrowRight') => {
+    dateNode().focus();
+    fireEvent.keyDown(dateNode(), { key, shiftKey: true });
+  };
+  /** The sample with the order date moved one grid step right, as the canvas writes it. */
+  async function movedSample(): Promise<string> {
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    nudge();
+    const text = editor().value;
+    cleanup();
+    return text;
+  }
+  const diffOf = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const dialog = await screen.findByRole('dialog');
+    const diff = within(dialog).getByRole('region', { name: 'Diff from the published version' });
+    const text = (sel: string) =>
+      [...diff.querySelectorAll(sel)].map((n) => (n.textContent ?? '').slice(2));
+    return { dialog, ins: text('ins'), del: text('del') };
+  };
+
+  it('WP-924b AC1 REQ-WEB-025 REQ-SCR-011 a nudge changes only the block, marks the draft unsaved, shows in the diff and saving runs the tests', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    nudge();
+    const text = editor().value;
+    expect(text.startsWith(SAMPLE)).toBe(true);
+    expect(text.slice(SAMPLE.length)).toMatch(
+      /^\/\* spur-layout v1 \{"nodes":\{"[0-9a-f]{16}":\[\d+,\d+\]\},"sum":"[0-9a-f]{8}"\} \*\/\n?$/,
+    );
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Mapping canvas' })).getByRole('status')
+        .textContent,
+    ).toBe(`Moved node ${DATE_NAME}`);
+    await user.click(tab('Code'));
+    expect(editor().value).toBe(text);
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/Tests ran/);
+    expect(calls.some((c) => c.operationName === 'TestMapping')).toBe(true);
+    expect(savedSource()).toBe(text);
+    const { ins, del } = await diffOf(user);
+    expect(del).toEqual([]);
+    expect(ins).toHaveLength(1);
+    expect(ins[0]).toMatch(/^\/\* spur-layout v1 /);
+  });
+
+  it('WP-924b AC1 REQ-SCR-011 a layout change with a failing case cannot be published', async () => {
+    report = FAILING;
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    nudge();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText('Tests ran: 0 passed, 1 failed.');
+    const { dialog } = await diffOf(user);
+    expect(within(dialog).getByRole('button', { name: 'Publish version 2' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('WP-924b AC1 Reset layout removes only the block lines', async () => {
+    const moved = await movedSample();
+    mapping = mappingWith(moved, moved);
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    await user.click(screen.getByRole('button', { name: 'Reset layout' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Reset the layout?' })).getByRole('button', {
+        name: 'Reset',
+      }),
+    );
+    expect(editor().value).toBe(SAMPLE);
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/Tests ran/);
+    const { ins, del } = await diffOf(user);
+    expect(ins).toEqual([]);
+    expect(del).toHaveLength(1);
+    expect(del[0]).toMatch(/^\/\* spur-layout v1 /);
+  });
+
+  it('WP-924b AC2 with a block, saving from the Visual tab without a move gives no diff', async () => {
+    const moved = await movedSample();
+    mapping = mappingWith(moved, moved);
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/Tests ran/);
+    expect(savedSource()).toBe(moved);
+    const { ins, del } = await diffOf(user);
+    expect([...ins, ...del]).toEqual([]);
+  });
+
+  it('WP-924b AC3 stored positions survive a reload and tab switches', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    const before = drawnAt();
+    nudge();
+    const after = drawnAt();
+    expect(after).not.toEqual(before);
+    await user.click(tab('Code'));
+    await openVisual(user);
+    expect(drawnAt()).toEqual(after);
+    // A reload: the studio opens the saved text again.
+    const moved = editor().value;
+    cleanup();
+    mapping = mappingWith(moved, moved);
+    await renderStudio();
+    await openVisual(userEvent.setup());
+    await waitFor(() => expect(drawnAt()).toEqual(after), VISUAL);
+  });
+
+  it('WP-924b AC4 a hand-edited block shows the warning and the computed layout; tests and publishing still work', async () => {
+    const moved = await movedSample();
+    const broken = moved.replace(/"sum":"[0-9a-f]{8}"/, '"sum":"00000000"');
+    mapping = mappingWith(broken, SAMPLE);
+    const user = userEvent.setup();
+    await renderStudio();
+    await openVisual(user);
+    const note = await screen.findByRole('note', { name: 'Saved layout ignored' });
+    expect(note.textContent).toContain('changed by hand');
+    const computed = drawnAt();
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByText(/Tests ran/);
+    expect(savedSource()).toBe(broken);
+    const { dialog } = await diffOf(user);
+    expect(within(dialog).getByRole('button', { name: 'Publish version 2' })).toHaveProperty(
+      'disabled',
+      false,
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Fixing the block in the Code tab brings the stored layout back after the debounce.
+    await user.click(tab('Code'));
+    fireEvent.change(editor(), { target: { value: moved } });
+    await user.click(tab('Visual'));
+    await waitFor(
+      () => expect(screen.queryByRole('note', { name: 'Saved layout ignored' })).toBeNull(),
+      VISUAL,
+    );
+    expect(drawnAt()).not.toEqual(computed);
+  });
+});

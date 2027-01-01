@@ -66,6 +66,7 @@ export type CanvasCommand =
   | 'up'
   | 'down'
   | 'moveTo'
+  | 'nudge'
   | 'help';
 
 /** The shortcuts the help dialog lists, in its order (deliverable 1). */
@@ -91,11 +92,15 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; command: CanvasCommand; do
   { keys: 'Alt+Down arrow', command: 'down', does: "Move the node's step down" },
   // WP-921 deliverable 4: the keyboard alternative to dragging a step.
   { keys: 'T', command: 'moveTo', does: 'Open the "Move to" menu of the node\'s step' },
+  // WP-924b deliverable 3: the keyboard alternative to dragging a node (WCAG 2.5.7).
+  { keys: 'Shift+arrow keys', command: 'nudge', does: 'Move the node one grid step on the canvas' },
   { keys: '?', command: 'help', does: 'Show these shortcuts' },
 ];
 
 export interface KeyInput {
   key: string;
+  /** Shift with an arrow key nudges the node (WP-924b); other keys ignore it. */
+  shiftKey?: boolean;
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -106,6 +111,7 @@ export function commandFor(e: KeyInput): CanvasCommand | null {
   // Ctrl and Cmd combinations stay the browser's and the screen reader's.
   if (e.ctrlKey || e.metaKey) return null;
   if (e.altKey) return e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null;
+  if (e.shiftKey && e.key.startsWith('Arrow')) return 'nudge';
   switch (e.key) {
     case 'ArrowDown':
     case 'ArrowRight':

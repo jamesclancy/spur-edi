@@ -201,8 +201,8 @@ describe('WP-836 deliverable 1 the help dialog lists the shortcuts', () => {
     expect(rows.map((r) => r.textContent)).toContain(
       'MMap the selected input field to the selected output field',
     );
-    // A header row and one per shortcut (WP-921 added T, "Move to").
-    expect(rows).toHaveLength(13);
+    // A header row and one per shortcut (WP-921 added T, "Move to"; WP-924b Shift+arrow keys).
+    expect(rows).toHaveLength(14);
     // The dialog, as config-clone.test does: Radix hides the page behind it from happy-dom's axe.
     const result = await axe.run(dialog, {
       rules: { 'color-contrast': { enabled: false } },
