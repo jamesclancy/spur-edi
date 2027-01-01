@@ -1,6 +1,6 @@
 # Gate G9 report: public landing page (P10)
 
-Prepared by: Integrator station · Date: 2027-01-01 · Commit: `fa00024bc92fe6e7f3defbc57daed6897993b813` (origin/main, after #69)
+Prepared by: Integrator station · Date: 2027-01-01 · Commit: `26d89f390546b604e102f963bdefe764d44d7b90` (origin/main, after #72)
 Spec refs: section 17 "Phase gates" G9 items 1 to 6; section 18 P10 (WP-1001 to WP-1005);
 REQ-WEB-018 to REQ-WEB-021; ADR-012; Q-1092; Q-1095; Q-1160; Q-1161; Q-1162; Q-1163;
 `docs/runbooks/g9-verification.md`
@@ -21,23 +21,30 @@ the repository for the work package or requirement id to see the rest.
 Result values: **Met** or **Not met**. G9 releases nothing: whatever the result, no page calls
 the product released or production-ready (Q-1092).
 
-## Recommendation: NO-GO (integrator's recommendation; the spec owner decides)
+## Recommendation: GO once the spec owner records items 4 and 6 (integrator's recommendation; the spec owner decides)
 
-Items 1, 2 and 3 are met on `fa00024`. CI passed, the local checks passed, and a fresh clone
-builds the guide, the landing page and the console. The landing build is deterministic, and the
-page is served signed out with no script, no cookie and nothing from another origin. Item 5 is
-not met. No screenshot or clip set is committed. The local capture (`pnpm landing:shots`) was run
-twice on `fa00024` with 12 GB available, and both runs failed at the same step before taking any
-picture: the starter kit import on the Config bundles screen never showed its preview, so the
-script wrote nothing. So the feature tour is text only, and "the set was regenerated from the
-reviewed commit" cannot hold yet. Items
-4 and 6 pass every automated check but wait on the spec owner: the screen reader pass for item 4
-and the reading of the review table for item 6. Approving now would accept a page that has no
-screenshots or clips and no recorded screen reader pass. The recommendation becomes GO once
-three things are done: the capture's import step is fixed (see "Follow-ups"), the set is taken
-with `pnpm landing:shots` and committed through the script with its manifest, the spec owner records the screen
-reader pass, and the spec owner records the review table reading. The steps are listed under
-"What the spec owner needs to do".
+The gate commit is `26d89f3`, which is `main` after #72 (WP-1002b). #72 fixed the capture and
+committed the first screenshot and clip set. On that commit, items 1, 2, 3 and 5 are met.
+
+- The builds pass from a clean checkout, and the landing build is deterministic with the set in it.
+- The page is served signed out with no script, no cookie and nothing from another origin.
+- The script captured 6 stills in each theme and 3 clips locally, with their manifest. Each still
+  matches the screen its alt text names, and each clip matches its caption and steps. All of it is
+  within the Q-1162 budget.
+
+Items 4 and 6 pass every automated check, and each clip played to the end in Chromium. Three steps
+still need the spec owner:
+
+- the screen reader pass (G9-07);
+- playing the clips in Safari, and in Firefox, which is not installed on this machine (G9-08);
+- reading the review table (G9-09).
+
+Approving accepts these results on `26d89f3`. It also accepts that the local full `verify`,
+coverage, the clean-checkout guide and console builds, the whole `pnpm test:e2e` suite and the
+clean-stack check ran on `fa00024`. #72 changes no console source, dependency or guide page, and
+CI run 53173046682 passed every job on `26d89f3`. The G9 checks that #72 affects were rerun
+locally on `26d89f3`. The recommendation is NO-GO if any of the three pending steps finds a
+problem.
 
 ## Pass conditions (section 17, G9)
 
@@ -58,16 +65,22 @@ reader pass, and the spec owner records the review table reading. The steps are 
   and the lockfile since G8: runbook step G9-02.
 - The link check against `dist/index.json`, the license gate and the osv gate on the commit:
   runbook step G9-01 (`verify` shards and the `osv-scanner` job).
-- **Result**: **Met**. G9-01: CI run 53155426029 on `fa00024` passed every job, among them the six
-  `verify` shards (the landing link check against `dist/index.json` and the license gate) and
-  `osv-scanner`. G9-02, run in a fresh clone of `fa00024`: `pnpm docs:build` ran 22 tasks with
-  none cached, exited 0 and wrote 54 pages with no problem. `pnpm landing:build` exited 0 twice,
-  and `cmp` found the two `manifest.json` files identical. The console build exited 0, and
-  `pnpm license:check` printed "License gate passed: 1030 package versions checked." No third-party
-  package version entered the lockfile in P10. `git log <g8-sha>..<sha> -- pnpm-lock.yaml` is
-  empty, because the G8 report names the same commit, `fa00024`. Since the first P10 commit
-  (`e9bd813^..fa00024`), seven commits touched the lockfile, all from P9 or stack work packages.
-  Together they add 103 lines of importer entries only (workspace links, plus `fflate`, `zod`,
+- **Result**: **Met**. G9-01: CI run 53173046682 on `26d89f3` (`push`) passed every job, among
+  them the six `verify` shards (the landing link check against `dist/index.json` and the license
+  gate) and `osv-scanner`. The earlier run 53155426029 on `fa00024` also passed every job.
+  G9-02 ran in a fresh clone of `fa00024`:
+  - `pnpm docs:build` ran 22 tasks with none cached, exited 0 and wrote 54 pages with no problem.
+  - The console build exited 0, and `pnpm license:check` printed "License gate passed: 1030
+    package versions checked."
+  - `pnpm landing:build` exited 0 twice, and `cmp` found the two manifests identical.
+
+  On `26d89f3`, `pnpm landing:build` ran twice again with the committed set: both exited 0, with
+  identical manifests and no problem.
+
+  No third-party package version entered the lockfile in P10. Neither `pnpm-lock.yaml` nor any
+  `package.json` changed between `fa00024` (the commit the G8 report names) and `26d89f3`. Since
+  the first P10 commit (`e9bd813^..26d89f3`), seven commits touched the lockfile, all from P9 or
+  stack work packages. They add only importer entries (workspace links, plus `fflate`, `zod`,
   `uuid` and test tools at versions already locked). They add no `packages:` or `snapshots:`
   entry and no integrity hash.
 
@@ -83,10 +96,10 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - `tools/docs-site/test/landing-content.test.ts` › "REQ-WEB-019 Q-1163 WP-1003 AC2 get started holds exactly the three guide links"
 - `tools/docs-site/test/landing-content.test.ts` › "Q-1163 WP-1003 AC2 the page offers no sign-up, contact, pricing, trial or download"
 - CI on the commit: runbook step G9-01.
-- **Result**: **Met**. Every test cited above passed in CI run 53155426029 (`verify` shards) and
-  in the local `verify` run on `fa00024` (see "Automated checks"). The page built from the clean
-  clone has the five parts in order: its `h2` headings are Use cases, Who can use it, Feature
-  tour, How it works and Get started.
+- **Result**: **Met**. Every test cited above passed in CI run 53173046682 on `26d89f3` (`verify`
+  shards). On `26d89f3` locally, `@spur/docs-site` ran 19 files with 392 tests passed. The built
+  page has the five parts in order: its `h2` headings are Use cases, Who can use it, Feature tour,
+  How it works and Get started.
 
 ### Item 3: served by the console signed out, with nothing from elsewhere
 
@@ -104,14 +117,21 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - `apps/web/test/sign-in.test.tsx` › "WP-1004 AC3 AC8 REQ-WEB-019 Q-1160 the page links the landing page once, with no release wording"
 - The page on a clean local stack, signed out, in both themes: runbook step G9-05.
 - Console journeys on the commit: runbook step G9-03.
-- **Result**: **Met**. G9-03: `pnpm test:e2e` gave "193 passed (5.5m)", with 26 results from
-  `e2e/landing.spec.ts` and `e2e/welcome.spec.ts` and no failure or flake. The operator (the
-  integrator station) ran G9-05 on a clean local stack: `pnpm stack:reset` and no `.data`, then
-  `pnpm dev`. The stack was checked with curl and a fresh headless Chromium 161 context per theme
-  (see the G9-05 record under "Automated checks"). This was an automated browser, not a person's
-  private window. The spec owner may repeat it by hand in a browser. One difference from the
-  runbook: port 3000 on this machine was already held by another program (a Tailscale listener),
-  so the console ran on port 3100 (`SPUR_WEB_PORT=3100`).
+- **Result**: **Met**.
+  - G9-03 on `fa00024`: `pnpm test:e2e` gave "193 passed (5.5m)", with no failure or flake.
+  - On `26d89f3`, `e2e/welcome.spec.ts`, `e2e/landing.spec.ts` and the new
+    `e2e/landing-ready.spec.ts` gave "24 passed (12.0s)", with the set in the page. These cover the
+    security headers, no script, no cookie, no outside request, byte-for-byte serving and the page
+    load budget.
+  - `apps/web` tests `test/landing-route.test.ts`, `test/landing-shots.test.ts` and
+    `test/landing-ready.test.ts`: 32 passed. This was after a rebuild: the first run failed one
+    test, because `apps/web` still held an earlier copy of the built page (see "Flakes seen").
+  - G9-05 on `fa00024`: the operator (the integrator station) ran a clean local stack (`pnpm
+    stack:reset`, no `.data`, then `pnpm dev`) and checked it with curl and a fresh headless
+    Chromium 161 context per theme. See "Automated checks". This was an automated browser, not a
+    person's private window, and the spec owner may repeat it by hand. One difference from the
+    runbook: port 3000 on this machine was held by another program (a Tailscale listener), so the
+    console ran on port 3100.
 
 ### Item 4: accessibility in both themes, keyboard, diagram, clips; the manual passes
 
@@ -137,21 +157,45 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - Each clip played in current Chrome, Firefox and Safari: runbook step G9-08.
 - Record:
   - G9-06 (operator, automated, supplementary; not a person's manual pass). Headless Chromium
-    161.0.8219.4 (Playwright), Ubuntu 26.04.1 LTS, page of G9-05. Light theme: 26 Tab stops, the
-    same as the 26 focusable elements. All were reached in reading order: skip link, User guide,
-    the five part links, then the 17 links in the body and the footer link. Every stop had a
-    visible focus style, and none was skipped or trapped. Dark theme: the same 26 stops, all with
-    visible focus. The skip link is the first stop, and Enter moves focus to `main#main`. Reduced
-    motion: the page has no `video`, so there are no clips to check.
+    161.0.8219.4 (Playwright), Ubuntu 26.04.1 LTS.
+    - On `fa00024` (page of G9-05, before the set): 26 Tab stops in each theme, the same as the 26
+      focusable elements, in reading order. Every stop had visible focus.
+    - On `26d89f3` (the built page with the set, served locally): 32 focusable elements, 29 links
+      and 3 videos. There were 35 Tab stops in each theme, because Chromium steps through the
+      native controls inside each video. Every stop had a visible focus style, and none was
+      skipped or trapped.
+    - In both, the skip link is the first stop, and Enter moves focus to `main#main`.
+    - With reduced motion on `26d89f3`: 0 of 3 videos visible, and each clip's poster shows.
   - G9-07: not done. Pending: needs the spec owner.
-  - G9-08: no clips. No clip is committed, so no clip was played in Chrome or Firefox, and Safari
-    is not available on this Linux machine. This is repeated once G9-04 commits a set with clips.
-- **Result**: Pending: needs the spec owner (G9-07). Every automated check of item 4 passed in CI
-  and in the local `pnpm test:e2e`: axe in both themes, keyboard, skip link, diagram text and
-  reduced motion. The operator's keyboard and reduced-motion pass (G9-06) was run with an automated
-  browser, not by a person; see the record below. The screen reader pass has not been done.
-  No clip is committed yet (G9-04 wrote no set), so G9-08 records "no clips", as the runbook says.
-  It has to be repeated in Chrome, Firefox and Safari once a set with clips is committed.
+  - G9-08 (Chromium, operator, Playwright). Headless Chromium 161.0.8219.4 on Ubuntu 26.04.1 LTS.
+    The built page (`tools/docs-site/dist-landing` on `26d89f3`) was served from a local static
+    server. Before any clip was started, the page requested no `.webm`. Each clip has `controls`,
+    `muted`, `playsinline` and `preload="none"`, no `autoplay`, a poster, and `aria-describedby`
+    pointing to its steps list. Each was started by focusing it and pressing Space.
+    - `build-route.webm` ("Filling in a new route."): played to `ended`, 5.52 s, 1024 by 640, 138
+      frames, 0 audio bytes decoded. Frames show, in order: the Routes list, New route, code
+      `KIT-TOUR` and a name typed, an inbound leg (`KIT-CSV-JSON-IN`, CSV, `kit_order_v1`, fixed
+      partners), an outbound leg (`KIT-CSV-JSON-OUT`), and the form closed with no new route in
+      the list. This matches the five steps.
+    - `edit-mapping.webm` ("Opening a mapping in the visual mapper."): played to `ended`, 6.60 s,
+      1024 by 640, 165 frames, 0 audio bytes. Frames show the Mappings list, KIT-CSV-TO-JSON
+      opened, the Visual tab, and the canvas with the arrow-key controls and a focused node that
+      moves. This matches the four steps. At this size the canvas nodes are small, so the move
+      from node to node is hard to follow by eye.
+    - `track-document.webm` ("Tracking a kit file from Inbound to its trace."): played to `ended`,
+      3.08 s, 1280 by 800, 77 frames, 0 audio bytes. Frames show the Inbound list, then the trace
+      of `kit-orders.csv` with its lineage graph to the delivered files. This matches the three
+      steps.
+    - With reduced motion: 0 visible videos and 3 visible posters.
+    - Firefox is not installed for Playwright on this machine, so it was not run. Safari is not
+      available on Linux. Both are pending: needs the spec owner.
+- **Result**: Pending: needs the spec owner (G9-07, and the Safari part of G9-08). Every
+  automated check of item 4 passed in CI run 53173046682 and locally on `26d89f3`: axe in both
+  themes, keyboard, skip link, diagram text, clip attributes and reduced motion. In Chromium, each
+  of the 3 clips started from the keyboard, played muted to the end and loaded only when started
+  (record below). The operator's keyboard and reduced-motion pass (G9-06) used an automated
+  browser, not a person. The screen reader pass has not been done. Safari playback has not been
+  done, and neither has Firefox, because Firefox is not installed for Playwright here.
 
 ### Item 5: size budget per theme, clips included; shots and clips from the script, regenerated
 
@@ -173,31 +217,50 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - No new dependency for clips: runbook step G9-02.
 - The set regenerated from the reviewed commit, locally, and each still and clip checked against
   its screen, caption and steps: runbook step G9-04.
-- Record: G9-04 run on `fa00024`, with no set written.
-  - First attempt: `free -g` showed 9 GB available, under the 11 GB needed, so the step was
-    stopped before the capture.
-  - After the spec owner freed memory, `free -g` showed 12 GB available. `pnpm landing:shots
-    --check` passed: "6 shots and 3 clips checked; the kit data is invented".
-  - `pnpm landing:shots` then ran twice, each time under a 10 GB systemd scope with the Podman
-    socket. Each run started its own stack, created the fresh tenant and signed in the kit admin.
-    Both failed at the step "import the starter kit with preview and apply"
-    (`apps/web/e2e/landing/capture.spec.ts`, line 425). The `Preview of spur-starter-kit.zip`
-    region never appeared within 90 s, and the screen showed the alert "Choose a bundle file (.zip)
-    first". The script printed "the capture failed (exit 1); nothing was written".
-  - Likely cause, from the Playwright trace: the file is set and "Upload and preview" is clicked
-    about 60 ms after the page loads, before the `next dev` page has hydrated. The form's
-    uncontrolled file input is then empty when the submit handler runs, and no upload request
-    reaches the API. The same step passes in `e2e/admin.spec.ts` against the production build.
-  - So there is no manifest, no capture time, no counts and no pull request yet.
-    `pnpm landing:build` reports 1 still per theme (the diagram, 3.0 KB) and 0 clips.
-- **Result**: **Not met**. The budget part is met: `pnpm landing:build` in the clean clone reported
-  `index.html` 11.5 KB (budget 60 KB) and `styles.css` 3.1 KB (budget 20 KB). It reported 1 still
-  per theme, 3.0 KB each (budget 12 stills and 2 MB per theme), and 0 clips (budget 4 clips, 5 MB
-  in total). No dependency was added for clips (G9-02). The capture tests and the manifest checks
-  pass. The regeneration part is not met: no screenshot or clip set is committed
-  (`docs/landing/assets/shots/` does not exist). G9-04 was run twice, and both runs failed in the
-  capture's starter kit import step, before any shot, so the script wrote nothing (see the record
-  below).
+- Record:
+  - The set was captured locally, never in GitHub Actions, by `pnpm landing:shots` through the
+    script, with its manifest. It was committed unchanged in PR #72 (WP-1002b), squash-merged as
+    `26d89f3`.
+  - The manifest names commit `22850cc` (a commit of the #72 branch), capture time
+    2027-01-01T16:57:55.099Z, 12 stills (6 shots in light and dark) and 3 clips with their posters.
+  - `git diff 22850cc 26d89f3` touches no console source (`apps/web/src`), no package source and
+    no dependency. It changes only the set itself, `docs/landing`, the landing build template,
+    tests and the work package. So the captured screens are the screens of the reviewed commit.
+  - `pnpm landing:shots --check` on `26d89f3`: "6 shots and 3 clips checked; the kit data is
+    invented".
+  - `pnpm landing:build` on `26d89f3` reports these totals:
+    - light theme: 10 stills, 1180.3 KB;
+    - dark theme: 10 stills, 1167.0 KB;
+    - largest still: `visual-mapper-light.png`, 198.3 KB;
+    - clips: 3, 2243.6 KB in total, at 917.4 KB and 5.5 s, 661.1 KB and 6.6 s, and 665.1 KB and
+      3.1 s.
+
+    The manifest checks (`tools/docs-site/test/landing-shots.test.ts`) passed.
+  - Each still was opened in both themes against the screen its alt text names, with invented
+    data only.
+    - `trace`: the trace of `KN-1001.json` with its lineage from `kit-orders.csv`.
+    - `visual-mapper`: the Visual tab canvas of the CSV-to-JSON kit mapping, with its nodes and
+      the input and output grammar panes. The tab strip and the mapping title are scrolled out of
+      the frame.
+    - `grammar-tree`: `ZZ_DEMO_ORDER` with its YAML and tree preview.
+    - `outbound`: the delivered kit files, each with its status and acknowledgement state.
+    - `route-form`: `KIT-CSV-JSON` with its code, name and mode and the start of its inbound leg,
+      as its WP-1002b alt text says.
+    - `documents-search`: the list filtered by `KN-1001`.
+
+    Each matches its alt text. Each clip matches its caption and steps (see the G9-08 record under
+    item 4).
+  - The pull request that committed the set is #72.
+- **Result**: **Met**. The set comes from `pnpm landing:shots` against the starter kit and
+  matches its manifest. It was captured from console code identical to `26d89f3`'s. Every budget
+  passes:
+  - HTML 16.4 KB (budget 60 KB) and CSS 3.1 KB (budget 20 KB);
+  - 10 stills per theme (budget 12), each under 300 KB, with 1180.3 KB and 1167.0 KB per theme
+    (budget 2 MB);
+  - 3 clips (budget 4), each under 1.5 MB and 20 s, with 2.24 MB in total (budget 5 MB).
+
+  No dependency was added for clips: the lockfile and the `package.json` files are unchanged since
+  `fa00024`. CI run 53173046682 passed the capture-list, manifest and workflow checks.
 
 ### Item 6: claims and clean room
 
@@ -214,8 +277,9 @@ reader pass, and the spec owner records the review table reading. The steps are 
 - Review table read by the spec owner: runbook step G9-09.
 - **Result**: Pending: needs the spec owner (G9-09). The automated part is met. The claims
   register, review table, clean-room, invented-data, wording and host checks cited above all passed
-  in CI run 53155426029 and in the local `verify` run. Every review-table row reads None or Fixed,
-  and none is Recorded. The spec owner has not yet read the review table.
+  in CI run 53173046682 on `26d89f3` and locally. #72 did not change `docs/landing/claims.yaml`.
+  Every review-table row reads None or Fixed, and none is Recorded. The spec owner has not yet read
+  the review table.
 
 ## Review table
 
@@ -320,12 +384,14 @@ when the code is wrong. The register's own backings are checked by
 
 | Check | Result |
 | --- | --- |
-| CI on `main` at the gate commit (runbook step G9-01) | Run 53155426029, `push`, conclusion `success`, head `fa00024`. Every job `success`: `verify (tests)`, `verify (heavy)`, `verify (heavy2)`, `verify (codecs)`, `verify (scripts)`, `verify (rest)`, `mapping-graph property`, `osv-scanner`, `web e2e (1/5)` to `(5/5)`, `web e2e`, `web e2e stack`, `local stack`, `stack plan`, `integration tests` and the 18 `integration (…)` jobs. `commit checks` was skipped (a push run, not a PR). |
+| CI on `main` at the gate commit (runbook step G9-01) | Run 53173046682, `push`, conclusion `success`, head `26d89f3`: 35 jobs `success`, and `commit checks` skipped (a push run). The earlier run 53155426029, `push`, conclusion `success`, head `fa00024`: Every job `success`: `verify (tests)`, `verify (heavy)`, `verify (heavy2)`, `verify (codecs)`, `verify (scripts)`, `verify (rest)`, `mapping-graph property`, `osv-scanner`, `web e2e (1/5)` to `(5/5)`, `web e2e`, `web e2e stack`, `local stack`, `stack plan`, `integration tests` and the 18 `integration (…)` jobs. `commit checks` was skipped (a push run, not a PR). |
 | Full `verify` locally (typecheck, lint, test with coverage, test:contract, build, license, repo checks) | `turbo run typecheck lint test test:contract build --concurrency=3` with `SPUR_TEST_WORKERS=2` and coverage on, under an 8 GB systemd scope: 120 of 120 tasks successful. 115 were replayed from the turbo cache of the G8 run on the same commit; `@spur/docs-site:test`, the G9 suites among them, ran fresh. Then "License gate passed: 1030 package versions checked." and "Repository checks passed: … workflow guards, … G7 evidence." Exit 0. |
 | Clean-checkout builds, determinism, license gate and lockfile (runbook step G9-02) | Fresh `git clone` of the repository, then `git checkout fa00024`, then `pnpm install --frozen-lockfile`. `pnpm docs:build`: 22 of 22 tasks, 0 cached, exit 0; "docs: 54 pages written …; 0 planned pages left out; 2 external links (not fetched)". `pnpm landing:build` (run twice): "landing: 4 files written …; index.html 11.5 KB; styles.css 3.1 KB; assets/how-it-works.svg 3.0 KB (light, dark); light theme: 1 stills, 3.0 KB; dark theme: 1 stills, 3.0 KB; clips (both themes): 0, 0.0 KB; 0 external links (not fetched)". `cmp` of the two manifests: identical. `turbo run build --filter=@spur/web`: 24 of 24, exit 0. `pnpm license:check`: passed, 1030 versions. Lockfile: see item 1. |
-| `pnpm test:e2e` (runbook step G9-03) | "193 passed (5.5m)"; 0 failed, 0 flaky. |
+| `pnpm test:e2e` (runbook step G9-03) | On `fa00024`: "193 passed (5.5m)"; 0 failed, 0 flaky. On `26d89f3`: `e2e/welcome.spec.ts`, `e2e/landing.spec.ts` and `e2e/landing-ready.spec.ts` gave "24 passed (12.0s)". |
+| Landing checks rerun on `26d89f3` | `pnpm landing:shots --check`: passed. `pnpm landing:build` twice: exit 0 both times, manifests identical, budgets passed (see item 5). `@spur/docs-site` tests: 392 passed. `apps/web` landing tests: 32 passed. |
 | Served page signed out on a clean local stack (runbook step G9-05, operator, automated browser) | `pnpm stack:reset`, no `.data`, `SPUR_WEB_PORT=3100 pnpm dev` (port 3000 was held by another program on this machine). `pnpm stack:health`: "all 10 services healthy". `curl -sI /welcome/index.html`: `200`, `content-security-policy: default-src 'self'; script-src 'none'; …; frame-ancestors 'none'`, `x-frame-options: DENY`, `x-content-type-options: nosniff`, `referrer-policy: strict-origin-when-cross-origin`, no `set-cookie`. `/welcome` answers `308` to `/welcome/index.html` with the same headers. `curl -sI /`: `307` to `/sign-in?returnTo=%2F`. `curl -sI /t/acme/`: `308` to `/t/acme`, which answers `307` to `/sign-in?returnTo=%2Ft%2Facme`. Each theme in a fresh Chromium context: 4 requests (`/welcome`, `/welcome/index.html`, `/welcome/styles.css`, `/welcome/assets/how-it-works.svg`), all to the console's origin; 0 cookies; 0 scripts; 0 videos. The sign-in page and the guide home each link the landing page once. All 16 distinct guide links on the page return `200`, and each anchor they name exists. |
-| Screenshot set regenerated locally from the commit (runbook step G9-04) | Failed, with nothing written. Memory was 9 GB available at first (step stopped), then 12 GB. `pnpm landing:shots --check`: passed. `pnpm landing:shots` was run twice: "1 failed" at "import the starter kit with preview and apply" (the preview region was not found within 90 s); "the capture failed (exit 1); nothing was written". |
+| Screenshot set regenerated locally from the commit (runbook step G9-04) | Captured locally by `pnpm landing:shots` and committed with its manifest in #72 (manifest commit `22850cc`, whose console code is the same as `26d89f3`'s). This run's own capture attempts on `fa00024` failed twice at the starter kit import step, the defect that WP-1002b fixed. |
+| Clip playback in Chromium (runbook step G9-08) | 3 of 3 clips played to the end, muted, started from the keyboard, with no `.webm` loaded before start (see item 4). Firefox and Safari are pending. |
 
 Machine for the local steps: Linux x86_64 (Ubuntu 26.04.1 LTS, kernel 7.0.0), 16 cores, 22 GB
 memory, Podman 5.7.0 through its user socket, Node.js 24.22.3, pnpm 10.34.10. Heavy steps ran one
@@ -334,14 +400,22 @@ were stopped afterwards with `pnpm stack:down`.
 
 ### Flakes seen
 
-None among the tests. The G9-04 capture failed twice in the same way, so this is a defect, not a
-flake (see item 5). One operator note: the first `pnpm dev` attempt stopped
-with `EADDRINUSE :::3000`, because another program on the machine held port 3000. The rerun with
-`SPUR_WEB_PORT=3100` gave the G9-05 result above.
+None among the tests. Two operator notes:
+
+- On `26d89f3`, the first run of `apps/web` `test/landing-route.test.ts` failed one test ("the
+  console serves the files the landing build writes, byte for byte"). `apps/web` still held the
+  built page from before the merge, with only 3 files. After `turbo run build --filter=@spur/web`
+  re-emitted the page, all 32 tests passed. CI builds fresh and passed.
+- On `fa00024`, the capture failed twice in the same way at the starter kit import step. That was
+  a defect, not a flake, and WP-1002b (#72) fixed it. Separately, the first `pnpm dev` attempt
+  stopped with `EADDRINUSE :::3000`, because another program held port 3000. The rerun with
+  `SPUR_WEB_PORT=3100` gave the G9-05 result.
 
 ## Coverage (section 17 "Test layers": edi-core and grammar 90%, others 80%)
 
-From each package's `coverage/coverage-summary.json` after the local `verify` run on `fa00024`
+From each package's `coverage/coverage-summary.json` after the local `verify` run on `fa00024`. #72 changed
+no package source, only landing tests, the landing build template and assets, and CI run 53173046682
+enforced the thresholds on `26d89f3`
 (V8, in percent: lines, branches, functions, statements). `vitest.shared.ts` enforces the
 thresholds in every run with coverage on.
 
@@ -417,34 +491,31 @@ None of them is a P10 work package or changes a G9 item's evidence.
 
 ## What the spec owner needs to do
 
-1. G9-04 (item 5): first get the capture's import step fixed (see "Follow-ups"). Then, on a
-   machine where `free -g` shows at least 11 to 12 GB available, with nothing else of Spur
-   running, run `pnpm landing:shots --check`, then `pnpm landing:shots`.
-   Commit the images, clips and `docs/landing/assets/shots/manifest.json` together, as the script
-   wrote them. Add the feature tour's image and clip blocks from
-   `apps/web/e2e/landing/shot-list.ts`. Check each still against its screen and each clip against
-   its caption and steps. An agent can do this as soon as that much memory is free.
-2. G9-08 (item 4), after step 1: play each clip in current Chrome, Firefox and Safari, and record
-   the results under item 4. An agent can cover Chrome and Firefox with Playwright. Safari needs a
-   Mac.
-3. G9-07 (item 4): do a screen reader pass on `/welcome` (NVDA, JAWS, VoiceOver or Orca). Record
+1. G9-08 (item 4): play each of the 3 clips on `/welcome` in current Safari (it needs a Mac) and
+   Firefox. Record whether each played, its length, and any difference from its caption or steps.
+   An agent can do Firefox with Playwright once Firefox is installed.
+2. G9-07 (item 4): do a screen reader pass on `/welcome` (NVDA, JAWS, VoiceOver or Orca). Record
    the screen reader, the browser and the operating system, the headings and landmarks as they are
-   announced, and anything missing or unclear. Optionally, repeat G9-06 by hand at the same time
-   (Tab and Shift+Tab in both themes, then reduced motion).
-4. G9-09 (item 6): read the review table, open at least ten rows next to the cited code or test,
+   announced, and anything missing or unclear, including how each clip and its steps are read.
+   Optionally, repeat G9-06 by hand at the same time (Tab and Shift+Tab in both themes, then
+   reduced motion).
+3. G9-09 (item 6): read the review table, open at least ten rows next to the cited code or test,
    and record the rows you sampled under item 6.
-5. Then merge this PR to approve G9, or leave it open.
+4. Then merge this PR to approve G9, or leave it open.
 
 ## Follow-ups
 
-One new follow-up: the landing capture cannot import the starter kit under `next dev`. In
-`apps/web/e2e/landing/capture.spec.ts`, the step "import the starter kit with preview and apply"
-sets the bundle file and submits before the Config bundles page has hydrated, so the upload never
-starts and the capture writes nothing. A fix in WP-1002's capture would wait until the page is
-interactive before setting the file, or check that the input holds the file before clicking, and
-would start with a failing test. It needs a work package or backlog entry, because it changes
-code outside this report. One note for the report check:
-`tools/docs-site/test/g9-report.test.ts` required every Result field to be empty, which a filled
-report can never pass. This PR changes that one test so the emptiness rule applies only while the
-report is still the template ("Prepared by: (station)"). Once the report is filled in, the test
-requires every Result to begin with **Met**, **Not met** or "Pending: needs the spec owner".
+The capture defect found by this run's first attempts (the starter kit import submitted before
+the page hydrated under `next dev`) was fixed by WP-1002b in #72. No new follow-up. Two small
+observations go to the spec owner, not the backlog:
+
+- the `visual-mapper` still shows the canvas but not the tab strip or the mapping title;
+- in the `edit-mapping` clip, the canvas nodes are small at 1024 by 640.
+
+Both match their alt text and steps.
+
+One note for the report check: `tools/docs-site/test/g9-report.test.ts` required every Result
+field to be empty, which a filled report can never pass. This PR changes that one test so the
+emptiness rule applies only while the report is still the template ("Prepared by: (station)").
+Once the report is filled in, the test requires every Result to begin with **Met**, **Not met**
+or "Pending: needs the spec owner".
