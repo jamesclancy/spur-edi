@@ -393,13 +393,21 @@ describe('WP-1002 AC2 AC4 AC5 the committed set', () => {
     ).toEqual([]);
   });
 
-  it('REQ-WEB-020 WP-1002 AC5 with no captured set the feature tour builds as text only', () => {
+  it('REQ-WEB-020 WP-1002b AC4 the feature tour shows every shot pair and clip of the committed set', () => {
     const result = buildLanding(landingDir, guide);
     expect(result.problems).toEqual([]);
-    const files = [...result.files.keys()];
-    expect(files.filter((f) => /^assets\/(?:shots|clips)\//.test(f))).toEqual([]);
+    const shots = JSON.parse(readFileSync(join(landingDir, 'assets', SHOTS_MANIFEST), 'utf8')) as {
+      images: { file: string }[];
+      clips: { file: string; poster: { file: string } }[];
+    };
+    const expected = [
+      ...shots.images.map((i) => i.file),
+      ...shots.clips.flatMap((c) => [c.file, c.poster.file]),
+    ].map((file) => `assets/${file}`);
+    const files = [...result.files.keys()].filter((f) => /^assets\/(?:shots|clips)\//.test(f));
+    expect(files.sort()).toEqual(expected.sort());
     const html = result.files.get('index.html')?.toString('utf8') ?? '';
-    expect(html).toContain('Feature tour');
-    expect(html).not.toMatch(/<video|shots\//);
+    const tour = html.slice(html.indexOf('id="feature-tour"'), html.indexOf('id="how-it-works"'));
+    for (const file of expected) expect(tour, file).toContain(file);
   });
 });

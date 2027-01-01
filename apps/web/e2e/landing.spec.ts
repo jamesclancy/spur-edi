@@ -2,7 +2,7 @@
 // with tools/docs-site, serves them from a local static server with no console, API or stack, and
 // checks axe in light and dark, keyboard reach and focus, the skip link and reduced motion. Besides
 // the real page (docs/landing), it builds the docs-site fixture that holds an image pair, a clip and
-// the diagram, since the placeholder page has none yet.
+// the diagram.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
