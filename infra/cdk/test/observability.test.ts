@@ -340,7 +340,7 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     });
   });
 
-  it('WP-605 follow-up failed EventBridge rule and Scheduler deliveries alarm', () => {
+  it('WP-605 follow-up WP-844 AC5 failed EventBridge rule and Scheduler deliveries alarm', () => {
     const props = only('eventbridge-delivery-failed');
     expect(props).toMatchObject({ Threshold: 0, ComparisonOperator: 'GreaterThanThreshold' });
     const stats = queries(props).flatMap((m) => (m.MetricStat ? [m.MetricStat.Metric] : []));
@@ -350,7 +350,10 @@ describe.each(ENVIRONMENT_NAMES)('observability stack (%s)', (env) => {
     expect(seen.sort()).toEqual(
       [
         `AWS/Events FailedInvocations {"RuleName":"spur-${env}-inbox-object-created"}`,
-        `AWS/Events FailedInvocations {"RuleName":"spur-${env}-transfer-as2-events"}`,
+        // WP-844: the AS2 rule exists only with a Transfer Family server (not in test).
+        ...(config.inbound.transfer === undefined
+          ? []
+          : [`AWS/Events FailedInvocations {"RuleName":"spur-${env}-transfer-as2-events"}`]),
         `AWS/Events FailedInvocations {"RuleName":"spur-${env}-auth-stack-updated"}`,
         `AWS/Scheduler InvocationDroppedCount {"ScheduleGroup":"default"}`,
         `AWS/Scheduler InvocationDroppedCount {"ScheduleGroup":"spur-${env}-polls"}`,

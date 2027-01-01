@@ -23,6 +23,7 @@ import {
   PhysicalResourceId,
 } from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
+import type { EnvironmentConfig } from '../config/index.ts';
 import { SpurFunction } from '../constructs/spur-function.ts';
 import type { FunctionCodeFactory, FunctionEntry } from '../functions/bundle.ts';
 import { inboundEventsDlqName, removalPolicyOf, SpurStack, type SpurStackProps } from './common.ts';
@@ -83,13 +84,15 @@ export interface InboundStackProps extends SpurStackProps {
 /**
  * The pushed-file edge (WP-602c, section 4 "Inbound edge"): the `job-ingest` function outside
  * the VPC with its EventBridge rules for inbox objects and AS2 events, one Transfer Family server
- * for SFTP and AS2, and the SES receipt rule set that stores mail in `ses-in` inboxes.
+ * for SFTP and AS2 when the config has one (WP-844), and the SES receipt rule set that stores mail
+ * in `ses-in` inboxes.
  */
 export class InboundStack extends SpurStack {
   readonly jobIngest: SpurFunction;
-  readonly transferServer: CfnServer;
+  /** WP-844: absent when the config has no `inbound.transfer`. */
+  readonly transferServer: CfnServer | undefined;
   /** Transfer Family's role for users' and agreements' home directories in the inbox. */
-  readonly transferAccessRole: Role;
+  readonly transferAccessRole: Role | undefined;
   private readonly keyRef: KeyRef;
   private readonly bucketArn: string;
 
@@ -153,16 +156,23 @@ export class InboundStack extends SpurStack {
       },
       targets: [target()],
     });
-    new Rule(this, 'TransferAs2Events', {
-      ruleName: `spur-${env}-transfer-as2-events`,
-      description: 'Transfer Family AS2 payload, MDN and send-failure events to job-ingest',
-      eventPattern: { source: ['aws.transfer'], detailType: [...AS2_DETAIL_TYPES] },
-      targets: [target()],
-    });
 
-    const transfer = this.createTransferServer(props);
-    this.transferServer = transfer.server;
-    this.transferAccessRole = transfer.accessRole;
+    // WP-844: without a Transfer Family server there are no AS2 events and no Transfer resources.
+    const transferConfig = config.inbound.transfer;
+    if (transferConfig === undefined) {
+      this.transferServer = undefined;
+      this.transferAccessRole = undefined;
+    } else {
+      new Rule(this, 'TransferAs2Events', {
+        ruleName: `spur-${env}-transfer-as2-events`,
+        description: 'Transfer Family AS2 payload, MDN and send-failure events to job-ingest',
+        eventPattern: { source: ['aws.transfer'], detailType: [...AS2_DETAIL_TYPES] },
+        targets: [target()],
+      });
+      const transfer = this.createTransferServer(props, transferConfig);
+      this.transferServer = transfer.server;
+      this.transferAccessRole = transfer.accessRole;
+    }
     const ruleSetName = this.createMailRuleSet(props);
     this.addOutputs(ruleSetName);
   }
@@ -195,13 +205,15 @@ export class InboundStack extends SpurStack {
    * tenant configuration (REQ-CH-010), not created here; each user or agreement uses the access
    * role with its own home or base directory below its channel's inbox.
    */
-  private createTransferServer(props: InboundStackProps): {
+  private createTransferServer(
+    props: InboundStackProps,
+    transfer: NonNullable<EnvironmentConfig['inbound']['transfer']>,
+  ): {
     server: CfnServer;
     accessRole: Role;
   } {
     const { config } = props;
     const env = config.envName;
-    const transfer = config.inbound.transfer;
     const securityGroup = new SecurityGroup(this, 'TransferSecurityGroup', {
       vpc: props.vpc,
       description: `spur ${env}: Transfer Family endpoint (SFTP, AS2)`,
@@ -399,20 +411,22 @@ export class InboundStack extends SpurStack {
     const env = this.config.envName;
     const output = (id: string, value: string, description: string, name: string) =>
       new CfnOutput(this, id, { value, description, exportName: `spur-${env}-${name}` });
-    const serverId = this.transferServer.attrServerId;
-    output('TransferServerId', serverId, 'Transfer Family server id', 'transfer-server-id');
-    output(
-      'TransferServerEndpoint',
-      `${serverId}.server.transfer.${this.region}.amazonaws.com`,
-      'Transfer Family server endpoint',
-      'transfer-server-endpoint',
-    );
-    output(
-      'TransferAccessRoleArn',
-      this.transferAccessRole.roleArn,
-      "Role for Transfer Family users' and agreements' inbox directories",
-      'transfer-access-role-arn',
-    );
+    if (this.transferServer !== undefined && this.transferAccessRole !== undefined) {
+      const serverId = this.transferServer.attrServerId;
+      output('TransferServerId', serverId, 'Transfer Family server id', 'transfer-server-id');
+      output(
+        'TransferServerEndpoint',
+        `${serverId}.server.transfer.${this.region}.amazonaws.com`,
+        'Transfer Family server endpoint',
+        'transfer-server-endpoint',
+      );
+      output(
+        'TransferAccessRoleArn',
+        this.transferAccessRole.roleArn,
+        "Role for Transfer Family users' and agreements' inbox directories",
+        'transfer-access-role-arn',
+      );
+    }
     output('SesRuleSetName', ruleSetName, 'SES receipt rule set', 'ses-rule-set-name');
     output(
       'JobIngestFunctionName',

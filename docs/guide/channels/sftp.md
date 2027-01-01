@@ -85,8 +85,9 @@ policy applies: `host` must resolve to a public address (see
 ## sftp-server {#sftp-server}
 
 Inbound only. Use `sftp-server` when the partner wants to push files to you over SFTP rather than
-give you an account on its server. In AWS the deployment runs a Transfer Family SFTP server, and
-each partner user's home directory sits under its channel's inbox prefix,
+give you an account on its server. In AWS a deployment with a Transfer Family server offers SFTP
+on it (a deployment can leave the server out to save cost, and then has no SFTP push), and each
+partner user's home directory sits under its channel's inbox prefix,
 `t/<tenant>/inbox/<channel>/`. An upload lands there and is received at once by an S3 event, with
 the partner's file name. Partners connect to the Transfer Family endpoint's own Elastic IPs, on
 port 22, from the networks the operator allows.

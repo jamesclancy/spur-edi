@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildSpurApp, SPUR_APP_CONTEXT } from '../src/app.ts';
+import { buildSpurApp, SPUR_APP_CONTEXT, type SpurStacks } from '../src/app.ts';
 import {
   ENVIRONMENTS,
   loadEnvironmentConfig,
@@ -102,6 +102,13 @@ const VIA = (...services: string[]) =>
 
 describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
   const config = loadEnvironmentConfig(env);
+  // WP-844: the committed test config has no Transfer Family server; staging and prod have one.
+  const transferOn = config.inbound.transfer !== undefined;
+  const transferConfig = () => {
+    if (config.inbound.transfer === undefined) throw new Error('no transfer block');
+    return config.inbound.transfer;
+  };
+  const ruleCount = transferOn ? 2 : 1;
   const template = () => synthEnvironment(env).templates.inbound;
   const jobIngest = () => {
     const found = resources(template(), 'AWS::Lambda::Function').find(
@@ -153,7 +160,7 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
     );
   });
 
-  it('WP-605 both rules send what EventBridge cannot deliver to the inbound events DLQ, which only they may write', () => {
+  it('WP-605 WP-844 each rule sends what EventBridge cannot deliver to the inbound events DLQ, which only they may write', () => {
     const t = template();
     const dlq = resources(t, 'AWS::SQS::Queue').find(
       ([, q]) => q.Properties.QueueName === `spur-${env}-inbound-events-dlq`,
@@ -161,7 +168,7 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
     expect(dlq).toBeDefined();
     const [dlqId] = dlq as [string, Resource];
     const rules = resources(t, 'AWS::Events::Rule');
-    expect(rules).toHaveLength(2);
+    expect(rules).toHaveLength(ruleCount);
     for (const [, rule] of rules) {
       const targets = rule.Properties.Targets as { DeadLetterConfig?: unknown }[];
       expect(targets.map((x) => x.DeadLetterConfig)).toEqual([
@@ -174,7 +181,7 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
     const allows = (
       policy.Properties.PolicyDocument as { Statement: Record<string, unknown>[] }
     ).Statement.filter((x) => x.Effect === 'Allow');
-    expect(allows).toHaveLength(2);
+    expect(allows).toHaveLength(ruleCount);
     for (const allow of allows) {
       expect(allow.Principal).toEqual({ Service: 'events.amazonaws.com' });
       expect(allow.Action).toBe('sqs:SendMessage');
@@ -202,87 +209,97 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
     ]);
   });
 
-  it('Q-134 Q-053 WP-602c AC6 a rule sends the four AS2 detail types from aws.transfer to job-ingest', () => {
-    const [fnId] = jobIngest();
-    const [, rule] = resources(template(), 'AWS::Events::Rule').find(([, r]) =>
-      JSON.stringify(r.Properties.EventPattern).includes('aws.transfer'),
-    ) as [string, Resource];
-    expect(rule.Properties.EventPattern).toEqual({
-      source: ['aws.transfer'],
-      'detail-type': [...AS2_DETAIL_TYPES],
-    });
-    expect([...AS2_DETAIL_TYPES].sort()).toEqual([
-      'AS2 MDN Receive Completed',
-      'AS2 MDN Receive Failed',
-      'AS2 Payload Receive Completed',
-      'AS2 Payload Send Failed',
-    ]);
-    expect(rule.Properties.Targets).toEqual([
-      expect.objectContaining({ Arn: { 'Fn::GetAtt': [fnId, 'Arn'] } }),
-    ]);
-    // Each rule may invoke the function, and nothing else may.
-    const permissions = resources(template(), 'AWS::Lambda::Permission');
-    expect(permissions).toHaveLength(2);
-    for (const [, p] of permissions) {
-      expect(p.Properties).toMatchObject({ Principal: 'events.amazonaws.com' });
-      expect(JSON.stringify(p.Properties.SourceArn)).toContain('Fn::GetAtt');
-    }
-  });
+  it.runIf(transferOn)(
+    'Q-134 Q-053 WP-602c AC6 WP-844 AC3 a rule sends the four AS2 detail types from aws.transfer to job-ingest',
+    () => {
+      const [fnId] = jobIngest();
+      const [, rule] = resources(template(), 'AWS::Events::Rule').find(([, r]) =>
+        JSON.stringify(r.Properties.EventPattern).includes('aws.transfer'),
+      ) as [string, Resource];
+      expect(rule.Properties.EventPattern).toEqual({
+        source: ['aws.transfer'],
+        'detail-type': [...AS2_DETAIL_TYPES],
+      });
+      expect([...AS2_DETAIL_TYPES].sort()).toEqual([
+        'AS2 MDN Receive Completed',
+        'AS2 MDN Receive Failed',
+        'AS2 Payload Receive Completed',
+        'AS2 Payload Send Failed',
+      ]);
+      expect(rule.Properties.Targets).toEqual([
+        expect.objectContaining({ Arn: { 'Fn::GetAtt': [fnId, 'Arn'] } }),
+      ]);
+      // Each rule may invoke the function, and nothing else may.
+      const permissions = resources(template(), 'AWS::Lambda::Permission');
+      expect(permissions).toHaveLength(2);
+      for (const [, p] of permissions) {
+        expect(p.Properties).toMatchObject({ Principal: 'events.amazonaws.com' });
+        expect(JSON.stringify(p.Properties.SourceArn)).toContain('Fn::GetAtt');
+      }
+    },
+  );
 
-  it('REQ-SEC-004 WP-602c AC7 one Transfer Family server offers SFTP and AS2 with a TLS 1.2 or later policy', () => {
-    const servers = resources(template(), 'AWS::Transfer::Server');
-    expect(servers).toHaveLength(1);
-    const [, server] = servers[0] as [string, Resource];
-    expect(server.Properties).toMatchObject({
-      Protocols: ['SFTP', 'AS2'],
-      Domain: 'S3',
-      EndpointType: 'VPC',
-      IdentityProviderType: 'SERVICE_MANAGED',
-      SecurityPolicyName: config.inbound.transfer.securityPolicy,
-      ProtocolDetails: { As2Transports: ['HTTP'] },
-    });
-    expect(TRANSFER_SECURITY_POLICIES).toContain(server.Properties.SecurityPolicyName);
-    for (const policy of TRANSFER_SECURITY_POLICIES) expect(policy).toMatch(/-202[4-9]-\d\d$/);
-    const details = server.Properties.EndpointDetails as Record<string, unknown[]>;
-    expect(details.SubnetIds).toHaveLength(config.availabilityZones.length);
-    for (const subnet of details.SubnetIds ?? []) {
-      expect(JSON.stringify(subnet)).toMatch(/publicSubnet/);
-    }
-    expect(details.AddressAllocationIds).toHaveLength(config.availabilityZones.length);
-    // The endpoint admits SFTP and AS2 only, from the configured networks.
-    const [, group] = resources(template(), 'AWS::EC2::SecurityGroup')[0] as [string, Resource];
-    expect(
-      asArray(group.Properties.SecurityGroupIngress as Record<string, unknown>[]).map(
-        (rule) => `${rule.CidrIp ?? rule.CidrIpv6}:${rule.FromPort}-${rule.ToPort}`,
-      ),
-    ).toEqual(
-      config.inbound.transfer.ingressCidrs.flatMap((c) => [`${c}:22-22`, `${c}:5080-5080`]),
-    );
-  });
+  it.runIf(transferOn)(
+    'REQ-SEC-004 WP-602c AC7 WP-844 AC3 one Transfer Family server offers SFTP and AS2 with a TLS 1.2 or later policy',
+    () => {
+      const servers = resources(template(), 'AWS::Transfer::Server');
+      expect(servers).toHaveLength(1);
+      const [, server] = servers[0] as [string, Resource];
+      expect(server.Properties).toMatchObject({
+        Protocols: ['SFTP', 'AS2'],
+        Domain: 'S3',
+        EndpointType: 'VPC',
+        IdentityProviderType: 'SERVICE_MANAGED',
+        SecurityPolicyName: transferConfig().securityPolicy,
+        ProtocolDetails: { As2Transports: ['HTTP'] },
+      });
+      expect(TRANSFER_SECURITY_POLICIES).toContain(server.Properties.SecurityPolicyName);
+      for (const policy of TRANSFER_SECURITY_POLICIES) expect(policy).toMatch(/-202[4-9]-\d\d$/);
+      const details = server.Properties.EndpointDetails as Record<string, unknown[]>;
+      expect(details.SubnetIds).toHaveLength(config.availabilityZones.length);
+      for (const subnet of details.SubnetIds ?? []) {
+        expect(JSON.stringify(subnet)).toMatch(/publicSubnet/);
+      }
+      expect(details.AddressAllocationIds).toHaveLength(config.availabilityZones.length);
+      // The endpoint admits SFTP and AS2 only, from the configured networks.
+      const [, group] = resources(template(), 'AWS::EC2::SecurityGroup')[0] as [string, Resource];
+      expect(
+        asArray(group.Properties.SecurityGroupIngress as Record<string, unknown>[]).map(
+          (rule) => `${rule.CidrIp ?? rule.CidrIpv6}:${rule.FromPort}-${rule.ToPort}`,
+        ),
+      ).toEqual(transferConfig().ingressCidrs.flatMap((c) => [`${c}:22-22`, `${c}:5080-5080`]));
+    },
+  );
 
-  it('REQ-SEC-011 WP-602c AC7 the Transfer Family user and agreement role is limited to the inbox prefix', () => {
-    expect(roleGrants(template(), `spur-${env}-transfer-access`).sort()).toEqual(
-      [
-        `Allow s3:ListBucket on <bucket-arn> if ${JSON.stringify({ StringLike: { 's3:prefix': ['t/*/inbox/*'] } })}`,
-        'Allow s3:GetBucketLocation on <bucket-arn>',
-        'Allow s3:GetObject,s3:PutObject,s3:DeleteObject on <bucket-arn>/t/*/inbox/*',
-        `Allow kms:Decrypt on <key-arn> if ${VIA('s3')}`,
-        `Allow kms:GenerateDataKey on <key-arn> if ${VIA('s3')}`,
-      ].sort(),
-    );
-    const trust = trustOf(template(), `spur-${env}-transfer-access`);
-    expect(trust).toContain('transfer.amazonaws.com');
-    expect(trust).toContain('"aws:SourceAccount"');
-  });
+  it.runIf(transferOn)(
+    'REQ-SEC-011 WP-602c AC7 WP-844 AC3 the Transfer Family user and agreement role is limited to the inbox prefix',
+    () => {
+      expect(roleGrants(template(), `spur-${env}-transfer-access`).sort()).toEqual(
+        [
+          `Allow s3:ListBucket on <bucket-arn> if ${JSON.stringify({ StringLike: { 's3:prefix': ['t/*/inbox/*'] } })}`,
+          'Allow s3:GetBucketLocation on <bucket-arn>',
+          'Allow s3:GetObject,s3:PutObject,s3:DeleteObject on <bucket-arn>/t/*/inbox/*',
+          `Allow kms:Decrypt on <key-arn> if ${VIA('s3')}`,
+          `Allow kms:GenerateDataKey on <key-arn> if ${VIA('s3')}`,
+        ].sort(),
+      );
+      const trust = trustOf(template(), `spur-${env}-transfer-access`);
+      expect(trust).toContain('transfer.amazonaws.com');
+      expect(trust).toContain('"aws:SourceAccount"');
+    },
+  );
 
-  it('REQ-SEC-011 WP-602c AC7 the logging role writes only the server log group', () => {
-    expect(roleGrants(template(), `spur-${env}-transfer-logging`)).toEqual([
-      'Allow logs:CreateLogGroup,logs:CreateLogStream,logs:DescribeLogStreams,logs:PutLogEvents on ' +
-        `arn:aws:logs:us-east-1:${DUMMY_ACCOUNTS[env]}:log-group:/aws/transfer/<TransferServer.ServerId> ` +
-        `arn:aws:logs:us-east-1:${DUMMY_ACCOUNTS[env]}:log-group:/aws/transfer/<TransferServer.ServerId>:log-stream:*`,
-    ]);
-    expect(trustOf(template(), `spur-${env}-transfer-logging`)).toContain('"aws:SourceAccount"');
-  });
+  it.runIf(transferOn)(
+    'REQ-SEC-011 WP-602c AC7 WP-844 AC3 the logging role writes only the server log group',
+    () => {
+      expect(roleGrants(template(), `spur-${env}-transfer-logging`)).toEqual([
+        'Allow logs:CreateLogGroup,logs:CreateLogStream,logs:DescribeLogStreams,logs:PutLogEvents on ' +
+          `arn:aws:logs:us-east-1:${DUMMY_ACCOUNTS[env]}:log-group:/aws/transfer/<TransferServer.ServerId> ` +
+          `arn:aws:logs:us-east-1:${DUMMY_ACCOUNTS[env]}:log-group:/aws/transfer/<TransferServer.ServerId>:log-stream:*`,
+      ]);
+      expect(trustOf(template(), `spur-${env}-transfer-logging`)).toContain('"aws:SourceAccount"');
+    },
+  );
 
   it('WP-602c AC8 the SES rule set exists and is inactive with the committed config', () => {
     template().hasResourceProperties('AWS::SES::ReceiptRuleSet', {
@@ -303,16 +320,19 @@ describe.each(ENVIRONMENT_NAMES)('inbound stack (%s)', (env) => {
     }
   });
 
-  it('WP-602c deliverable 7 outputs the server id and endpoint and the SES rule set name', () => {
-    const outputs = template().toJSON().Outputs as Record<string, { Export: { Name: string } }>;
-    expect(Object.values(outputs).map((o) => o.Export.Name)).toEqual(
-      expect.arrayContaining([
-        `spur-${env}-transfer-server-id`,
-        `spur-${env}-transfer-server-endpoint`,
-        `spur-${env}-ses-rule-set-name`,
-      ]),
-    );
-  });
+  it.runIf(transferOn)(
+    'WP-602c deliverable 7 WP-844 AC3 outputs the server id and endpoint and the SES rule set name',
+    () => {
+      const outputs = template().toJSON().Outputs as Record<string, { Export: { Name: string } }>;
+      expect(Object.values(outputs).map((o) => o.Export.Name)).toEqual(
+        expect.arrayContaining([
+          `spur-${env}-transfer-server-id`,
+          `spur-${env}-transfer-server-endpoint`,
+          `spur-${env}-ses-rule-set-name`,
+        ]),
+      );
+    },
+  );
 });
 
 describe('the bucket sends object events to EventBridge (WP-602c AC6)', () => {
@@ -338,8 +358,10 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
     for (const dir of outdirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  function synthWith(ses: Record<string, unknown>, transfer: Record<string, unknown> = {}) {
-    const base = structuredClone(ENVIRONMENTS.test) as Record<string, unknown> & {
+  /** `transfer` patches the staging block onto the test config; absent, there is no server. */
+  function synthWith(ses: Record<string, unknown>, transfer?: Record<string, unknown>) {
+    const base = structuredClone(ENVIRONMENTS.test) as Record<string, unknown>;
+    const staging = structuredClone(ENVIRONMENTS.staging) as {
       inbound: { transfer: Record<string, unknown> };
     };
     const outdir = mkdtempSync(join(tmpdir(), 'b602c-synth-'));
@@ -348,7 +370,12 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
     const config = parseEnvironmentConfig({
       ...base,
       account: DUMMY_ACCOUNTS.test,
-      inbound: { transfer: { ...base.inbound.transfer, ...transfer }, ses },
+      inbound: {
+        ...(transfer === undefined
+          ? {}
+          : { transfer: { ...staging.inbound.transfer, ...transfer } }),
+        ses,
+      },
     });
     const stacks = buildSpurApp(app, config, {
       functionCode: stubFunctionCode,
@@ -356,8 +383,10 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
       taskImage: stubTaskImage,
     });
     app.synth();
-    return Template.fromStack(stacks.inbound);
+    return stacks;
   }
+  const inboundWith = (ses: Record<string, unknown>, transfer?: Record<string, unknown>) =>
+    Template.fromStack(synthWith(ses, transfer).inbound);
 
   const mailboxes = [
     { recipient: 'orders@in.example.com', tenantId: TENANT, channelId: CHANNEL_A },
@@ -365,7 +394,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
   ];
 
   it('WP-602c AC8 each mailbox rule stores mail in its inbox prefix, only for the configured domains, with TLS and scanning', () => {
-    const t = synthWith({ active: false, domains: ['in.example.com'], mailboxes });
+    const t = inboundWith({ active: false, domains: ['in.example.com'], mailboxes });
     const rules = resources(t, 'AWS::SES::ReceiptRule').map(([, r]) => r.Properties);
     expect(rules).toHaveLength(2);
     expect(rules.map((r) => (r.Rule as { Recipients: string[] }).Recipients)).toEqual([
@@ -408,7 +437,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
 
   it('WP-602c AC8 a mailbox outside the configured domains is refused', () => {
     expect(() =>
-      synthWith({
+      inboundWith({
         domains: ['in.example.com'],
         mailboxes: [{ ...mailboxes[0], recipient: 'x@other.example' }],
       }),
@@ -421,7 +450,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
   ])('REQ-SEC-001 Q-766 WP-602c AC8 %s in two mailboxes is refused', (_, second) => {
     const other = '01900000-0000-7000-8000-000000000002';
     expect(() =>
-      synthWith({
+      inboundWith({
         domains: ['in.example.com'],
         mailboxes: [
           { recipient: 'orders@in.example.com', tenantId: TENANT, channelId: CHANNEL_A },
@@ -432,7 +461,7 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
   });
 
   it('WP-602c AC8 the rule set is activated only when the config says so', () => {
-    const t = synthWith({ active: true, domains: ['in.example.com'], mailboxes });
+    const t = inboundWith({ active: true, domains: ['in.example.com'], mailboxes });
     const [, activate] = resources(t, 'Custom::AWS')[0] as [string, Resource];
     expect(JSON.stringify(activate.Properties.Create)).toContain('setActiveReceiptRuleSet');
     expect(JSON.stringify(activate.Properties.Create)).toContain('spur-test-inbound');
@@ -449,10 +478,10 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
   });
 
   it('REQ-SEC-004 WP-602c AC7 an old Transfer security policy is refused, and internal endpoints use the application subnets without addresses', () => {
-    expect(() => synthWith({}, { securityPolicy: 'TransferSecurityPolicy-2018-11' })).toThrow(
+    expect(() => inboundWith({}, { securityPolicy: 'TransferSecurityPolicy-2018-11' })).toThrow(
       /inbound\.transfer\.securityPolicy/,
     );
-    const t = synthWith({}, { endpoint: 'internal', protocols: ['SFTP'] });
+    const t = inboundWith({}, { endpoint: 'internal', protocols: ['SFTP'] });
     const [, server] = resources(t, 'AWS::Transfer::Server')[0] as [string, Resource];
     expect(server.Properties.Protocols).toEqual(['SFTP']);
     expect(server.Properties.ProtocolDetails).toBeUndefined();
@@ -460,5 +489,124 @@ describe('SES receipt rules from config (WP-602c AC8)', () => {
     expect(details.AddressAllocationIds).toBeUndefined();
     expect(JSON.stringify(details.SubnetIds)).toMatch(/applicationSubnet/);
     expect(resources(t, 'AWS::EC2::EIP')).toEqual([]);
+  });
+});
+
+describe('optional Transfer Family server (WP-844)', () => {
+  const TRANSFER_RESOURCE_TYPES = [
+    'AWS::Transfer::Server',
+    'AWS::EC2::EIP',
+    'AWS::EC2::SecurityGroup',
+  ] as const;
+  const outdirs: string[] = [];
+  afterAll(() => {
+    for (const dir of outdirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The test config with the staging Transfer block: the same stacks with the server on. */
+  function synthTestWithTransfer(): SpurStacks {
+    const base = structuredClone(ENVIRONMENTS.test) as Record<string, unknown> & {
+      inbound: Record<string, unknown>;
+    };
+    const staging = ENVIRONMENTS.staging as { inbound: { transfer: unknown } };
+    const outdir = mkdtempSync(join(tmpdir(), 'b844-synth-'));
+    outdirs.push(outdir);
+    const app = new App({ outdir, context: { ...SPUR_APP_CONTEXT } });
+    const config = parseEnvironmentConfig({
+      ...base,
+      account: DUMMY_ACCOUNTS.test,
+      inbound: { ...base.inbound, transfer: structuredClone(staging.inbound.transfer) },
+    });
+    const stacks = buildSpurApp(app, config, {
+      functionCode: stubFunctionCode,
+      webCode: stubWebCode,
+      taskImage: stubTaskImage,
+    });
+    app.synth();
+    return stacks;
+  }
+
+  const exportNames = (t: Template) =>
+    Object.values((t.toJSON().Outputs ?? {}) as Record<string, { Export?: { Name: string } }>).map(
+      (o) => o.Export?.Name,
+    );
+  const transferActions = (t: Template) =>
+    identityStatements(t).flatMap(({ statement }) =>
+      asArray(statement.Action).filter((a) => a.startsWith('transfer:')),
+    );
+  /** `SPUR_TRANSFER_ENABLED` of every function with the adapter environment, or undefined. */
+  const transferEnv = (t: Template) =>
+    resources(t, 'AWS::Lambda::Function')
+      .map(
+        ([, f]) =>
+          (f.Properties.Environment as { Variables?: Record<string, unknown> } | undefined)
+            ?.Variables,
+      )
+      .filter((v) => v?.SPUR_SQS_PROCESS_URL !== undefined)
+      .map((v) => v?.SPUR_TRANSFER_ENABLED);
+  const failedDeliveries = (t: Template) =>
+    JSON.stringify(
+      Object.values(t.findResources('AWS::CloudWatch::Alarm')).find((a) =>
+        JSON.stringify(a.Properties.AlarmName).includes('eventbridge-delivery-failed'),
+      ),
+    );
+
+  it('WP-844 AC2 with Transfer off the inbound stack has no Transfer server, addresses, group, roles, AS2 rule or outputs', () => {
+    const { inbound } = synthEnvironment('test').templates;
+    for (const type of TRANSFER_RESOURCE_TYPES) expect(resources(inbound, type)).toEqual([]);
+    const roleNames = resources(inbound, 'AWS::IAM::Role').map(([, r]) => r.Properties.RoleName);
+    expect(roleNames.filter((n) => String(n).startsWith('spur-test-transfer-'))).toEqual([]);
+    const rules = resources(inbound, 'AWS::Events::Rule').map(([, r]) => r.Properties.Name);
+    expect(rules).toEqual(['spur-test-inbox-object-created']);
+    expect(JSON.stringify(inbound.toJSON())).not.toContain('aws.transfer');
+    expect(exportNames(inbound).filter((n) => n?.includes('transfer'))).toEqual([]);
+    expect(exportNames(inbound)).toEqual(
+      expect.arrayContaining(['spur-test-ses-rule-set-name', 'spur-test-job-ingest-function-name']),
+    );
+    inbound.hasResourceProperties('AWS::SES::ReceiptRuleSet', { RuleSetName: 'spur-test-inbound' });
+  });
+
+  it('WP-844 AC4 with Transfer off no workers or API policy grants transfer actions and no function has SPUR_TRANSFER_ENABLED', () => {
+    const { workers, api, inbound } = synthEnvironment('test').templates;
+    for (const t of [workers, api, inbound]) {
+      expect(transferActions(t)).toEqual([]);
+      expect(transferEnv(t).filter((v) => v !== undefined)).toEqual([]);
+    }
+    const task = Object.values(workers.findResources('AWS::ECS::TaskDefinition'));
+    expect(JSON.stringify(task)).not.toContain('SPUR_TRANSFER_ENABLED');
+  });
+
+  it('WP-844 AC5 with Transfer off the EventBridge failure alarm does not name the AS2 rule', () => {
+    const { observability } = synthEnvironment('test').templates;
+    const alarm = failedDeliveries(observability);
+    expect(alarm).toContain('spur-test-inbox-object-created');
+    expect(alarm).not.toContain('transfer-as2-events');
+  });
+
+  it('WP-844 AC3 AC4 AC5 with Transfer on the server, AS2 grants, environment value and alarm term are all there', () => {
+    const stacks = synthTestWithTransfer();
+    const inbound = Template.fromStack(stacks.inbound);
+    const workers = Template.fromStack(stacks.workers);
+    const api = Template.fromStack(stacks.api);
+    expect(resources(inbound, 'AWS::Transfer::Server')).toHaveLength(1);
+    expect(exportNames(inbound)).toEqual(
+      expect.arrayContaining([
+        'spur-test-transfer-server-id',
+        'spur-test-transfer-server-endpoint',
+      ]),
+    );
+    expect([...new Set(transferActions(workers))].sort()).toEqual([
+      'transfer:DescribeConnector',
+      'transfer:StartFileTransfer',
+    ]);
+    for (const t of [workers, api, inbound]) {
+      const values = transferEnv(t);
+      expect(values.length).toBeGreaterThan(0);
+      expect(new Set(values)).toEqual(new Set(['true']));
+    }
+    const task = Object.values(workers.findResources('AWS::ECS::TaskDefinition'));
+    expect(JSON.stringify(task)).toContain('"Name":"SPUR_TRANSFER_ENABLED","Value":"true"');
+    const observability = Template.fromStack(stacks.observability);
+    expect(failedDeliveries(observability)).toContain('spur-test-transfer-as2-events');
   });
 });

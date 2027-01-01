@@ -52,6 +52,11 @@ export const awsAdapterEnvSchema = z.object({
   SPUR_AWS_REGION: region,
   /** The payload bucket (section 7 layout). */
   SPUR_S3_BUCKET: bucket,
+  /**
+   * WP-844: true when the deployment has a Transfer Family server, set by CDK only then. Unset or
+   * false, `as2` channels are refused with CONFIG_INVALID and Transfer Family is never called.
+   */
+  SPUR_TRANSFER_ENABLED: z.stringbool().default(false),
   /** Retention tags on puts and presigned PUTs (Q-703); on unless set to false. */
   SPUR_S3_RETENTION_TAGS: z.stringbool().default(true),
   /**
@@ -178,13 +183,15 @@ export function parseAwsAdapterEnv(source: Record<string, string | undefined>): 
 
 /**
  * The part of the `aws` environment the API's channel clients and uploads read (WP-604b
- * deliverable 4, Q-716): region, payload bucket, the other deployment buckets and tagging.
+ * deliverable 4, Q-716): region, payload bucket, the other deployment buckets and tagging, and
+ * whether Transfer Family exists (WP-844).
  */
 export const awsChannelEnvSchema = awsAdapterEnvSchema.pick({
   SPUR_AWS_REGION: true,
   SPUR_S3_BUCKET: true,
   SPUR_DEPLOYMENT_BUCKETS: true,
   SPUR_S3_RETENTION_TAGS: true,
+  SPUR_TRANSFER_ENABLED: true,
   SPUR_CHANNEL_TEST_FUNCTION: true,
   SPUR_IMPORT_FUNCTION: true,
 });

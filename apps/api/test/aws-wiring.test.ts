@@ -1,13 +1,18 @@
 import { AwsS3ChannelClient } from '@spur/adapters-aws';
 import { createAdapters, MemorySecretStore } from '@spur/adapters-local';
-import { type ChannelTestResult, DESTINATION_REFUSED_MESSAGE } from '@spur/channels';
+import {
+  AS2_WITHOUT_TRANSFER_MESSAGE,
+  type ChannelTestResult,
+  DESTINATION_REFUSED_MESSAGE,
+  testChannel,
+} from '@spur/channels';
 import type { ChannelRow, ChannelsRepository, Database } from '@spur/db';
 import { createStagedUpload } from '@spur/graphql';
 import type { CompiledChannel } from '@spur/ports';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as registryModule from '../src/channel-registry.ts';
 import * as serverModule from '../src/server.ts';
-import { databaseChannelsSource } from '../src/sources/channels.ts';
+import { channelInputErrors, databaseChannelsSource } from '../src/sources/channels.ts';
 import { channelDestinationIssues } from '../src/sources/destinations.ts';
 import * as sourcesModule from '../src/sources/index.ts';
 import { buildApi } from '../src/wiring.ts';
@@ -96,17 +101,129 @@ describe('WP-604b AC8 the API aws build passes the aws channel clients (Q-666)',
       as2StubRoot: '/unused',
       adapters: createAdapters('memory', {}),
       logger: captureLogger(),
-      aws: { region: 'eu-west-1', payloadBucket: 'spur-test-payloads', deploymentBuckets: [] },
+      aws: {
+        region: 'eu-west-1',
+        payloadBucket: 'spur-test-payloads',
+        deploymentBuckets: [],
+        transferEnabled: true,
+      },
       as2Client,
     });
+    if ('unavailable' in clients.as2) throw new Error('as2 should be available');
     expect(clients.as2.inbox).toBeUndefined();
     await clients.as2.transport.describeConnector('c-0123456789abcdef0');
     expect((sent[0] as object).constructor.name).toBe('DescribeConnectorCommand');
   });
 
+  it('WP-844 AC7 the build reads SPUR_TRANSFER_ENABLED: unset, as2 is unavailable; true, it has its transport', () => {
+    build(AWS);
+    expect(passedRegistry()?.as2).toEqual({ unavailable: AS2_WITHOUT_TRANSFER_MESSAGE });
+    build({ ...AWS, SPUR_TRANSFER_ENABLED: 'true' });
+    expect(passedRegistry()?.as2).toHaveProperty('transport');
+  });
+
   it('REQ-CON-003 AC1 under aws a missing SPUR_S3_BUCKET stops the API with CONFIG_INVALID', () => {
     const { SPUR_S3_BUCKET: _, ...missing } = AWS;
     expect(() => build(missing)).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+});
+
+describe('WP-844 AC7 the API under aws without Transfer Family refuses as2 channels', () => {
+  const OUT = {
+    connectorId: 'c-0123456789abcdef0',
+    localProfileId: 'p-0123456789abcdef3',
+    partnerProfileId: 'p-0123456789abcdef4',
+  };
+  const IN = {
+    agreementId: 'a-0123456789abcdef1',
+    serverId: 's-0123456789abcdef2',
+    localProfileId: 'p-0123456789abcdef3',
+    partnerProfileId: 'p-0123456789abcdef4',
+  };
+  function world() {
+    const sent: unknown[] = [];
+    const adapters = createAdapters('memory', {});
+    const registry = registryModule.apiChannelRegistry({
+      clock: adapters.clock,
+      localdir: false,
+      destinations: { enforce: true, allowedNetworks: [] },
+      ...registryModule.apiChannelClients('aws', {
+        as2StubRoot: '/unused',
+        adapters,
+        logger: captureLogger(),
+        aws: {
+          region: 'eu-west-1',
+          payloadBucket: 'spur-test-payloads',
+          deploymentBuckets: [],
+          transferEnabled: false,
+        },
+        as2Client: {
+          send: async (command: unknown) => {
+            sent.push(command);
+            return {};
+          },
+        },
+      }),
+    });
+    return { registry, sent, adapters };
+  }
+
+  it('WP-844 AC7 saving an inbound or outbound as2 channel is CONFIG_INVALID on input.type with the reason', () => {
+    const { registry, sent } = world();
+    for (const [direction, settings] of [
+      ['in', IN],
+      ['out', OUT],
+    ] as const) {
+      expect(
+        channelInputErrors(registry, { type: 'as2', direction, settings, filenameTemplate: null }),
+      ).toEqual([
+        { field: ['input', 'type'], code: 'CONFIG_INVALID', message: AS2_WITHOUT_TRANSFER_MESSAGE },
+      ]);
+    }
+    expect(AS2_WITHOUT_TRANSFER_MESSAGE).toMatch(/Transfer Family/);
+    expect(sent).toEqual([]);
+  });
+
+  it('WP-844 AC7 testing an existing as2 channel answers CONFIG_INVALID with the reason and never calls Transfer Family', async () => {
+    const { registry, sent, adapters } = world();
+    for (const [direction, settings] of [
+      ['in', IN],
+      ['out', OUT],
+    ] as const) {
+      const channel = {
+        id: '0190a8f0-0000-7000-8000-0000000000c1',
+        code: `as2-${direction}`,
+        name: 'AS2',
+        direction,
+        type: 'as2',
+        settings,
+        timezone: 'UTC',
+        archive: false,
+      } as CompiledChannel;
+      const result = await testChannel(channel, {
+        registry,
+        secrets: new MemorySecretStore(),
+        clock: adapters.clock,
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        errorCode: 'CONFIG_INVALID',
+        message: AS2_WITHOUT_TRANSFER_MESSAGE,
+      });
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('WP-844 AC7 other channel types are checked on their settings as before, not refused by type', () => {
+    const { registry } = world();
+    const errors = channelInputErrors(registry, {
+      type: 'http-in',
+      direction: 'in',
+      settings: {},
+      filenameTemplate: null,
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.map((e) => e.field?.slice(0, 2))).not.toContainEqual(['input', 'type']);
   });
 });
 

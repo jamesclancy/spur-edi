@@ -409,7 +409,10 @@ export class ObservabilityStack extends SpurStack {
     // WP-810b: the auth-stack rule; its backstop schedule is in `default`.
     const failed = this.total('Failed deliveries', {
       objects: rule(this.name('inbox-object-created')),
-      as2: rule(this.name('transfer-as2-events')),
+      // WP-844: the AS2 rule exists only with a Transfer Family server.
+      ...(this.config.inbound.transfer === undefined
+        ? {}
+        : { as2: rule(this.name('transfer-as2-events')) }),
       auth: rule(this.name('auth-stack-updated')),
       polls: group(this.name('polls')),
       other: group('default'),

@@ -81,6 +81,32 @@ Nothing deploys until the spec owner does all of this:
 While `SPUR_DEPLOY_ENABLED` is not `true`, only the `deploys disabled` job runs. It prints a notice
 and holds no credentials.
 
+## The Transfer Family server (WP-844)
+
+`inbound.transfer` in `infra/cdk/src/config/<env>.ts` decides whether the environment has an AWS
+Transfer Family server. The server is billed per enabled protocol per hour whether or not a
+partner connects, and its internet-facing endpoint holds one Elastic IP per availability zone, so
+the committed `test` config leaves the block out (spec owner, 2027-01-01). `staging` and `prod`
+keep it, with SFTP and AS2.
+
+With the block present, the inbound stack creates the server, its security group, Elastic IPs,
+logging and access roles, the `spur-<env>-transfer-as2-events` rule and the
+`spur-<env>-transfer-server-*` outputs; the deliver function and the large task may start AS2
+connector transfers; `spur-<env>-eventbridge-delivery-failed` watches the AS2 rule; and every
+function gets `SPUR_TRANSFER_ENABLED=true`.
+
+With the block left out, none of those exist and no function has `SPUR_TRANSFER_ENABLED`. Partners
+cannot push over SFTP or AS2. The API and the workers then refuse `as2` channels: saving one
+returns `CONFIG_INVALID` on `input.type` with the message "AS2 is not available in this
+deployment: it has no AWS Transfer Family server", and the connection test and every send on an
+`as2` channel fail with the same error, without calling Transfer Family. `sftp-server` has no
+adapter yet and is refused as an unknown type either way.
+
+To turn the server on or off, add or remove the block and deploy. Removing it deletes the server;
+its Elastic IPs follow the environment's removal policy (retained in `staging` and `prod`), and
+partners who allow-listed them must be told. Check an `as2` channel's connection test after
+turning it on.
+
 ## Expand, then contract (REQ-DB-005)
 
 `migrate` runs before the new code goes live, so for a while the old code runs on the new schema.

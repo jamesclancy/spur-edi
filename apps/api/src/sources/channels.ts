@@ -99,8 +99,10 @@ export function channelInputErrors(
       invalid(['input', 'direction'], `The ${input.type} type has no ${input.direction} direction`),
     ];
   }
+  const { settings, unavailable } = registry.get(input.type, input.direction);
+  // WP-844: a type this deployment cannot run (`as2` without Transfer Family), with the reason.
+  if (unavailable !== undefined) return [invalid(['input', 'type'], unavailable)];
   const errors: UserErrorShape[] = [];
-  const { settings } = registry.get(input.type, input.direction);
   const checked = validate(settings, input.settings, ['input', 'settings']);
   if (!checked.ok) errors.push(...checked.errors);
   if (input.filenameTemplate != null) {

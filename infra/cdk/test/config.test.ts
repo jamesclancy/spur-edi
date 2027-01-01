@@ -236,3 +236,37 @@ describe('WP-602 function config', () => {
     expect(messageOf(() => parseEnvironmentConfig(config))).toMatch(/channelAllowedNetworks/);
   });
 });
+
+describe('WP-844 optional Transfer Family server', () => {
+  const STAGING_TRANSFER = () =>
+    structuredClone((ENVIRONMENTS.staging as { inbound: { transfer: unknown } }).inbound.transfer);
+  const withTransfer = (transfer: unknown) => {
+    const base = valid() as { inbound: Record<string, unknown> };
+    return { ...base, inbound: { ...base.inbound, transfer } };
+  };
+
+  it('WP-844 AC1 the committed test config has no Transfer server; staging and prod keep SFTP and AS2', () => {
+    expect(loadEnvironmentConfig('test').inbound.transfer).toBeUndefined();
+    for (const name of ['staging', 'prod'] as const) {
+      expect(loadEnvironmentConfig(name).inbound.transfer?.protocols).toEqual(['SFTP', 'AS2']);
+    }
+  });
+
+  it('WP-844 AC1 a config without inbound.transfer parses, and a present block keeps its rules', () => {
+    expect(parseEnvironmentConfig(withTransfer(undefined)).inbound.transfer).toBeUndefined();
+    const on = parseEnvironmentConfig(withTransfer(STAGING_TRANSFER())).inbound.transfer;
+    expect(on?.protocols).toEqual(['SFTP', 'AS2']);
+    expect(
+      messageOf(() =>
+        parseEnvironmentConfig(withTransfer({ ...(STAGING_TRANSFER() as object), protocols: [] })),
+      ),
+    ).toMatch(/inbound\.transfer\.protocols/);
+    expect(
+      messageOf(() =>
+        parseEnvironmentConfig(
+          withTransfer({ ...(STAGING_TRANSFER() as object), ingressCidrs: [] }),
+        ),
+      ),
+    ).toMatch(/inbound\.transfer\.ingressCidrs/);
+  });
+});

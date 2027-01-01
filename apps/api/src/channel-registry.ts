@@ -4,8 +4,10 @@ import {
   type TransferSender,
 } from '@spur/adapters-aws';
 import {
+  AS2_WITHOUT_TRANSFER_MESSAGE,
   type As2InboundOptions,
   type As2OutboundOptions,
+  type As2Unavailable,
   type ChannelLogger,
   type ChannelRegistry,
   createChannelRegistry,
@@ -34,7 +36,8 @@ import type { AdapterSet, Clock } from '@spur/ports';
  */
 export interface ApiChannelClients {
   s3: S3AdapterOptions;
-  as2: As2OutboundOptions & As2InboundOptions;
+  /** WP-844: `{ unavailable }` under `aws` without a Transfer Family server. */
+  as2: (As2OutboundOptions & As2InboundOptions) | As2Unavailable;
 }
 
 /**
@@ -80,10 +83,16 @@ export interface ApiChannelClientDeps {
   /** The `s3` client factory under `local` and `aws`; default the AWS SDK one. Tests replace it. */
   s3ClientFactory?: S3ClientFactory;
   /**
-   * Under `aws`, required: the region, the payload bucket `as2` sends from, and the buckets `s3`
-   * channels may not name (Q-704). From `parseAwsChannelEnv`.
+   * Under `aws`, required: the region, the payload bucket `as2` sends from, the buckets `s3`
+   * channels may not name (Q-704), and whether Transfer Family exists (`SPUR_TRANSFER_ENABLED`,
+   * WP-844). From `parseAwsChannelEnv`.
    */
-  aws?: { region: string; payloadBucket: string; deploymentBuckets: readonly string[] };
+  aws?: {
+    region: string;
+    payloadBucket: string;
+    deploymentBuckets: readonly string[];
+    transferEnabled: boolean;
+  };
   /** The Transfer Family client under `aws`; default a new one. Tests replace it. */
   as2Client?: TransferSender;
 }
@@ -105,7 +114,8 @@ const s3NeedsLocal: S3ClientFactory = () => {
  * - `aws` (WP-604b, as `buildAwsChannelRegistry` in apps/worker): `s3` on
  *   `createAwsS3ClientFactory()` without the endpoint override (REQ-SEC-012), with the channel's
  *   own credentials required and the deployment's buckets refused (Q-704); `as2` on
- *   `AwsAs2TransferTransport` over the payload bucket, with no stub inbox.
+ *   `AwsAs2TransferTransport` over the payload bucket, with no stub inbox. WP-844: without a
+ *   Transfer Family server, `as2` is registered unavailable and no Transfer client is built.
  */
 export function apiChannelClients(
   runtime: 'aws' | 'local' | 'memory',
@@ -117,12 +127,19 @@ export function apiChannelClients(
         details: { variable: 'SPUR_S3_BUCKET' },
       });
     }
-    const { region, payloadBucket, deploymentBuckets } = deps.aws;
-    const transfer = new AwsAs2TransferTransport({
-      bucket: payloadBucket,
-      region,
-      ...(deps.as2Client === undefined ? {} : { client: deps.as2Client }),
-    });
+    const { region, payloadBucket, deploymentBuckets, transferEnabled } = deps.aws;
+    const as2: ApiChannelClients['as2'] = transferEnabled
+      ? {
+          transport: withAs2ObjectNames(
+            new AwsAs2TransferTransport({
+              bucket: payloadBucket,
+              region,
+              ...(deps.as2Client === undefined ? {} : { client: deps.as2Client }),
+            }),
+          ),
+          tracking: deps.adapters.tracking,
+        }
+      : { unavailable: AS2_WITHOUT_TRANSFER_MESSAGE };
     return {
       // Q-704: no endpoint override, the channel's own credentials, no deployment bucket.
       s3: {
@@ -130,7 +147,7 @@ export function apiChannelClients(
         requireCredentials: true,
         deploymentBuckets,
       },
-      as2: { transport: withAs2ObjectNames(transfer), tracking: deps.adapters.tracking },
+      as2,
     };
   }
   const { adapters, as2StubRoot, logger } = deps;

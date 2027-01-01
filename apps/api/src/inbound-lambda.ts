@@ -99,6 +99,7 @@ export function createInboundLambda(
         region: env.SPUR_AWS_REGION,
         payloadBucket: env.SPUR_S3_BUCKET,
         deploymentBuckets: deploymentBucketsOf(env),
+        transferEnabled: env.SPUR_TRANSFER_ENABLED,
       },
     }),
   });

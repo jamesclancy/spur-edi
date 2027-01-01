@@ -236,18 +236,20 @@ describe.each(ENVIRONMENT_NAMES)('WP-709b large-file path (%s)', (env) => {
     const task = grants(statementsOf(roleId('large-task')));
     expect(task.length).toBeGreaterThan(0);
     expect(task.filter((g) => !allowed.has(g))).toEqual([]);
-    // The data permissions both stages need are all there: table, objects, secrets, queues, AS2.
+    // The data permissions both stages need are all there: table, objects, secrets, queues, and
+    // AS2 where the environment has a Transfer Family server (WP-844: not in test).
     const actions = new Set(task.map((g) => (JSON.parse(g) as string[])[1]));
+    const transferOn = config.inbound.transfer !== undefined;
     for (const action of [
       'dynamodb:UpdateItem',
       's3:PutObject',
       'secretsmanager:GetSecretValue',
       'sqs:SendMessage',
-      'transfer:StartFileTransfer',
       'kms:GenerateDataKey',
     ]) {
       expect(actions).toContain(action);
     }
+    expect(actions.has('transfer:StartFileTransfer')).toBe(transferOn);
     // ECS tasks assume it only from this account.
     const role = t.toJSON().Resources[roleId('large-task')] as Resource;
     expect(JSON.stringify(role.Properties.AssumeRolePolicyDocument)).toContain(

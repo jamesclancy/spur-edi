@@ -272,7 +272,8 @@ Partners often allow-list the addresses Spur connects from. The Channels screen 
 lists these fixed egress addresses under "Egress IP addresses", for example `203.0.113.10` and
 `203.0.113.11`; in AWS they are the NAT gateways' Elastic IPs, which the operator sets with
 `SPUR_EGRESS_ADDRESSES`. Partners who connect to Spur over SFTP or AS2 connect to the Transfer
-Family endpoint, which has Elastic IPs of its own.
+Family endpoint, which has Elastic IPs of its own. A deployment without a Transfer Family server
+offers neither, and refuses `as2` channels.
 
 ## Runtimes and local twins {#runtimes}
 

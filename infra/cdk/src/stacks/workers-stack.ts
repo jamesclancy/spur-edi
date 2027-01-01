@@ -298,6 +298,8 @@ export class WorkersStack extends SpurStack {
       ...(config.channelAllowedNetworks.length === 0
         ? {}
         : { SPUR_CHANNEL_ALLOWED_NETWORKS: config.channelAllowedNetworks.join(',') }),
+      // WP-844: `as2` channels work only with a Transfer Family server; absent, they are refused.
+      ...(config.inbound.transfer === undefined ? {} : { SPUR_TRANSFER_ENABLED: 'true' }),
     };
 
     // Functions: three in the channel subnets behind the fixed egress addresses (section 4).
@@ -662,8 +664,12 @@ export class WorkersStack extends SpurStack {
     grantSend(grantee, this.webhookQueue);
   }
 
-  /** `as2` delivery through Transfer Family connectors (WP-604b). */
+  /**
+   * `as2` delivery through Transfer Family connectors (WP-604b). WP-844: none without a Transfer
+   * Family server, where the worker refuses `as2` channels.
+   */
   private grantAs2Send(role: IRole): void {
+    if (this.config.inbound.transfer === undefined) return;
     role.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,

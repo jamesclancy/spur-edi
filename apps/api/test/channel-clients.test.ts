@@ -76,7 +76,12 @@ function clientsFor(
     logger: captureLogger(),
     ...(s3ClientFactory === undefined ? {} : { s3ClientFactory }),
     // WP-604b: the aws clients name the region and the payload bucket.
-    aws: { region: 'eu-west-1', payloadBucket: 'spur-test-payloads', deploymentBuckets: [] },
+    aws: {
+      region: 'eu-west-1',
+      payloadBucket: 'spur-test-payloads',
+      deploymentBuckets: [],
+      transferEnabled: true,
+    },
   });
 }
 

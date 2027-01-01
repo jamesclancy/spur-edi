@@ -74,3 +74,9 @@ simulator's BigBox persona trades through the same folders.
 The channel uses the real Transfer Family server, agreements and connectors. The connector makes
 the outbound connection, so the destination policy of Spur's own connections does not apply to
 it; the partner's URL is part of the connector.
+
+A deployment can run without a Transfer Family server, to save its hourly cost; a test
+environment often does. There, `as2` is not available: saving an `as2` channel is refused with
+`CONFIG_INVALID` and the message "AS2 is not available in this deployment: it has no AWS Transfer
+Family server", and a connection test or a send on an `as2` channel saved earlier fails with the
+same error. Ask your operator which deployments have the server.
