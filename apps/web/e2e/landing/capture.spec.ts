@@ -129,6 +129,10 @@ async function kitOutputs(): Promise<string[]> {
 async function runRoute(page: Page, code: string): Promise<void> {
   await open(page, '/t/{tenant}/runs');
   const select = page.getByLabel('Route', { exact: true });
+  // The route options load after the page renders.
+  await expect(select.locator('option').filter({ hasText: `${code} · ` })).toHaveCount(1, {
+    timeout: PAGE_TIMEOUT,
+  });
   const label = await select.evaluate(
     (el, want) =>
       Array.from((el as HTMLSelectElement).options)
