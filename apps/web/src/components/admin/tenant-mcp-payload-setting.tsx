@@ -12,7 +12,9 @@ import {
 } from '@spur/ui';
 import { useId, useState } from 'react';
 import { SetTenantMcpPayloadAccessMutation } from '../../lib/admin-documents';
+import { EXTRA_HELP } from '../../lib/help-links';
 import { useConfigClient } from '../config/use-config-client';
+import { HelpLink } from '../help-link';
 
 /**
  * MCP payload access for the tenant (CR-094, REQ-WEB-016), for admins, beside the MFA policy.
@@ -78,7 +80,8 @@ export function TenantMcpPayloadSetting({ enabled }: { enabled: boolean }) {
         </div>
         <p id={`${id}-hint`} className="text-sm text-fg-muted">
           Off by default. When on, AI assistants connected through the MCP server can read document
-          contents. Turning it off takes effect on the next request.
+          contents. Turning it off takes effect on the next request.{' '}
+          <HelpLink target={EXTRA_HELP.mcpPayload} />
         </p>
         {error && (
           <p role="alert" className="text-sm text-danger">

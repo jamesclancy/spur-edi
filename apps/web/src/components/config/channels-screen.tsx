@@ -12,6 +12,8 @@ import {
 import { channelFormSchema, channelFormValues, formErrors } from '../../lib/config-forms';
 import { configItemHref } from '../../lib/config-paths';
 import type { ChannelFormSchema } from '../../lib/form-schemas';
+import { channelHelp } from '../../lib/help-links';
+import { HelpLink } from '../help-link';
 import { useTenant } from '../providers';
 import { UrlDataTable } from '../url-data-table';
 import { ArchiveActions, ArchivedBadge, ShowArchivedToggle } from './archive-controls';
@@ -270,6 +272,13 @@ function ChannelForm({
     : undefined;
   return (
     <>
+      {/* WP-910 AC3: follows the selected type and direction to its reference (REQ-WEB-009). */}
+      <p className="mb-2">
+        <HelpLink
+          target={channelHelp(type, direction, generated !== undefined)}
+          text="Settings reference"
+        />
+      </p>
       {warning === undefined ? null : (
         <p role="note" className="mb-4 rounded-md border border-border px-3 py-2 text-sm">
           {warning}

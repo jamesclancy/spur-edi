@@ -11,6 +11,11 @@ import { ensureFresh, isSignedIn, type SessionData, sessionOptions } from './ser
 /** Paths that need a session; sign-in, login, callback and logout stay public. */
 const PROTECTED = /^\/(?:$|t(?:\/|$)|invite\/|api\/graphql$)/;
 /**
+ * WP-910 (Q-1123): the user guide holds no tenant data, so it is read without signing in. It
+ * still gets the security headers below, like every other console response.
+ */
+const PUBLIC = /^\/docs(?:\/|$)/;
+/**
  * WP-805 AC5: the invitation page and the sign-in steps carry the invitation token in their URL
  * (the page path, then `returnTo`); no request from them, or after their redirects, sends it on.
  */
@@ -39,7 +44,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // names the issuer's origin (Cognito's endpoint is on the hosted domain, already listed).
   const formTargets =
     pathname === SIGN_IN ? [...new Set([...hosted, new URL(env.OIDC_ISSUER).origin])] : hosted;
-  const csp = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
+  // WP-910: the guide's pages run no script, so under /docs the policy allows none.
+  const policy = contentSecurityPolicy(nonce, env.storageOrigins, formTargets);
+  const csp = PUBLIC.test(pathname)
+    ? policy.replace(/script-src [^;]*/, "script-src 'none'")
+    : policy;
   request.headers.set('content-security-policy', csp);
   request.headers.set('x-nonce', nonce);
   // The GraphQL route's Origin and Content-Type check runs before the session is read or a token
@@ -47,7 +56,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const refused = pathname === GRAPHQL ? checkGraphQLRequest(request.headers, env.appOrigin) : null;
   const response = refused
     ? new NextResponse(refused.body, refused)
-    : PROTECTED.test(pathname)
+    : PROTECTED.test(pathname) && !PUBLIC.test(pathname)
       ? await protect(request)
       : NextResponse.next({ request: { headers: request.headers } });
   for (const [name, value] of securityHeaders(csp, { secure: env.secureCookies })) {
