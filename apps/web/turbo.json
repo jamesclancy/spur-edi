@@ -12,6 +12,7 @@
         "$TURBO_ROOT$/apps/api/schema.graphql",
         "$TURBO_ROOT$/packages/mapping-sdk/index.d.ts",
         "$TURBO_ROOT$/docs/guide/**",
+        "$TURBO_ROOT$/docs/landing/**",
         "$TURBO_ROOT$/tools/docs-site/src/**",
         "$TURBO_ROOT$/tools/docs-site/package.json"
       ],
