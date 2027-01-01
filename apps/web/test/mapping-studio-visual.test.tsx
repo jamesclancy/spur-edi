@@ -668,6 +668,63 @@ describe('WP-924b movable nodes in the studio', () => {
 });
 
 describe('WP-854 room for the grammar panes', () => {
+  /** The studio's three columns in DOM order, which is also the order they are shown in. */
+  const columns = () =>
+    ['Test cases', 'Mapping', 'Output']
+      .map((name) => screen.getByRole('region', { name }))
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+      .map((el) => el.getAttribute('aria-labelledby'));
+  const CODE_ORDER = ['mapping-cases-h', 'mapping-code-h', 'mapping-output-h'];
+  const ROOMY_ORDER = ['mapping-code-h', 'mapping-cases-h', 'mapping-output-h'];
+  const noCssOrder = () => {
+    for (const name of ['Test cases', 'Mapping', 'Output']) {
+      expect(screen.getByRole('region', { name }).className).not.toMatch(/(^|\s|:)order-/);
+    }
+  };
+
+  it('WP-854 REQ-WEB-007 WCAG 2.4.3 the DOM order of the columns is the order shown, in both toggle states', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    expect(columns()).toEqual(CODE_ORDER);
+    await openVisual(user);
+    // The mapping is shown first, above the test cases and output, at every width: no CSS order.
+    expect(columns()).toEqual(ROOMY_ORDER);
+    noCssOrder();
+    await user.click(
+      screen.getByRole('button', { name: 'Test cases and output beside the canvas' }),
+    );
+    expect(columns()).toEqual(CODE_ORDER);
+    noCssOrder();
+    await user.click(
+      screen.getByRole('button', { name: 'Test cases and output beside the canvas' }),
+    );
+    expect(columns()).toEqual(ROOMY_ORDER);
+    await user.click(tab('Code'));
+    expect(columns()).toEqual(CODE_ORDER);
+  });
+
+  it('WP-854 toggling the columns keeps the editors mounted with their state', async () => {
+    const user = userEvent.setup();
+    await renderStudio();
+    const code = editor();
+    fireEvent.change(code, { target: { value: `${code.value}\n// kept` } });
+    await openVisual(user);
+    const canvas = screen.getByTestId('mapping-canvas');
+    const form = await screen.findByRole('form', { name: 'Add a mapping line' }, VISUAL);
+    const input = within(form).getByLabelText('Input field') as HTMLSelectElement;
+    await user.selectOptions(input, 'BGM · 1004');
+    const toggle = screen.getByRole('button', { name: 'Test cases and output beside the canvas' });
+    await user.click(toggle);
+    await user.click(toggle);
+    // The same elements, not new ones: nothing remounted, so editor text and undo, the canvas and
+    // its choices are as they were.
+    expect(screen.getByTestId('mapping-canvas')).toBe(canvas);
+    expect(within(form).getByLabelText('Input field')).toBe(input);
+    expect(input.value).toBe('BGM · 1004');
+    expect(editor()).toBe(code);
+    expect(code.value).toContain('// kept');
+  });
+
   it('WP-854 AC1 REQ-WEB-015 the Visual tab gives the mapping the full width, test cases and output below; a toggle puts them back', async () => {
     const user = userEvent.setup();
     await renderStudio();
@@ -677,7 +734,6 @@ describe('WP-854 room for the grammar panes', () => {
     expect(screen.queryByRole('button', { name })).toBeNull();
     await openVisual(user);
     expect(section.className).toContain('xl:col-span-2');
-    expect(section.className).toContain('order-first');
     const toggle = screen.getByRole('button', { name });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     await user.click(toggle);
