@@ -56,6 +56,13 @@ export interface MappingLayout {
   body: BlockLayout;
   length: number;
   hash: number;
+  /**
+   * The layout block at its fixed place (WP-924), usable or not: `lead` is its line break,
+   * `[start, end)` its comment. A change of positions rewrites or removes only this text.
+   */
+  block?: { lead: number; start: number; end: number };
+  /** The parsed positions as the block held them (`positionsText`), when it was usable. */
+  positions?: string;
 }
 
 export interface MappingGraph {
@@ -69,6 +76,15 @@ export interface MappingGraph {
   body: Step[];
   /** Set by the parser, for the span-preserving printer (WP-831). */
   layout?: MappingLayout;
+  /**
+   * Canvas node positions by node key, from the script's `spur-layout` block (WP-924, Q-1170).
+   * Undefined when the script has no usable block; `setPositions` and `resetPositions` set it.
+   */
+  positions?: Readonly<Record<string, { x: number; y: number }>>;
+  /** Why the script's layout block is ignored, when it has one that cannot be used (WP-924). */
+  layoutWarning?: string;
+  /** How many positions the last `setPositions` dropped to keep the block under its cap. */
+  positionsDropped?: number;
 }
 
 /** Why a script has no graph: not one `defineMapping` default export, or a syntax error. */

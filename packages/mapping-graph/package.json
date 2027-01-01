@@ -25,7 +25,8 @@
     "test:property": "vitest run --coverage.enabled=false test/property.test.ts"
   },
   "dependencies": {
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@spur/grammar": "workspace:*",
