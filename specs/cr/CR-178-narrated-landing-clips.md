@@ -1,7 +1,8 @@
 # CR-178: Narrated, captioned and zoomed landing page clips
 
 Raised by: Planner (P10, spec owner request) · Date: 2027-01-01 · Status: proposed; the spec owner
-approves it by merging the pull request that adds it
+approves it by merging the pull request that adds it. The spec owner decided the voice, Q-1257 and
+the WP-1006 size on 2027-01-01 (see "Decision"); the rest is reviewed in the pull request
 Frozen contracts: none. This CR changes no code, schema or frozen contract
 (`packages/ports/src`, `packages/grammar/schema`, `packages/mapping-sdk/index.d.ts`,
 `apps/api/schema.graphql`, `packages/db/schema` and `packages/tracking/src/keys.ts` are untouched).
@@ -13,7 +14,7 @@ do not change.
 Spec refs: REQ-WEB-007, REQ-WEB-018 to REQ-WEB-021; section 17 PR gate 5 (license allowlist) and
 G9; section 18 P10 (WP-1001 to WP-1005, WP-1002b); Q-1092, Q-1095, Q-1123, Q-1160 to Q-1163;
 ADR-009, ADR-012; WP-1001, WP-1002, WP-1002b, WP-1004
-Questions raised: Q-1257, Q-1258, Q-1259, Q-1260.
+Questions raised: Q-1257 (answered), Q-1258, Q-1259, Q-1260.
 Work package: WP-1006 (`specs/wp/WP-1006-narrated-landing-clips.md`).
 
 ## Problem
@@ -237,8 +238,8 @@ fail. Code licences and voice licences are checked separately below, since they 
 | Part | Licence | Size | Kind |
 | --- | --- | --- | --- |
 | Kokoro-82M v1.0 ONNX weights (`onnx-community/Kokoro-82M-v1.0-ONNX`, 8-bit `model_quantized.onnx`; fp32 if the 8-bit output sounds worse) | Apache-2.0 | 92 MB (fp32 326 MB) | Model file, downloaded by the script on first use into a local cache, pinned by SHA-256, never committed |
-| Voice style vector (`voices/af_heart.bin`, or `bf_emma.bin` for British English) | Apache-2.0 (same repository) | 0.5 MB each | As above |
-| Voice training data | Stated as public-domain or permissively licensed audio (Apache, MIT), plus synthetic audio from closed providers. Two small CC BY sets are included (under 12 hours). | | Recorded as a risk below |
+| Voice style vector `voices/af_heart.bin` (US English, the spec owner's choice) | Apache-2.0 (same repository) | 0.5 MB | As above |
+| Voice training data | Stated as public-domain or permissively licensed audio (Apache, MIT), plus synthetic audio from closed providers. Two small CC BY sets are included (under 12 hours). | | Caveat accepted by the spec owner (below) |
 | `onnxruntime-web` (pure JavaScript and WebAssembly, runs in Node, no install script) | MIT. Its dependencies are `onnxruntime-common` (MIT), `long` (Apache-2.0), `protobufjs` (BSD-3-Clause), `flatbuffers` (Apache-2.0), `guid-typescript` (ISC) and `platform` (MIT). | about 150 MB unpacked | **Dev-only tool dependency** of a new private workspace package `tools/landing-voice`, so the license and osv gates check it like any other package |
 | Grapheme-to-phoneme step | Our own code: a lexicon lookup over the committed lexicon (Q-1258). No eSpeak NG. | small | Repository code |
 
@@ -247,6 +248,21 @@ The official Python package (`kokoro`) is not used: through `misaki[en]` it pull
 and `num2words` (LGPL). The npm package `kokoro-js` is not used either: it is tagged Apache-2.0,
 but its `phonemizer` dependency bundles eSpeak NG compiled to WebAssembly, so it carries GPL code
 behind an allowed tag.
+
+**Inference clean room (spec owner rule, 2027-01-01).** Spur uses only the published model weights
+and voice files, downloaded by pinned SHA-256. Nobody working on Spur clones, opens, searches or
+copies the code of Kokoro, `kokoro`, `kokoro-js`, StyleTTS 2, Piper, `misaki` or any other
+inference or text-to-phoneme code for these models. Spur writes its own inference on
+`onnxruntime-web` from the inputs and outputs the model cards document. For Kokoro those are
+`input_ids` (phoneme token ids from the model's `config.json` vocabulary, padded with 0 at both
+ends, at most 510 tokens), `style` (a 1 by 256 row of the voice file, picked by token count) and
+`speed`, giving 24 kHz audio. If the documented interface is not enough to write the inference
+without reading their code, the builder stops and raises a question; they do not read it. The same
+rule covers the Piper fallback (its voice's `.onnx.json` config is data, not code). It stands
+beside the EDI clean-room rule of AGENTS.md and is repeated in WP-1006. The planner's licence
+research for this CR looked only at package metadata and import lines to find the GPL
+dependencies listed above, before the rule existed. No code from them is used, and WP-1006 does
+not rely on that reading.
 
 **Fallback: Piper's `en_US-ljspeech` voice, run through the same ONNX Runtime path.**
 
@@ -268,22 +284,18 @@ owner's decision).
 
 **FFmpeg, for encoding and mixing.** The script encodes the picture to VP9 (two-pass, libvpx) and
 the voice to Opus (libopus). It normalises the voice to -16 LUFS integrated with a true peak under
--1.5 dBTP (`loudnorm`), then muxes both into WebM. FFmpeg is LGPL-2.1-or-later, or GPL when built
-with `--enable-gpl`; libvpx and libopus are BSD-3-Clause. FFmpeg is a **system binary the developer
-installs**. It runs as a separate process on the developer's machine, is never linked or shipped,
-and is not in the lockfile. Because LGPL and GPL are not on the allowlist, Q-1257 asks whether such
-a local tool is in the gate's scope. The conservative reading: allowed only as an LGPL build (the
-script reads `ffmpeg -version` and refuses a build configured with `--enable-gpl` or
-`--enable-nonfree`), and recorded in the manifest. A prebuilt LGPL static build is about 100 to
-130 MB. If the spec owner rules that no non-allowlisted tool may be used at all, the fallback is to
-keep Playwright's VP8 picture, encode Opus in the capture browser with WebCodecs, and mux with a
-small WebM writer in the repository. That needs no new binary, but the picture quality is lower.
+-1.5 dBTP (`loudnorm`), then muxes both into WebM. Decided by the spec owner on 2027-01-01
+(Q-1257): the developer uses **FFmpeg from Ubuntu** (`apt install ffmpeg`) on their own machine. It
+is never added to the repository, its packages or the lockfile, and it runs only as a separate
+process during local capture. There is no check on how it was built. The capture script only
+requires an `ffmpeg` binary on `PATH`, fails with a clear message naming the install command when
+it is missing, and records the FFmpeg version in the manifest.
 
-**Risk: voice data provenance.** Kokoro's card says part of its training audio is synthetic output
-of closed commercial TTS services. The weights are Apache-2.0, and the card says no open-model or
-cloned-voice audio was used, but the terms of those services are not ours to check. If the spec
-owner wants no doubt about the training data, choose the fallback voice (public-domain data). It
-sounds less natural.
+**Voice data caveat, accepted.** Kokoro's card says part of its training audio is synthetic output
+of closed commercial TTS services. The weights are Apache-2.0, which allows commercial use, and the
+card says no open-model or cloned-voice audio was used, but the terms of those services are not
+ours to check. The spec owner accepted this caveat on 2027-01-01 and chose Kokoro with `af_heart`.
+Piper's `en_US-ljspeech` (public-domain data) stays as the fallback.
 
 **Other effects:** the stills path is unchanged. REQ-WEB-018's "no new dependency" for the landing
 *build* (Q-1123) still holds: the page build and the served page gain nothing, and only the local
@@ -322,22 +334,34 @@ local machine; no frozen contract.
 2. Approve WebM with VP9 and Opus only, with no MP4 second source (section 2, Q-1260).
 3. Approve captions on by default, the transcript, and narration written as the audio description
    (section 3).
-4. Approve the voice: Kokoro-82M through `onnxruntime-web` as a dev-only dependency of
-   `tools/landing-voice`, with Piper's `en_US-ljspeech` as the fallback. Pick US English
-   (`af_heart`, the best-rated voice) or British English (`bf_emma`) to match the guide's spelling.
-   Accept the voice-data risk, or take the fallback (section 9).
-5. Answer Q-1257: FFmpeg as a locally installed LGPL build, or no non-allowlisted tool at all.
+4. Decided: Kokoro-82M with `af_heart`, under the inference clean-room rule, with Piper's
+   `en_US-ljspeech` as the fallback; the voice-data caveat accepted (section 9). Still open:
+   `onnxruntime-web` as a dev-only dependency of `tools/landing-voice`, which adds about 150 MB
+   to every `pnpm install`.
+5. Decided: Q-1257, FFmpeg from Ubuntu on the developer's machine, never in the repository.
 6. Answer Q-1258: where the pronunciation lexicon comes from.
 7. Approve serving clips as hashed static files, behind a CloudFront S3 behaviour on AWS
    (section 5, Q-1259).
 8. Approve the G9 and REQ-WEB-020 text (sections 8 and 10).
-9. WP-1006 is estimated at 1,800 to 2,300 lines. Waive the size limit for it, or let the builder
-   split it in two as the work package describes.
+9. Decided: WP-1006 may be one PR of up to about 2,300 changed lines.
 
 ## Decision
 
-Pending. Merging the pull request that adds this CR approves it, with the readings of Q-1257 to
-Q-1260 unless the spec owner answers them differently.
+Partly decided by the spec owner on 2027-01-01:
+
+- **Voice:** Kokoro-82M, since its Apache-2.0 weights allow commercial use, with the US voice
+  `af_heart`. Only the published weights and voice files are used, by pinned hash; Spur writes its
+  own inference and never opens or copies Kokoro's or any other inference code (section 9). Piper's
+  `en_US-ljspeech` stays as the fallback under the same rule. The synthetic-training-data caveat is
+  accepted.
+- **Q-1257:** FFmpeg from Ubuntu on the developer's machine, never in the repository, its packages
+  or the lockfile; no build check; the script requires `ffmpeg` on `PATH`.
+- **Size:** WP-1006 may be one PR of up to about 2,300 changed lines, not counting committed clips,
+  captions and the lockfile.
+
+Still open, for review in the pull request: Q-1258, Q-1259, Q-1260 and the extra install size of
+`onnxruntime-web`. Merging the pull request approves the CR with the readings of those questions
+unless the spec owner answers them differently.
 
 ## Sources consulted
 

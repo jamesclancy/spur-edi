@@ -12,11 +12,23 @@ with byte ranges, not embedded in the server bundle. The build refuses a clip, c
 narration that does not match the manifest.
 
 ## Inputs
-CR-178 (the whole proposal, approved by merging its PR) and the readings of Q-1257 to Q-1260.
+CR-178 (the whole proposal, approved by merging its PR); the spec owner's decisions of 2027-01-01
+(voice, Q-1257, size) and the readings of Q-1258 to Q-1260.
 WP-1002 and WP-1002b: the capture script, shot and clip lists, manifest, `whenHydrated` and
 `chooseFile`. WP-1001: the landing build, WebM header reader and budget. WP-1004: serving under
 `/welcome`, `proxy.ts` and `welcome.spec.ts`. WP-1003: the claims register and wording checks.
-The `onnx-community/Kokoro-82M-v1.0-ONNX` model card; the CMU Pronouncing Dictionary.
+The `onnx-community/Kokoro-82M-v1.0-ONNX` model card and the model's `config.json`, and for the
+fallback the `rhasspy/piper-voices` `en_US-ljspeech` model card and `.onnx.json` config (data
+only); the CMU Pronouncing Dictionary.
+
+## Inference clean room (spec owner rule, 2027-01-01)
+Like the EDI clean-room rule in AGENTS.md: never clone, open, search or copy the code of Kokoro,
+`kokoro`, `kokoro-js`, StyleTTS 2, Piper, `misaki` or any other inference or text-to-phoneme code
+for these models. Use only the published model weights and voice files, downloaded by pinned
+SHA-256, and write Spur's own inference on `onnxruntime-web` from the inputs and outputs the model
+cards document (CR-178 section 9). If the documented interface is not enough to write the
+inference without reading their code, stop and raise a question in `specs/questions/`; do not read
+it. List in the PR description the model cards and config files consulted.
 
 ## Deliverables
 1. **Spike, first commit.** Record in the PR which zoom method holds on the three flows: CSS
@@ -32,8 +44,9 @@ The `onnx-community/Kokoro-82M-v1.0-ONNX` model card; the CMU Pronouncing Dictio
      or `phonemizer` package. It fails on any word missing from the lexicon and lists them all.
    - A WebVTT writer: cue text is each line word for word, split to at most two lines of 42
      characters and cues of 1 to 7 seconds, with times from the measured durations.
-   - The voice is Kokoro-82M (`af_heart` or `bf_emma`, as the spec owner picked in CR-178). Piper's
-     `en_US-ljspeech` is behind the same interface as the fallback.
+   - The voice is Kokoro-82M with the US voice `af_heart` (spec owner decision). Piper's
+     `en_US-ljspeech` is behind the same interface as the fallback. Both inferences are Spur's own
+     code, written under the inference clean room above.
 3. **Narration sources:** `docs/landing/narration/<clip-id>.yaml` for the three clips (Zod schema:
    clip, voice, lines with step, say, focus, optional pauseAfterMs), and `lexicon.yaml`. The
    lexicon is converted from CMUdict by a script in `tools/landing-voice`, with hand-written
@@ -53,8 +66,10 @@ The `onnx-community/Kokoro-82M-v1.0-ONNX` model card; the CMU Pronouncing Dictio
      measured offsets, normalised to -16 LUFS integrated with true peak under -1.5 dBTP, and encoded
      to Opus mono 48 kHz at 32 to 48 kbit/s. Both are muxed into `<id>.webm`, and `<id>.vtt` is
      written beside it.
-   - FFmpeg is found on `PATH`. A build configured with `--enable-gpl` or `--enable-nonfree` is
-     refused (`// SPEC-Q-1257`), and its version is recorded.
+   - FFmpeg is the developer's Ubuntu package (Q-1257, decided), never added to the repository,
+     a package or the lockfile. The script requires an `ffmpeg` binary on `PATH`, and when it is
+     missing fails before capture with a message naming `sudo apt install ffmpeg`. There is no
+     build check. Its version is recorded in the manifest.
    - Metadata is stripped beyond the encoder defaults, so no machine paths or user names.
    - The script still refuses to run under `CI` or `GITHUB_ACTIONS`.
    - A sibling command `pnpm landing:clips` records only the clips. `pnpm landing:shots` still
@@ -112,10 +127,12 @@ The `onnx-community/Kokoro-82M-v1.0-ONNX` model card; the CMU Pronouncing Dictio
   with networking blocked after warm-up). A model or voice file with the wrong SHA-256 is refused.
   A word missing from the lexicon fails before capture, listing every missing word (unit tests).
   No eSpeak NG or `phonemizer` package is in the lockfile.
-- [ ] AC6 Licences: `onnxruntime-web` and its dependencies pass the license and osv gates. The
-  script refuses an FFmpeg build configured with `--enable-gpl` or `--enable-nonfree` (unit test
-  over sample `-version` output; Q-1257). The manifest records the engine, model, voice and
-  FFmpeg versions.
+- [ ] AC6 Licences and tools: `onnxruntime-web` and its dependencies pass the license and osv
+  gates. No FFmpeg package or binary, and no Kokoro, StyleTTS 2, Piper or `misaki` package, is in
+  the repository or the lockfile. With no `ffmpeg` on `PATH` the script fails before capture with
+  the install message (unit test with an empty `PATH`; Q-1257). The manifest records the engine,
+  model, voice and FFmpeg versions. The PR lists the model cards and configs consulted and no
+  inference code (inference clean room).
 - [ ] AC7 Zoom: for each narration line the script records the camera's scale and region, and
   fails if the focus region is missing, the scale is outside 1 to 2, or more than one move falls
   in a line. A unit test over the camera plan checks that the text each line's region names is at
@@ -158,12 +175,9 @@ changing `/`, sign-in or the page's structure.
 None.
 
 ## Size
-About 1,800 to 2,300 changed lines, not counting the committed clips, posters, VTT files,
-manifest, the generated lexicon and the lockfile. That is over the usual limit of about 1,500, and
-the size waivers so far cover P8 and P9 only. Unless the spec owner waives it for this package,
-the builder splits it into two PRs: deliverables 7 (build checks, without the new budget) and 8
-(serving) first as WP-1006a, then the rest. The serving change must merge before any clip over the
-old budget is committed.
+About 1,800 to 2,300 changed lines. The spec owner allowed one PR of up to about 2,300 changed
+lines on 2027-01-01, not counting the committed clips, posters, captions (VTT), manifest, the
+generated lexicon and the lockfile. Ask before going over.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.
