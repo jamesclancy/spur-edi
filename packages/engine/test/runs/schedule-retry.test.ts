@@ -269,14 +269,18 @@ describe('housekeeping finishes pending schedule syncs', () => {
     });
     vi.spyOn(schedules, 'upsert').mockRejectedValue(new Error('scheduler down'));
     await expect(run()).rejects.toThrow();
-    expect(world.lines).toContainEqual(
-      expect.objectContaining({
+    // The whole line, so that a cron or a setting in it fails the test.
+    expect(world.lines.filter((l) => l.message === 'housekeeping.schedules_failed')).toEqual([
+      {
+        level: 'error',
         message: 'housekeeping.schedules_failed',
         tenantId: A,
         failedChannels: 12,
         channelIds: ids.slice(0, 10),
-      }),
-    );
+        errorName: 'SpurError',
+        code: 'INTERNAL',
+      },
+    ]);
   });
 
   it('REQ-CH-002 WP-857 AC3 a tenant without a snapshot has nothing to sync', async () => {
