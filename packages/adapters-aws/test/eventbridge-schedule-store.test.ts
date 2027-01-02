@@ -147,12 +147,28 @@ describe('EventBridge Scheduler cron conversion (WP-604)', () => {
       '58-1 * * * *',
       '* * * * * *',
       '*/10 0 6 * * 1-5',
+      ' */5  * * * * ',
+      '0 0 29 2 *',
+      '0 0 31 4,5 *',
     ];
     for (const form of accepted) {
       expect(cronProblem(form, 'node-cron'), form).toBeUndefined();
       expect(cron.validate(form), form).toBe(true);
     }
-    for (const form of ['every 5 minutes', '60 * * * * *', '60 * * * *', '* * * *', '']) {
+    const refused = [
+      'every 5 minutes',
+      '60 * * * * *',
+      '60 * * * *',
+      '* * * *',
+      '',
+      '*/5\t* * * *',
+      '*/5 * * * *\n',
+      '0 0 31 2 *',
+      '0 0 31 4,6 *',
+      '0 0 0 30 2 *',
+      '0 0 31 2 1',
+    ];
+    for (const form of refused) {
       expect(cronProblem(form, 'node-cron'), form).toBeDefined();
       expect(cron.validate(form), form).toBe(false);
     }

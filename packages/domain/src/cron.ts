@@ -117,6 +117,15 @@ export function isFullCronField(values: ReadonlySet<number>, min: number, max: n
   return true;
 }
 
+/** The most days each month has, January first; 29 February comes round. */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+/** Whether some month of `months` has a day of `days`; `31 2` (31 February) never comes. */
+function dateOccurs(days: ReadonlySet<number>, months: ReadonlySet<number>): boolean {
+  const first = Math.min(...days);
+  return [...months].some((month) => first <= (MONTH_DAYS[month - 1] as number));
+}
+
 /** The longest cron a schedule store accepts. */
 export const MAX_CRON_LENGTH = 200;
 
@@ -135,13 +144,15 @@ export interface ParsedCron {
 /**
  * Reads a cron as node-cron does: minute, hour, day of month, month and day of week, after an
  * optional seconds field. Anything beyond plain cron syntax (`L`, `W`, `#`, nicknames) is a
- * problem, described without the value.
+ * problem, and so is a date that never comes, which node-cron refuses; each is described without
+ * the value.
  */
 export function parseCron(cron: string): { ok: ParsedCron } | { problem: string } {
   if (cron.length > MAX_CRON_LENGTH) {
     return { problem: `it is longer than ${MAX_CRON_LENGTH} characters` };
   }
-  const fields = cron.trim().split(/\s+/);
+  // Spaces only, as node-cron: a tab or a line break stays in its field, which is then invalid.
+  const fields = cron.split(' ').filter((field) => field !== '');
   if (fields.length !== 5 && fields.length !== 6) {
     return { problem: 'it needs five fields: minute, hour, day of month, month, day of week' };
   }
@@ -161,6 +172,7 @@ export function parseCron(cron: string): { ok: ParsedCron } | { problem: string 
     Set<number>,
     Set<number>,
   ];
+  if (!dateOccurs(days, months)) return { problem: 'its day never occurs in its months' };
   return {
     ok: {
       ...(seconds === undefined ? {} : { seconds }),

@@ -14,6 +14,20 @@ describe('WP-855 REQ-CH-002 cron checks', () => {
     }
   });
 
+  it('AC2 refuses dates that never come and separators other than spaces', () => {
+    for (const scheduler of ['node-cron', 'eventbridge'] as const) {
+      for (const cron of ['0 0 31 2 *', '0 0 30-31 feb *', '0 0 31 4,6 *']) {
+        expect(cronProblem(cron, scheduler), cron).toMatch(/never occurs/);
+      }
+      for (const cron of ['0 0 29 2 *', '0 0 31 4,5 *', '0 0 28-31 2 *', ' 0  0 * * * ']) {
+        expect(cronProblem(cron, scheduler), cron).toBeUndefined();
+      }
+      for (const cron of ['*/5\t* * * *', '*/5 * * * *\n', '*/5\u00a0* * * *']) {
+        expect(cronProblem(cron, scheduler), cron).toBeDefined();
+      }
+    }
+  });
+
   it('AC3 seconds and both day fields run on node-cron but not on EventBridge Scheduler', () => {
     expect(cronProblem('* * * * * *', 'node-cron')).toBeUndefined();
     expect(cronProblem('* * * * * *', 'eventbridge')).toMatch(/exactly five fields/);
