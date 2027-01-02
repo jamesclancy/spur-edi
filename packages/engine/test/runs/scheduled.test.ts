@@ -190,6 +190,72 @@ describe('WP-718 partial schedule sync', () => {
     expect(error.code).toBe('INTERNAL');
     expect(error.partial.upserted).toEqual(ids);
   });
+
+  /** A store that refuses the schedules of `down`, and counts its calls. */
+  function flakyStore(down: Set<string>) {
+    const schedules = new MemoryScheduleStore();
+    const upsert = schedules.upsert.bind(schedules);
+    const spy = vi.spyOn(schedules, 'upsert').mockImplementation(async (id, ...rest) => {
+      if (down.has(id)) throw new Error('scheduler down');
+      return upsert(id, ...rest);
+    });
+    return { schedules, upserts: () => spy.mock.calls.map(([id]) => id) };
+  }
+
+  it('REQ-CH-002 WP-858 AC2 one failing schedule does not stop the others, and a retry sends only it', async () => {
+    const world = await scheduledWorld();
+    const { config, ids } = await threeChannels(world);
+    const names = ids.map((id) => scheduleIdOf(TENANT, id));
+    const down = new Set([names[0] ?? '']);
+    const { schedules, upserts } = flakyStore(down);
+    const deps = { schedules, tracking: world.adapters.tracking, log: world.deps.log };
+    await expect(syncSchedules(deps, TENANT, config)).rejects.toBeInstanceOf(ScheduleSyncError);
+    expect(schedules.list().map((e) => e.id)).toEqual(names.slice(1));
+
+    down.clear();
+    const sent = upserts().length;
+    expect(await syncSchedules(deps, TENANT, config)).toEqual({
+      applied: true,
+      upserted: ids.slice(0, 1),
+      removed: [],
+    });
+    expect(upserts().slice(sent)).toEqual(names.slice(0, 1));
+    expect(schedules.list()).toHaveLength(3);
+    expect(await syncSchedules(deps, TENANT, config)).toEqual(NOTHING);
+  });
+
+  it('REQ-CH-002 WP-858 AC3 schedules of a partly applied version are removed by the next version', async () => {
+    const world = await scheduledWorld();
+    const { config, ids } = await threeChannels(world);
+    const { schedules } = flakyStore(new Set([scheduleIdOf(TENANT, ids[0] ?? '')]));
+    const remove = vi.spyOn(schedules, 'remove');
+    const deps = { schedules, tracking: world.adapters.tracking, log: world.deps.log };
+    await expect(syncSchedules(deps, TENANT, config)).rejects.toBeInstanceOf(ScheduleSyncError);
+    await syncSchedules(deps, TENANT, {
+      ...config,
+      version: config.version + 1,
+      channels: config.channels.filter((c) => !ids.includes(c.id)),
+    });
+    expect(schedules.list()).toEqual([]);
+    expect(remove.mock.calls.map(([id]) => id).sort()).toEqual(
+      ids.map((id) => scheduleIdOf(TENANT, id)).sort(),
+    );
+  });
+
+  it('REQ-CH-002 WP-858 AC3 a schedule whose change failed is set again when the change is undone', async () => {
+    const world = await scheduledWorld();
+    const before = await world.adapters.configSnapshots.current(TENANT);
+    const { config, ids } = await threeChannels(world);
+    const name = scheduleIdOf(TENANT, ids[0] ?? '');
+    const down = new Set([name]);
+    const { schedules, upserts } = flakyStore(down);
+    const deps = { schedules, tracking: world.adapters.tracking, log: world.deps.log };
+    await expect(syncSchedules(deps, TENANT, config)).rejects.toBeInstanceOf(ScheduleSyncError);
+    down.clear();
+    await syncSchedules(deps, TENANT, { ...before, version: config.version + 1 });
+    expect(upserts().at(-1)).toBe(name);
+    expect(schedules.list()).toMatchObject([{ id: name, cron: '*/5 * * * *' }]);
+  });
 });
 
 describe('WP-309b scheduled runs', () => {

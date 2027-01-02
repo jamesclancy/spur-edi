@@ -249,3 +249,70 @@ describe('startLocalWorker after a partial schedule sync (WP-718)', () => {
     expect(store.list()).toEqual([]);
   });
 });
+
+describe('startLocalWorker follows the snapshots (WP-858)', () => {
+  const crons = (adapters: AdapterSet) =>
+    cronStore(adapters)
+      .list()
+      .map((e) => e.cron);
+  const until = (probe: () => boolean) => waitFor(async () => (probe() ? true : undefined), 5_000);
+
+  it('REQ-CH-002 WP-858 AC1 a cron added, changed and removed while the worker runs takes effect', async () => {
+    const setup = await pollOnlySetup();
+    setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
+    const worker = await startDemoWorker(setup);
+    const { adapters } = worker.runtime;
+    expect(crons(adapters)).toEqual([]);
+    const publish = (cron: string) =>
+      adapters.configSnapshots.publish(TENANT, polledConfig(setup, adapters, cron));
+    await publish('*/1 * * * *');
+    await until(() => crons(adapters)[0] === '*/1 * * * *');
+    await publish('*/2 * * * *');
+    await until(() => crons(adapters)[0] === '*/2 * * * *');
+    await adapters.configSnapshots.publish(TENANT, demoConfig(setup.input, adapters.clock));
+    await until(() => crons(adapters).length === 0);
+  });
+
+  it('REQ-CH-002 WP-858 AC2 a failed schedule is tried again, logged once', async () => {
+    const setup = await pollOnlySetup();
+    setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
+    const runtime = await memoryRuntime(setup);
+    const store = cronStore(runtime.adapters);
+    const upsert = store.upsert.bind(store);
+    let down = true;
+    const spy = vi.spyOn(store, 'upsert').mockImplementation(async (...args) => {
+      if (down) throw new Error('scheduler down');
+      return upsert(...args);
+    });
+    const { log, lines } = recordingLog();
+    await startDemoWorker(setup, {
+      runtime,
+      log,
+      publishSnapshots: async (adapters) => {
+        await adapters.configSnapshots.publish(
+          TENANT,
+          polledConfig(setup, adapters, '*/1 * * * *'),
+        );
+      },
+    });
+    await until(() => spy.mock.calls.length >= 3);
+    expect(lines.filter((l) => l.message === 'worker.schedules_failed')).toHaveLength(1);
+    down = false;
+    await until(() => store.list().length === 1);
+  });
+
+  it('REQ-CH-002 WP-858 AC4 stop() removes schedules added while it ran and follows no more', async () => {
+    const setup = await pollOnlySetup();
+    setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
+    const runtime = await memoryRuntime(setup);
+    const { adapters } = runtime;
+    const worker = await startDemoWorker(setup, { runtime });
+    await adapters.configSnapshots.publish(TENANT, polledConfig(setup, adapters, '*/1 * * * *'));
+    await until(() => crons(adapters).length === 1);
+    await worker.stop();
+    expect(crons(adapters)).toEqual([]);
+    await adapters.configSnapshots.publish(TENANT, polledConfig(setup, adapters, '*/2 * * * *'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(crons(adapters)).toEqual([]);
+  });
+});
