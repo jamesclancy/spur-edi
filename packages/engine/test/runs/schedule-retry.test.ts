@@ -236,6 +236,49 @@ describe('housekeeping finishes pending schedule syncs', () => {
     expect(schedules.list().map((e) => e.cron)).toEqual(['4 * * * *', '4 * * * *']);
   });
 
+  it('REQ-CH-002 WP-859 AC1 a channel on record that left the configuration loses its schedule', async () => {
+    const { tracking } = world.adapters;
+    await syncSchedules(
+      { schedules, tracking, log: world.deps.log },
+      A,
+      config(A, 1, '*/5 * * * *'),
+    );
+    await mark(A);
+    current.set(A, { ...config(A, 2), channels: [] });
+    await run();
+    expect(schedules.list()).toEqual([]);
+  });
+
+  it('REQ-CH-002 WP-859 AC1 a snapshot that cannot be read is a failure, not a missing one', async () => {
+    await mark(A);
+    syncsEnd();
+    vi.spyOn(scheduleRetry.configSnapshots, 'current').mockRejectedValue(
+      new SpurError('INTERNAL', 'Config snapshot failed verification'),
+    );
+    await expect(run()).rejects.toMatchObject({ code: 'INTERNAL' });
+    expect(await tenants()).toEqual([A]);
+  });
+
+  it('REQ-CH-002 WP-859 AC2 the failure line names the channels, at most ten', async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `01900000-0000-7000-8000-0000000001${10 + i}`);
+    await mark(A);
+    const base = config(A, 1, '*/5 * * * *');
+    current.set(A, {
+      ...base,
+      channels: ids.flatMap((id) => base.channels.map((c) => ({ ...c, id }))),
+    });
+    vi.spyOn(schedules, 'upsert').mockRejectedValue(new Error('scheduler down'));
+    await expect(run()).rejects.toThrow();
+    expect(world.lines).toContainEqual(
+      expect.objectContaining({
+        message: 'housekeeping.schedules_failed',
+        tenantId: A,
+        failedChannels: 12,
+        channelIds: ids.slice(0, 10),
+      }),
+    );
+  });
+
   it('REQ-CH-002 WP-857 AC3 a tenant without a snapshot has nothing to sync', async () => {
     await mark(A);
     syncsEnd();

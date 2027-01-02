@@ -1,6 +1,7 @@
 import { createMemoryTrackingStore } from '@spur/adapters-local';
 import {
   errorFields,
+  failedChannelFields,
   type LogSink,
   ScheduleSyncError,
   scheduleIdOf,
@@ -65,7 +66,10 @@ export async function startLocalSchedules(options: LocalScheduleOptions): Promis
       // A sync that failed partway still counts: `remove` must undo what it added (WP-718).
       if (error instanceof ScheduleSyncError) record(tenantId, error.partial);
       // The fields of what failed, not of the wrapper.
-      const fields = errorFields(error instanceof ScheduleSyncError ? error.cause : error);
+      const fields = {
+        ...failedChannelFields(error),
+        ...errorFields(error instanceof ScheduleSyncError ? error.cause : error),
+      };
       const failure = JSON.stringify([version, fields]);
       if (failures.get(tenantId) === failure) return;
       failures.set(tenantId, failure);

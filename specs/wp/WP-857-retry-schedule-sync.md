@@ -33,7 +33,10 @@ Unit tests for each criterion and the CDK role tests.
 ## Out of scope
 - A process that stops partway, or a tracking write that fails, may leave the schedule of a channel
   that a newer version deleted or deactivated. Its ticks are dropped with an `ingest.no_channel`
-  warning. The schedule of a channel that only lost its cron is removed.
+  warning. If that channel is later activated again without a cron, its leftover schedule polls it
+  until a later sync of the tenant fails or is cut short, which makes housekeeping remove it; giving
+  the channel a cron and clearing it again removes it at once. The schedule of a channel that only
+  lost its cron is removed.
 - A sync that could not be noted and then fails too. Both failures are logged, and the next publish
   syncs again.
 - Tenants whose sync failed before this is deployed: their next publish syncs them, as today.

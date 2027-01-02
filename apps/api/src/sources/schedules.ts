@@ -1,5 +1,10 @@
 import { isSpurError } from '@spur/domain';
-import { clearSchedulesPending, markSchedulesPending, syncSchedules } from '@spur/engine';
+import {
+  clearSchedulesPending,
+  failedChannelFields,
+  markSchedulesPending,
+  syncSchedules,
+} from '@spur/engine';
 import type { BaseLogger } from '@spur/graphql';
 import type { Clock, ConfigSnapshots, Runtime, ScheduleStore, TrackingStore } from '@spur/ports';
 
@@ -45,6 +50,7 @@ export function syncingSnapshots(
         log.error(message, {
           tenantId,
           ...(version === undefined ? {} : { version }),
+          ...failedChannelFields(error),
           errorCode: isSpurError(error) ? error.code : 'INTERNAL',
         });
       // A sync that cannot be noted may still work; only its retry is lost.
