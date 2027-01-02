@@ -1,10 +1,10 @@
 // WP-1006 deliverable 4 and AC7 (CR-178 section 7): the clips' camera. Zoom is done during capture
-// with a CSS transform on the page, so the browser redraws text at the zoomed size. Each narration
+// with a CSS transform on the page, so the browser redraws text at the zoomed size. Each caption
 // line names a focus region, defined once per clip below; the camera eases to it when the line
 // starts (at most one move per line, 500 to 900 ms, then a hold of at least 1.5 s), and the clip
 // opens and closes on the full screen. The pure parts here are unit tested
 // (test/landing-clips.test.ts); capture.spec.ts applies them in the browser.
-import type { Narration } from '../../../../tools/docs-site/src/landing/narration.ts';
+import type { ClipCaptions } from '../../../../tools/docs-site/src/landing/captions.ts';
 import type { Viewport } from './shot-list.ts';
 
 export const CAMERA = {
@@ -18,6 +18,14 @@ export const CAMERA = {
   minTextPx: 16,
 } as const;
 
+/**
+ * The two graphs (the mapping canvas and the trace's lineage) fit every node, so their 12 px node
+ * text shows at about 6 to 7 px, which no page zoom of 2 or less makes readable. There the capture
+ * uses React Flow's own zoom, to at least this scale, on the nodes each line is about, and the
+ * camera stays at 1 so the graph fills its panel: 12 px text then shows at 16 px or more.
+ */
+export const FLOW_ZOOM = 1.35;
+
 /** The region that shows the whole frame, unzoomed. */
 export const FULL_FRAME = 'screen';
 
@@ -28,6 +36,11 @@ export interface FocusRegion {
   scale: number;
   /** The CSS px size of the text the line refers to there, before zoom. */
   textPx: number;
+  /**
+   * The region may open below the window (a payload under the node details): the page scrolls it
+   * to the middle of the window before the camera measures it.
+   */
+  scroll?: true;
 }
 
 const screen: FocusRegion = { scale: 1, textPx: 24 };
@@ -60,18 +73,48 @@ export const FOCUS: Readonly<Record<string, Readonly<Record<string, FocusRegion>
   'edit-mapping': {
     [FULL_FRAME]: screen,
     'mappings-list': { selector: 'main >> role=table', scale: 1.2, textPx: 14 },
-    'mapping-studio-head': { selector: 'main >> h1', scale: 1.3, textPx: 24 },
+    // Only the studio has the views tablist, so the camera waits for the studio to open.
+    'mapping-studio-head': {
+      selector: 'main:has([role="tablist"][aria-label="Mapping views"]) h1',
+      scale: 1.3,
+      textPx: 24,
+    },
     'mapping-tabs': { selector: 'role=tablist[name="Mapping views"]', scale: 1.5, textPx: 14 },
-    'mapping-canvas': { selector: 'role=region[name="Mapping canvas"]', scale: 1.4, textPx: 12 },
+    // Node text is 12 px at React Flow's zoom of 1 (FLOW_ZOOM).
+    'mapping-canvas': {
+      selector: 'role=region[name="Mapping canvas"]',
+      scale: 1,
+      textPx: Math.floor(12 * FLOW_ZOOM),
+    },
   },
   'track-document': {
     [FULL_FRAME]: screen,
-    'inbound-table': { selector: 'main >> role=table', scale: 1.2, textPx: 14 },
-    'lineage-graph': { selector: '[data-testid="lineage-graph"]', scale: 1.4, textPx: 12 },
-    'node-details': {
-      selector: 'role=complementary[name="Node details"]',
-      scale: 1.25,
+    'documents-list': { selector: 'main >> role=table', scale: 1.2, textPx: 14 },
+    // The Partner filter and the matches listed under it.
+    'partner-picker': {
+      selector: 'main form div.relative:has(> input[role="combobox"])',
+      scale: 1.5,
       textPx: 14,
+    },
+    'lineage-graph': {
+      selector: '[data-testid="lineage-graph"]',
+      scale: 1,
+      textPx: Math.floor(12 * FLOW_ZOOM),
+    },
+    // The payload viewer's text is 12 px; each region appears once its file has loaded.
+    'input-payload': {
+      selector: 'section[aria-label="Payload of Inbound file kit-north-reorder.csv"]',
+      scale: 1.6,
+      textPx: 12,
+      scroll: true,
+    },
+    'output-payload': {
+      // Formatted, so the camera waits until the JSON is laid out on several lines.
+      selector:
+        'section[aria-label="Payload of Outbound file KN-1003.json"]:has-text(\'"quantity": 40\')',
+      scale: 1.6,
+      textPx: 12,
+      scroll: true,
     },
   },
 };
@@ -85,23 +128,23 @@ export interface CameraShot {
 }
 
 /**
- * The camera plan for a clip's narration: each line's region, scale and whether it moves. Any
+ * The camera plan for a clip's captions: each line's region, scale and whether it moves. Any
  * problem (a missing region, a scale outside 1 to 2, text under 16 px) fails the capture.
  */
 export function cameraPlan(
-  narration: Narration,
-  regions: Readonly<Record<string, FocusRegion>> | undefined = FOCUS[narration.clip],
+  captions: ClipCaptions,
+  regions: Readonly<Record<string, FocusRegion>> | undefined = FOCUS[captions.clip],
 ): { shots: CameraShot[]; problems: string[] } {
   const problems: string[] = [];
   const shots: CameraShot[] = [];
   if (regions === undefined)
-    return { shots, problems: [`clip ${narration.clip}: no focus regions`] };
+    return { shots, problems: [`clip ${captions.clip}: no focus regions`] };
   if (regions[FULL_FRAME]?.scale !== 1) {
-    problems.push(`clip ${narration.clip}: no full-frame region "${FULL_FRAME}" at scale 1`);
+    problems.push(`clip ${captions.clip}: no full-frame region "${FULL_FRAME}" at scale 1`);
   }
   let previous = FULL_FRAME;
-  for (const line of narration.lines) {
-    const where = `clip ${narration.clip} step ${line.step}`;
+  for (const line of captions.lines) {
+    const where = `clip ${captions.clip} step ${line.step}`;
     const region = regions[line.focus];
     if (region === undefined) {
       problems.push(`${where}: no focus region ${line.focus}`);
@@ -159,7 +202,7 @@ export function transformFor(
   };
 }
 
-/** What the capture recorded for one narration line (the manifest's camera evidence). */
+/** What the capture recorded for one caption line (the manifest's camera evidence). */
 export interface LineRecord {
   step: string;
   focus: string;

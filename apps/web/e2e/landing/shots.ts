@@ -1,23 +1,21 @@
 // Usage: pnpm landing:shots [--out docs/landing/assets] [--check] [playwright args]
 //        pnpm landing:clips [--out docs/landing/assets]   (the clips only; the stills stay)
-// WP-1002, WP-1006: takes the landing page's screenshots and narrated clips from the real console
-// against the starter kit, then writes them with their captions and manifest. Steps:
-//  1. checks the shot and clip lists, that the kit and the narration hold only invented data, that
-//     every scripted clip step has a narration line, the camera plans, and that the lexicon has
-//     every narration word (AC3, AC4, AC5, AC7); with --check it stops there, with no stack;
+// WP-1002, WP-1006: takes the landing page's screenshots and captioned clips from the real console
+// against the starter kit, then writes them with their manifest. Steps:
+//  1. checks the shot and clip lists, that the kit and the captions hold only invented data, that
+//     every scripted clip step has a caption line, and the camera plans (AC3, AC4, AC7); with
+//     --check it stops there, with no stack;
 //  2. refuses to go on under CI or GITHUB_ACTIONS, or without an `ffmpeg` on PATH (Q-1257);
-//  3. voices every narration line with the local voice (tools/landing-voice) and measures it;
-//  4. builds the starter kit bundle with its folders in a temporary directory;
-//  5. runs e2e/landing/capture.spec.ts through e2e/stack-run.ts, which starts its own isolated
-//     stack on random ports (or reuses one: E2E_STACK_URL, see stack-run.ts), pacing each clip to
-//     its voice and moving its camera;
-//  6. for each clip places the line audio at the measured offsets, normalises and encodes it to
-//     Opus, encodes the picture to VP9 in two passes, muxes both, writes the WebVTT captions and
-//     checks loudness, length and tracks; strips each PNG to the chunks that draw it; checks every
-//     image and clip against the budget, and only then replaces `<out>/shots` and `<out>/clips`
-//     (only `<out>/clips` with --clips) and writes `<out>/shots/manifest.json`. On any problem it
-//     writes nothing.
-// Rerun it after a change to any screen in the shot list or to a narration file
+//  3. builds the starter kit bundle with its folders in a temporary directory;
+//  4. runs e2e/landing/capture.spec.ts through e2e/stack-run.ts, which starts its own isolated
+//     stack on random ports (or reuses one: E2E_STACK_URL, see stack-run.ts), pacing each clip's
+//     lines to their reading time and moving its camera (Q-1273);
+//  5. for each clip burns the captions into the picture at the measured line times and encodes
+//     it to silent VP9 in two passes, then checks length and tracks; strips each PNG to the
+//     chunks that draw it; checks every image and clip against the budget, and only then replaces
+//     `<out>/shots` and `<out>/clips` (only `<out>/clips` with --clips) and writes
+//     `<out>/shots/manifest.json`. On any problem it writes nothing.
+// Rerun it after a change to any screen in the shot list or to a captions file
 // (docs/landing/README.md). It runs locally only (Q-1218).
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -32,44 +30,23 @@ import {
   KIT_VERSION,
   kitContent,
 } from '../../../../packages/starter-kit/src/index.ts';
-import { LEXICON_FILE, type Narration } from '../../../../tools/docs-site/src/landing/narration.ts';
+import type { ClipCaptions } from '../../../../tools/docs-site/src/landing/captions.ts';
 import {
   SHOTS_MANIFEST,
   type ShotsManifest,
   shotsManifestSchema,
 } from '../../../../tools/docs-site/src/landing/shots-manifest.ts';
-import {
-  assertVoiced,
-  KOKORO_FILES,
-  type LineAudio,
-  parseLexicon,
-  runtimeVersion,
-  SAMPLE_RATE,
-  synthesise,
-  wav,
-  writeVtt,
-} from '../../../../tools/landing-voice/src/index.ts';
 import { cameraPlan, type LineRecord, recordProblems } from './camera.ts';
+import { type LoadedCaptions, loadCaptions } from './captions.ts';
 import {
+  captionProblems,
   ciRefusal,
   inventedDataProblems,
   kitSources,
   listProblems,
   listTexts,
-  narrationProblems,
 } from './checks.ts';
-import {
-  ffmpegMissing,
-  ffmpegVersion,
-  loudnessCheckArgs,
-  loudnessMeasureArgs,
-  loudnessProblems,
-  muxArgs,
-  parseEbur128,
-  parseLoudnorm,
-  videoPassArgs,
-  voiceEncodeArgs,
-} from './encode.ts';
+import { ffmpegMissing, ffmpegVersion, videoPassArgs } from './encode.ts';
 import {
   buildManifest,
   type CapturedClip,
@@ -79,8 +56,8 @@ import {
   setBudgetProblems,
   stillProblems,
 } from './manifest.ts';
-import { LANDING_DIR, type LoadedNarration, loadNarration } from './narration.ts';
-import { lengthProblems, voiceTrack } from './pacing.ts';
+import { assDocument, captionCues, overlayProblems } from './overlay.ts';
+import { lengthProblems } from './pacing.ts';
 import { normalisePng } from './png.ts';
 import { CLIPS, KIT_ADMIN, SCRIPTED_STEPS, SHOTS, TENANT_SLUG_PREFIX } from './shot-list.ts';
 
@@ -105,7 +82,7 @@ function fail(problems: string[]): never {
   process.exit(1);
 }
 
-// 1. The lists, the data and the narration, before anything starts.
+// 1. The lists, the data and the captions, before anything starts.
 const kitRoot = mkdtempSync(join(tmpdir(), 'spur-landing-kit-'));
 const work = mkdtempSync(join(tmpdir(), 'spur-landing-shots-'));
 const cleanup = () => {
@@ -114,42 +91,35 @@ const cleanup = () => {
 };
 process.on('exit', cleanup);
 
-const narrations = new Map<string, LoadedNarration>();
+const loaded = new Map<string, LoadedCaptions>();
 const preflight: string[] = [];
 for (const clip of CLIPS) {
   try {
-    narrations.set(clip.id, loadNarration(clip.id));
+    loaded.set(clip.id, loadCaptions(clip.id));
   } catch (error) {
     preflight.push((error as Error).message);
   }
 }
-const spoken = [...narrations.values()].flatMap((n) => n.narration.lines.map((l) => l.say));
-const lexicon = parseLexicon(readFileSync(join(LANDING_DIR, LEXICON_FILE), 'utf8'), LEXICON_FILE);
-try {
-  // AC5: a word missing from the lexicon fails before capture, listing every missing word.
-  assertVoiced(lexicon, spoken);
-} catch (error) {
-  preflight.push((error as Error).message);
-}
+const captionTexts = [...loaded.values()].flatMap((c) => c.captions.lines.map((l) => l.text));
 preflight.push(
   ...listProblems(SHOTS, CLIPS),
-  ...narrationProblems(
+  ...captionProblems(
     CLIPS,
-    new Map<string, Narration>([...narrations].map(([id, n]) => [id, n.narration])),
+    new Map<string, ClipCaptions>([...loaded].map(([id, c]) => [id, c.captions])),
     SCRIPTED_STEPS,
   ),
-  ...[...narrations.values()].flatMap((n) => cameraPlan(n.narration).problems),
+  ...[...loaded.values()].flatMap((c) => cameraPlan(c.captions).problems),
   ...inventedDataProblems({
     // The tenant's data before capture: the bundle it imports, folders included.
     content: kitContent({ folderRoot: kitRoot }) as unknown as Record<string, unknown[]>,
     samples: kitSources(join(repo, 'packages/starter-kit')).samples,
-    texts: [...listTexts(SHOTS, CLIPS), ...spoken, KIT_ADMIN.email],
+    texts: [...listTexts(SHOTS, CLIPS), ...captionTexts, KIT_ADMIN.email],
   }),
 );
 if (preflight.length > 0) fail(preflight);
 if (values.check === true) {
   process.stdout.write(
-    `${command}: ${SHOTS.length} shots, ${CLIPS.length} clips and their narration checked; the kit data is invented\n`,
+    `${command}: ${SHOTS.length} shots, ${CLIPS.length} clips and their captions checked; the kit data is invented\n`,
   );
   process.exit(0);
 }
@@ -161,32 +131,15 @@ const noFfmpeg = ffmpegMissing(process.env);
 if (noFfmpeg !== undefined) fail([noFfmpeg]);
 const ffmpeg = ffmpegVersion(execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }));
 
-// 3. The voice: every line spoken and measured before the capture paces the clips to it.
-const voices = new Map<string, LineAudio[]>();
-const plan: Record<string, Record<string, number>> = {};
-for (const [id, { narration }] of narrations) {
-  process.stdout.write(`${command}: voicing ${id} (${narration.lines.length} lines)\n`);
-  const lines = await synthesise(
-    narration.lines.map((line) => line.say),
-    narration.voice,
-    { lexicon },
-  );
-  voices.set(id, lines);
-  plan[id] = Object.fromEntries(
-    narration.lines.map((line, i) => [line.step, lines[i]?.durationMs ?? 0]),
-  );
-}
 const stage = join(work, 'stage');
 mkdirSync(stage, { recursive: true });
-const voicePlan = join(work, 'voice-plan.json');
-writeFileSync(voicePlan, JSON.stringify(plan));
 
-// 4. The kit bundle, with its localdir folders under kitRoot.
+// 3. The kit bundle, with its localdir folders under kitRoot.
 const zip = join(work, 'spur-starter-kit.zip');
 writeFileSync(zip, buildStarterKit({ folderRoot: kitRoot }).bytes);
 const slug = `${TENANT_SLUG_PREFIX}-${randomBytes(3).toString('hex')}`;
 
-// 5. The capture on the local stack.
+// 4. The capture on the local stack.
 const code = await new Promise<number>((resolve) => {
   const child = spawn('node', [join(web, 'e2e/stack-run.ts'), ...positionals], {
     cwd: web,
@@ -199,7 +152,6 @@ const code = await new Promise<number>((resolve) => {
       LANDING_KIT_ROOT: kitRoot,
       LANDING_KIT_ZIP: zip,
       LANDING_TENANT_SLUG: slug,
-      LANDING_VOICE_PLAN: voicePlan,
       LANDING_CLIPS_ONLY: clipsOnly ? '1' : '0',
     },
   });
@@ -207,7 +159,7 @@ const code = await new Promise<number>((resolve) => {
 });
 if (code !== 0) fail([`the capture failed (exit ${code}); nothing was written`]);
 
-// 6. Mix, encode, check, strip and write.
+// 5. Burn in, encode, check, strip and write.
 const lineRecord = z.strictObject({
   step: z.string(),
   focus: z.string(),
@@ -245,67 +197,37 @@ function runFfmpeg(step: string, args: string[]): string {
   return result.stderr;
 }
 
-/** The clip's voice, picture and captions, mixed and encoded; its camera record checked. */
+/** The clip's picture with its captions burned in, encoded; its camera and captions checked. */
 function encodeClip(id: string, raw: string, lines: LineRecord[], totalMs: number) {
-  const loaded = narrations.get(id);
-  const audio = voices.get(id);
-  if (loaded === undefined || audio === undefined) fail([`clip ${id}: no narration or voice`]);
+  const source = loaded.get(id);
+  const clip = CLIPS.find((c) => c.id === id);
+  if (source === undefined || clip === undefined) fail([`clip ${id}: no captions`]);
   const problems = recordProblems(id, lines);
+  const timed = lines.map((line, i) => ({
+    step: line.step,
+    text: source.captions.lines[i]?.text ?? '',
+    startMs: line.startMs,
+  }));
+  const cues = captionCues(timed, totalMs);
+  problems.push(...overlayProblems(id, timed, cues, totalMs));
   const dir = join(work, 'encode', id);
   mkdirSync(dir, { recursive: true });
-  const track = voiceTrack(
-    lines.map((line, i) => ({
-      step: line.step,
-      startMs: line.startMs,
-      pcm: audio[i]?.pcm ?? new Float32Array(),
-    })),
-    totalMs,
-    SAMPLE_RATE,
-  );
-  writeFileSync(join(dir, 'voice.wav'), wav(track, SAMPLE_RATE));
+  const ass = join(dir, 'captions.ass');
+  writeFileSync(ass, assDocument(cues, clip.viewport));
   const log = join(dir, 'vp9');
-  runFfmpeg('encode the picture (pass 1)', videoPassArgs(raw, '', 1, log, totalMs));
+  runFfmpeg('encode the picture (pass 1)', videoPassArgs(raw, '', 1, log, totalMs, ass));
   runFfmpeg(
     'encode the picture (pass 2)',
-    videoPassArgs(raw, join(dir, 'video.webm'), 2, log, totalMs),
+    videoPassArgs(raw, join(dir, 'clip.webm'), 2, log, totalMs, ass),
   );
-  const measured = parseLoudnorm(
-    runFfmpeg('measure the voice', loudnessMeasureArgs(join(dir, 'voice.wav'))),
-  );
-  runFfmpeg(
-    'encode the voice',
-    voiceEncodeArgs(join(dir, 'voice.wav'), measured, join(dir, 'voice.ogg')),
-  );
-  runFfmpeg(
-    'mux the clip',
-    muxArgs(join(dir, 'video.webm'), join(dir, 'voice.ogg'), join(dir, 'clip.webm')),
-  );
-  const loudness = parseEbur128(
-    runFfmpeg('measure the clip', loudnessCheckArgs(join(dir, 'clip.webm'))),
-  );
-  problems.push(...loudnessProblems(`clips/${id}.webm`, loudness));
-  const captions = Buffer.from(
-    writeVtt(
-      lines.map((line, i) => ({
-        step: line.step,
-        text: loaded.narration.lines[i]?.say ?? '',
-        startMs: line.startMs,
-        durationMs: line.durationMs,
-      })),
-    ),
-  );
-  return { video: readFileSync(join(dir, 'clip.webm')), captions, loudness, problems };
+  return { video: readFileSync(join(dir, 'clip.webm')), problems };
 }
 
 const problems: string[] = [];
 const images: CapturedImage[] = [];
 const clips: CapturedClip[] = [];
 const durations = new Map<string, number>();
-const tools = {
-  engine: runtimeVersion(),
-  model: `${KOKORO_FILES.model.name} (sha256 ${KOKORO_FILES.model.sha256.slice(0, 12)})`,
-  ffmpeg,
-};
+const tools = { ffmpeg };
 for (const record of records) {
   if (record.kind === 'image' && record.theme !== undefined) {
     const bytes = normalisePng(readFileSync(join(stage, record.file)));
@@ -313,9 +235,9 @@ for (const record of records) {
     if (shot) problems.push(...stillProblems(record.file, bytes, shot.viewport));
     images.push({ id: record.id, theme: record.theme, bytes });
   } else if (record.kind === 'clip' && record.poster !== undefined) {
-    const loaded = narrations.get(record.id);
+    const source = loaded.get(record.id);
     const clip = CLIPS.find((c) => c.id === record.id);
-    if (loaded === undefined || clip === undefined) {
+    if (source === undefined || clip === undefined) {
       problems.push(`clip ${record.id} is not in the clip list`);
       continue;
     }
@@ -331,7 +253,7 @@ for (const record of records) {
     const file = `clips/${record.id}.webm`;
     const checked = capturedClipProblems(file, encoded.video);
     process.stdout.write(
-      `${file}: ${(encoded.video.length / 1000).toFixed(1)} KB, ${((checked.durationMs ?? 0) / 1000).toFixed(1)} s, ${encoded.loudness.loudnessLufs} LUFS\n`,
+      `${file}: ${(encoded.video.length / 1000).toFixed(1)} KB, ${((checked.durationMs ?? 0) / 1000).toFixed(1)} s\n`,
     );
     problems.push(...checked.problems);
     if (checked.durationMs !== undefined) {
@@ -342,18 +264,18 @@ for (const record of records) {
       id: record.id,
       video: encoded.video,
       poster,
-      captions: encoded.captions,
-      loudness: encoded.loudness,
-      narration: { file: loaded.file, sha256: loaded.sha256 },
-      voice: loaded.narration.voice,
+      captions: { file: source.file, sha256: source.sha256 },
       tools,
     });
   }
 }
-// With --clips the committed stills and their manifest entries stay as they are.
-const previous: ShotsManifest | undefined =
+// With --clips the committed stills and their manifest entries stay as they are. Only the
+// images are read: the clip entries are replaced, and may be of an older shape.
+const previous: Pick<ShotsManifest, 'images'> | undefined =
   clipsOnly && existsSync(join(out, SHOTS_MANIFEST))
-    ? shotsManifestSchema.parse(JSON.parse(readFileSync(join(out, SHOTS_MANIFEST), 'utf8')))
+    ? z
+        .object({ images: shotsManifestSchema.shape.images })
+        .parse(JSON.parse(readFileSync(join(out, SHOTS_MANIFEST), 'utf8')))
     : undefined;
 if (clipsOnly && previous === undefined)
   problems.push(`--clips needs a manifest in ${out}; run pnpm landing:shots`);
@@ -407,7 +329,6 @@ for (const entry of manifest.clips) {
   if (!clip) continue;
   writeFileSync(join(out, entry.file), clip.video);
   writeFileSync(join(out, entry.poster.file), clip.poster);
-  writeFileSync(join(out, entry.captions.file), clip.captions);
 }
 writeFileSync(join(out, SHOTS_MANIFEST), manifestJson(manifest));
 process.stdout.write(

@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LANDING_BUDGET } from '../../../../tools/docs-site/src/landing/budget.ts';
-import type { Narration } from '../../../../tools/docs-site/src/landing/narration.ts';
+import type { ClipCaptions } from '../../../../tools/docs-site/src/landing/captions.ts';
 import { type ClipEntry, type ShotEntry, THEMES, VIEWPORT, type Viewport } from './shot-list.ts';
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -81,32 +81,32 @@ export function listProblems(shots: readonly ShotEntry[], clips: readonly ClipEn
 }
 
 /**
- * WP-1006 AC4 (WCAG 1.2.5): every clip has its narration, and every step the capture scripts for
- * it has a narration line, in the same order, so no step is silent.
+ * WP-1006 AC4: every clip has its captions, and every step the capture scripts for it has a
+ * caption line, in the same order, so no step happens without a caption.
  */
-export function narrationProblems(
+export function captionProblems(
   clips: readonly ClipEntry[],
-  narrations: ReadonlyMap<string, Narration>,
+  captions: ReadonlyMap<string, ClipCaptions>,
   scripted: Readonly<Record<string, readonly string[]>>,
 ): string[] {
   const problems: string[] = [];
   for (const clip of clips) {
-    const narration = narrations.get(clip.id);
-    if (narration === undefined) {
-      problems.push(`clip ${clip.id}: no narration file narration/${clip.id}.yaml`);
+    const found = captions.get(clip.id);
+    if (found === undefined) {
+      problems.push(`clip ${clip.id}: no captions file captions/${clip.id}.yaml`);
       continue;
     }
     const before = problems.length;
-    const lines = narration.lines.map((line) => line.step);
+    const lines = found.lines.map((line) => line.step);
     const steps = scripted[clip.id] ?? [];
     for (const step of steps.filter((s) => !lines.includes(s))) {
-      problems.push(`clip ${clip.id}: the scripted step ${step} has no narration line`);
+      problems.push(`clip ${clip.id}: the scripted step ${step} has no caption line`);
     }
     for (const step of lines.filter((s) => !steps.includes(s))) {
-      problems.push(`clip ${clip.id}: the narration line ${step} has no scripted step`);
+      problems.push(`clip ${clip.id}: the caption line ${step} has no scripted step`);
     }
     if (problems.length === before && JSON.stringify(lines) !== JSON.stringify(steps)) {
-      problems.push(`clip ${clip.id}: the narration lines are not in the scripted steps' order`);
+      problems.push(`clip ${clip.id}: the caption lines are not in the scripted steps' order`);
     }
   }
   return problems;

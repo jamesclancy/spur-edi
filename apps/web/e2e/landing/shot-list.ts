@@ -1,4 +1,4 @@
-import { narrationSteps } from './narration.ts';
+import { captionSteps } from './captions.ts';
 
 // WP-1002 deliverables 2 and 3: the landing page's screenshots and clips, one entry each. The
 // capture (capture.spec.ts) performs what each entry says on the local stack with the starter kit
@@ -39,7 +39,7 @@ export interface ClipEntry {
   caption: string;
   /**
    * The text alternative: the steps the clip performs, in order. WP-1006: the first sentence of
-   * each line of the clip's narration (docs/landing/narration/<id>.yaml).
+   * each line of the clip's captions (docs/landing/captions/<id>.yaml).
    */
   steps: string[];
   viewport: Viewport;
@@ -52,6 +52,25 @@ export interface ClipEntry {
 export const KIT_CSV_FILE = 'kit-orders.csv';
 export const KIT_ORDER_REF = 'KN-1001';
 export const KIT_ORDER_OUTPUT = `${KIT_ORDER_REF}.json`;
+
+/**
+ * WP-1006: the order the track-document clip is about, sent by the kit partner KIT-NORTH after
+ * the stills are taken. It asks for forty of the kit item KIT-0100 where the buyer's earlier
+ * order asked for four: the discrepancy the clip shows in the file as received and in the JSON
+ * delivered. Invented kit data, in the kit's CSV order layout (packages/starter-kit/samples).
+ */
+export const DISPUTED_ORDER = {
+  folder: 'csv-to-json',
+  route: 'KIT-CSV-JSON',
+  partner: 'KIT-NORTH',
+  /** What the clip types into the Documents Partner filter, and the match it picks. */
+  partnerSearch: 'Kit North',
+  partnerLabel: 'KIT-NORTH · Kit North Buyer',
+  file: 'kit-north-reorder.csv',
+  ref: 'KN-1003',
+  output: 'KN-1003.json',
+  text: 'HDR,KN-1003,20261223,Kit North Buyer|Northtown\nLIN,1,KIT-0100,40,12.50\n',
+} as const;
 
 export const SHOTS: readonly ShotEntry[] = [
   {
@@ -114,8 +133,8 @@ export const CLIPS: readonly ClipEntry[] = [
   {
     id: 'build-route',
     route: '/t/{tenant}/config/routes',
-    caption: 'Filling in a new route.',
-    steps: narrationSteps('build-route'),
+    caption: "A route that turns a partner's CSV orders into JSON.",
+    steps: captionSteps('build-route'),
     viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
@@ -123,17 +142,17 @@ export const CLIPS: readonly ClipEntry[] = [
   {
     id: 'edit-mapping',
     route: '/t/{tenant}/config/mappings',
-    caption: 'Opening a mapping in the visual mapper.',
-    steps: narrationSteps('edit-mapping'),
+    caption: 'One mapping, read as code and as a graph.',
+    steps: captionSteps('edit-mapping'),
     viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
   },
   {
     id: 'track-document',
-    route: '/t/{tenant}/inbound',
-    caption: 'Tracking a kit file from Inbound to its trace.',
-    steps: narrationSteps('track-document'),
+    route: '/t/{tenant}/documents',
+    caption: "Checking a partner's order against the file they sent.",
+    steps: captionSteps('track-document'),
     viewport: VIEWPORT,
     theme: 'light',
     role: 'admin',
@@ -141,21 +160,13 @@ export const CLIPS: readonly ClipEntry[] = [
 ];
 
 /**
- * WP-1006: the steps capture.spec.ts scripts for each clip, in order. Each has a narration line
- * (checks.ts narrationProblems), so no step happens without the voice saying it.
+ * WP-1006: the steps capture.spec.ts scripts for each clip, in order. Each has a caption line
+ * (checks.ts captionProblems), so no step happens without a caption saying what it does.
  */
 export const SCRIPTED_STEPS: Readonly<Record<string, readonly string[]>> = {
-  'build-route': ['open-form', 'code-name', 'inbound-leg', 'outbound-leg', 'review', 'close'],
+  'build-route': ['open-form', 'code-name', 'inbound-leg', 'outbound-leg', 'review', 'save'],
   'edit-mapping': ['open-list', 'open-mapping', 'visual-tab', 'canvas', 'keyboard', 'wrap-up'],
-  'track-document': [
-    'open-inbound',
-    'open-trace',
-    'lineage',
-    'documents',
-    'outputs',
-    'details',
-    'wrap-up',
-  ],
+  'track-document': ['partner-calls', 'search-partner', 'open-trace', 'input', 'output', 'wrap-up'],
 };
 
 /** The capture tenant's display name; its slug gets a random suffix so each run starts fresh. */
@@ -173,7 +184,6 @@ export const KIT_ADMIN = {
 export const shotFile = (id: string, theme: Theme) => `shots/${id}-${theme}.png`;
 export const clipFile = (id: string) => `clips/${id}.webm`;
 export const posterFile = (id: string) => `clips/${id}-poster.png`;
-export const captionsFile = (id: string) => `clips/${id}.vtt`;
 
 /** A route with the capture tenant's slug. */
 export const routeFor = (route: string, slug: string) => route.replace('{tenant}', slug);

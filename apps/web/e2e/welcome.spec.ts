@@ -6,8 +6,9 @@ import { axeAnalyze, watchCspViolations } from './helpers.ts';
 
 // WP-1004 (REQ-WEB-018, REQ-WEB-002, REQ-WEB-007, REQ-WEB-019, REQ-WEB-020, Q-1160, Q-1161,
 // Q-1162): the landing page the console serves under /welcome, signed out, beside the guide under
-// /docs. WP-1006 (CR-178, Q-1259): the clips are narrated and captioned, and served as static files. The clip checks run over every clip the served page has, and the docs-site fixture's clip
-// is checked by landing.spec.ts.
+// /docs. WP-1006 (CR-178, Q-1259, Q-1273): the clips are silent with captions burned in, and served
+// as static files. The clip checks run over every clip the served page has, and the docs-site
+// fixture's clip is checked by landing.spec.ts.
 
 const PAGE = '/welcome/index.html';
 const FILES: Readonly<Record<string, string>> = site.files;
@@ -44,18 +45,12 @@ function shotHashes(): Map<string, string> {
   if (!existsSync(file)) return hashes;
   const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
     images: { file: string; sha256: string }[];
-    clips: {
-      file: string;
-      sha256: string;
-      poster: { file: string; sha256: string };
-      captions?: { file: string; sha256: string };
-    }[];
+    clips: { file: string; sha256: string; poster: { file: string; sha256: string } }[];
   };
   for (const entry of manifest.images) hashes.set(entry.file, entry.sha256);
   for (const entry of manifest.clips) {
     hashes.set(entry.file, entry.sha256);
     hashes.set(entry.poster.file, entry.poster.sha256);
-    if (entry.captions) hashes.set(entry.captions.file, entry.captions.sha256);
   }
   return hashes;
 }
@@ -197,7 +192,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('WP-1006 AC8 REQ-WEB-020 clips never autoplay, load only when started, play with sound and show their captions', async ({
+test('WP-1004 AC5 AC6 WP-1006 AC8 Q-1273 clips are muted, never autoplay or loop, load only when started and stay in budget', async ({
   page,
 }) => {
   const clipBytes = new Map<string, number>();
@@ -215,11 +210,11 @@ test('WP-1006 AC8 REQ-WEB-020 clips never autoplay, load only when started, play
     const video = videos.nth(i);
     expect(await video.getAttribute('autoplay')).toBeNull();
     expect(await video.getAttribute('loop')).toBeNull();
-    expect(await video.getAttribute('muted')).toBeNull();
     expect(await video.getAttribute('preload')).toBe('none');
-    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(false);
+    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
     expect(await video.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
-    await expect(video.locator('track[kind="captions"][srclang="en"][default]')).toHaveCount(1);
+    // The captions are in the picture; there is no caption track to load.
+    await expect(video.locator('track')).toHaveCount(0);
   }
   await page.waitForLoadState('networkidle');
   expect([...clipBytes.keys()]).toEqual([]);
@@ -228,16 +223,7 @@ test('WP-1006 AC8 REQ-WEB-020 clips never autoplay, load only when started, play
     await video.scrollIntoViewIfNeeded();
     await video.evaluate((v) => (v as HTMLVideoElement).play());
     await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState)).toBe(4);
-    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(false);
-    // The caption track is showing, with the narration's cues.
-    await expect
-      .poll(() =>
-        video.evaluate((v) => {
-          const track = (v as HTMLVideoElement).textTracks[0];
-          return track === undefined ? 'none' : `${track.mode} ${track.cues?.length ?? 0}`;
-        }),
-      )
-      .toMatch(/^showing [1-9]\d*$/);
+    expect(await video.evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
   }
   let total = 0;
   for (const [path, bytes] of clipBytes) {

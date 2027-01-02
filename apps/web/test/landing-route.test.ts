@@ -144,10 +144,14 @@ describe('WP-1004 AC7 clips are video/webm with byte ranges', () => {
   const files = decodeLandingFiles(
     Object.fromEntries([...fixture.files].map(([name, b]) => [name, b.toString('base64')])),
   );
-  const clip = fixture.files.get('assets/route-clip.webm') ?? Buffer.alloc(0);
+  // Q-1259: the build writes the clip under a content-hashed name.
+  const clipName =
+    [...fixture.files.keys()].find((name) =>
+      /^assets\/route-clip\.[0-9a-f]{12}\.webm$/.test(name),
+    ) ?? 'assets/route-clip.webm';
+  const clip = fixture.files.get(clipName) ?? Buffer.alloc(0);
   const size = clip.length;
-  const ask = (range: string | null) =>
-    landingResponse(['assets', 'route-clip.webm'], files, range);
+  const ask = (range: string | null) => landingResponse(clipName.split('/'), files, range);
 
   it('WP-1004 AC7 Q-1161 a whole clip answers 200 as video/webm and offers ranges', async () => {
     expect(fixture.problems).toEqual([]);

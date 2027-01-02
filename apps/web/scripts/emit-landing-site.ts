@@ -38,7 +38,18 @@ const landing =
         fileURLToPath(new URL('../../../docs/landing', import.meta.url)),
         guide.index.pages,
       );
-if (landing.problems.length > 0) {
+// WP-1006: the landing capture runs this codegen on its own stack before it writes the set the
+// landing build checks, so a set from before a change to those checks (such as the first
+// narrated set) would stop it from ever making a new one. Only under the capture, which sets
+// LANDING_SHOTS_STAGE and never runs in CI (the workflow check refuses the name), the problems
+// are printed and the page is left empty: the capture does not visit /welcome.
+const capturing = process.env.LANDING_SHOTS_STAGE !== undefined;
+if (landing.problems.length > 0 && capturing) {
+  process.stderr.write(
+    `landing build problems ignored under the capture; /welcome is empty:\n${landing.problems.map((p) => `  ${p}`).join('\n')}\n`,
+  );
+  landing.files.clear();
+} else if (landing.problems.length > 0) {
   process.stderr.write(
     `landing build failed:\n${landing.problems.map((p) => `  ${p}`).join('\n')}\n`,
   );

@@ -29,7 +29,6 @@ import { normalisePng } from '../e2e/landing/png.ts';
 import {
   CLIPS,
   type ClipEntry,
-  captionsFile,
   clipFile,
   KIT_ADMIN,
   posterFile,
@@ -46,20 +45,13 @@ const SMALL_VIEWPORT = { width: 1024, height: 640 };
 // itself runs on the local stack through `pnpm landing:shots`, not in the unit suite.
 
 const KIT = fileURLToPath(new URL('../../../packages/starter-kit/', import.meta.url));
-/** A captured clip as shots.ts hands it to the manifest (WP-1006: with captions and audio). */
+/** A captured clip as shots.ts hands it to the manifest (WP-1006: with its captions source). */
 const captured = (id: string, video: Buffer, poster: Buffer): CapturedClip => ({
   id,
   video,
   poster,
-  captions: Buffer.from(`WEBVTT\n\n${id}.1\n00:00:00.000 --> 00:00:02.000\nA line.\n`),
-  loudness: { loudnessLufs: -16.1, truePeakDbtp: -2.2 },
-  narration: { file: `narration/${id}.yaml`, sha256: 'c'.repeat(64) },
-  voice: 'kokoro/af_heart',
-  tools: {
-    engine: 'onnxruntime-web 1.31.1',
-    model: 'kokoro-82m-v1.0-model_quantized.onnx',
-    ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5',
-  },
+  captions: { file: `captions/${id}.yaml`, sha256: 'c'.repeat(64) },
+  tools: { ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5' },
 });
 const shot = (over: Partial<ShotEntry> = {}): ShotEntry => ({
   ...(SHOTS[0] as ShotEntry),
@@ -250,7 +242,7 @@ describe('WP-1002 AC7 PNG metadata stripping', () => {
 });
 
 describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162, CR-178)', () => {
-  it('WP-1006 AC2 a VP9 and Opus clip under 90 s and 6 MB passes with its duration', () => {
+  it('WP-1006 AC2 a silent VP9 clip under 90 s and 6 MB passes with its duration', () => {
     expect(capturedClipProblems('c.webm', webm({ durationMs: 60_000, lastBlockMs: 9000 }))).toEqual(
       {
         problems: [],
@@ -259,13 +251,16 @@ describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162, CR-178)'
     );
   });
 
-  it('WP-1006 AC2 a clip of 90 s or 6 MB, without Opus, another codec or a title fails', () => {
+  it('WP-1006 AC2 Q-1273 a clip of 90 s or 6 MB, with audio, another codec or a title fails', () => {
     const long = capturedClipProblems('c.webm', webm({ durationMs: 90_000 }));
     expect(long.problems).toEqual(['c.webm: 90.0 s is over the clip budget (under 90 s)']);
     const big = capturedClipProblems('c.webm', webm({ durationMs: 5000, padTo: 6_000_000 }));
     expect(big.problems).toEqual(['c.webm: 6000.0 KB is over the clip budget (under 6000.0 KB)']);
-    expect(capturedClipProblems('c.webm', webm({ audio: [] })).problems).toEqual([
-      'c.webm: has 0 audio tracks; a clip has exactly one (Opus)',
+    expect(capturedClipProblems('c.webm', webm({ audio: true })).problems).toEqual([
+      'c.webm: has an audio track (A_OPUS); clips are silent',
+    ]);
+    expect(capturedClipProblems('c.webm', webm({ codec: 'V_VP8' })).problems).toEqual([
+      'c.webm: video codec V_VP8 is not VP9',
     ]);
     expect(capturedClipProblems('c.webm', webm({ codec: 'V_AV1' })).problems).toEqual([
       'c.webm: video codec V_AV1 is not VP9',
@@ -362,18 +357,10 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     expect(route).toMatchObject({
       durationMs: 9000,
       codec: 'V_VP9',
-      audio: {
-        codec: 'A_OPUS',
-        channels: 1,
-        sampleRate: 48_000,
-        loudnessLufs: -16.1,
-        truePeakDbtp: -2.2,
-      },
+      audio: 'none',
       poster: { file: 'clips/build-route-poster.png' },
-      captions: { file: 'clips/build-route.vtt' },
-      narration: { file: 'narration/build-route.yaml' },
-      voice: 'kokoro/af_heart',
-      tools: { engine: 'onnxruntime-web 1.31.1', ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5' },
+      captions: { file: 'captions/build-route.yaml' },
+      tools: { ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5' },
       caption: CLIPS[0]?.caption,
       steps: CLIPS[0]?.steps,
     });
@@ -392,7 +379,6 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     for (const c of clipsCaptured) {
       files.set(clipFile(c.id), c.video);
       files.set(posterFile(c.id), c.poster);
-      files.set(captionsFile(c.id), c.captions);
     }
     expect(checkShotsManifest(files).problems).toEqual([]);
   });

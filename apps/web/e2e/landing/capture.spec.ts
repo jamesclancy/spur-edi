@@ -12,22 +12,25 @@ import {
 } from '@playwright/test';
 import { ownerConnectionFromEnv } from '../../../../packages/db/src/cli/env.ts';
 import { createDbClient, createTenantWithAdmin } from '../../../../packages/db/src/index.ts';
+import { readingMs } from '../../../../tools/docs-site/src/landing/captions.ts';
 import { eventually, passPresignedRequests, signInAs } from '../journeys/stack-helpers.ts';
 import {
   type Box,
   cameraPlan,
+  FLOW_ZOOM,
   FOCUS,
   type FocusRegion,
   FULL_FRAME,
   type LineRecord,
   transformFor,
 } from './camera.ts';
-import { loadNarration } from './narration.ts';
+import { loadCaptions } from './captions.ts';
 import { PACING, waitAfterAction } from './pacing.ts';
 import { chooseFile, whenHydrated } from './ready.ts';
 import {
   CLIPS,
   type ClipEntry,
+  DISPUTED_ORDER,
   KIT_ADMIN,
   KIT_CSV_FILE,
   KIT_ORDER_OUTPUT,
@@ -52,10 +55,10 @@ import {
 // metadata and writes the manifest. Never part of `pnpm test:e2e` or the stack journeys.
 // WP-1002b: `next dev` shows a screen before React hydrates it, so every step acts on a control
 // only once it is hydrated (ready.ts); a click or file set before then is lost.
-// WP-1006: each clip is a narrated walkthrough. Its steps come from its narration file; each
+// WP-1006: each clip is a captioned walkthrough. Its steps come from its captions file; each
 // step's action starts with its line while the camera eases to the line's focus region, and the
-// next line waits for the action and the line's measured audio. The raw recording and the timing
-// of every line go to capture.json; shots.ts mixes in the voice, encodes and writes the captions.
+// next line waits for the action and the line's reading time (SPEC-Q-1273). The raw recording and
+// the timing of every line go to capture.json; shots.ts burns in the captions and encodes.
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const KIT_PACKAGE = join(REPO, 'packages/starter-kit');
@@ -69,8 +72,6 @@ const STAGE = env('LANDING_SHOTS_STAGE');
 const KIT_ROOT = env('LANDING_KIT_ROOT');
 const KIT_ZIP = env('LANDING_KIT_ZIP');
 const SLUG = env('LANDING_TENANT_SLUG');
-/** WP-1006: each clip line's measured audio length, from the voice run before the capture. */
-const VOICE_PLAN = env('LANDING_VOICE_PLAN');
 /** `pnpm landing:clips` records the clips only and leaves the stills as they are. */
 const CLIPS_ONLY = process.env.LANDING_CLIPS_ONLY === '1';
 /** The kit's routes and the sample folder each takes its files from. */
@@ -295,6 +296,13 @@ pointer-events: none; opacity: 0; transition: left 350ms ease-in-out, top 350ms 
 async function pointAndClick(control: Locator): Promise<void> {
   await pointAt(control);
   await clickHydrated(control);
+  // The ring fades once the click has shown, so it does not linger on the next screen.
+  await control.page().evaluate(() => {
+    setTimeout(() => {
+      const ring = document.getElementById('spur-capture-pointer');
+      if (ring !== null) ring.style.opacity = '0';
+    }, 700);
+  });
 }
 
 async function pointAt(control: Locator): Promise<void> {
@@ -327,11 +335,22 @@ async function pointAt(control: Locator): Promise<void> {
 async function moveCamera(page: Page, region: FocusRegion | undefined): Promise<Box | undefined> {
   let box: Box | undefined;
   let target = { tx: 0, ty: 0, scale: 1 };
+  if (region?.selector === undefined) {
+    // Back on the full screen, the pointer highlight has done its job.
+    await page.evaluate(() => {
+      const ring = document.getElementById('spur-capture-pointer');
+      if (ring !== null) ring.style.opacity = '0';
+    });
+  }
   if (region?.selector !== undefined) {
     const found = page.locator(region.selector).first();
     await expect(found, `the focus region ${region.selector} is on screen`).toBeVisible({
       timeout: PAGE_TIMEOUT,
     });
+    if (region.scroll) {
+      await found.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      await page.waitForTimeout(600);
+    }
     const m = await found.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const cam = (window as { __spurCamera?: { tx: number; ty: number; scale: number } })
@@ -365,8 +384,144 @@ async function moveCamera(page: Page, region: FocusRegion | undefined): Promise<
 
 const CAMERA_MOVE_MS = 700;
 
+/** React Flow's current zoom, from its viewport's transform. */
+const flowZoom = (flow: Locator) =>
+  flow
+    .locator('.react-flow__viewport')
+    .evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+
+/** Where each flow was last zoomed in, by how many wheel steps, and how far it was then dragged. */
+const flowZoomedAt = new WeakMap<
+  Page,
+  { x: number; y: number; steps: number; dx: number; dy: number }
+>();
+
+/** The middle of some nodes on screen. */
+async function nodesCentre(nodes: Locator[]): Promise<{ x: number; y: number }> {
+  const boxes = await Promise.all(nodes.map((n) => n.boundingBox()));
+  const found = boxes.filter((b) => b !== null);
+  if (found.length === 0) throw new Error('no flow node to zoom to is on screen');
+  const left = Math.min(...found.map((b) => b.x));
+  const right = Math.max(...found.map((b) => b.x + b.width));
+  const top = Math.min(...found.map((b) => b.y));
+  const bottom = Math.max(...found.map((b) => b.y + b.height));
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+}
+
 /**
- * Each clip's scripted steps after its start route, one per narration line (SCRIPTED_STEPS).
+ * Drags a flow's empty background by (dx, dy), eased over about half a second, starting from a
+ * point of the background that no node covers, so the drag pans and never moves a node.
+ */
+async function dragFlow(page: Page, flow: Locator, dx: number, dy: number): Promise<void> {
+  if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+  const start = await flow.evaluate(
+    (el, d) => {
+      const r = el.getBoundingClientRect();
+      const inside = (x: number, y: number) =>
+        x > r.left + 8 && x < r.right - 8 && y > r.top + 8 && y < r.bottom - 8;
+      for (let gy = 0.1; gy < 1; gy += 0.08) {
+        for (let gx = 0.1; gx < 1; gx += 0.08) {
+          const x = r.left + r.width * gx;
+          const y = r.top + r.height * gy;
+          const hit = document.elementFromPoint(x, y);
+          if (hit?.classList.contains('react-flow__pane') && inside(x + d.dx, y + d.dy)) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    },
+    { dx, dy },
+  );
+  if (start === null) return;
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + dx, start.y + dy, { steps: 25 });
+  await page.mouse.up();
+}
+
+/**
+ * Zooms a React Flow graph in on some nodes until its zoom reaches FLOW_ZOOM, in small wheel
+ * steps so it reads as one smooth move, then drags them to the middle of the graph. It first
+ * undoes the last zoom (drags back, zooms out where it zoomed in), which returns the graph to its
+ * fitted view. It waits for the camera to settle first: the wheel's position is read in screen
+ * pixels, which a page transform would skew.
+ */
+async function zoomFlowTo(page: Page, flow: Locator, nodes: Locator[]): Promise<void> {
+  await page.waitForTimeout(CAMERA_MOVE_MS + 100);
+  const last = flowZoomedAt.get(page);
+  if (last !== undefined) {
+    await dragFlow(page, flow, -last.dx, -last.dy);
+    await page.mouse.move(last.x, last.y);
+    for (let i = 0; i < last.steps; i += 1) {
+      await page.mouse.wheel(0, 100);
+      await page.waitForTimeout(50);
+    }
+    await page.waitForTimeout(300);
+  }
+  // The nodes may sit above or below the window: scroll the page (never the graph's own
+  // containers) to bring them to its middle.
+  let at = await nodesCentre(nodes);
+  const height = page.viewportSize()?.height ?? 800;
+  if (at.y < 150 || at.y > height - 150) {
+    await page.evaluate((dy) => window.scrollBy(0, dy), at.y - height / 2);
+    await page.waitForTimeout(200);
+    at = await nodesCentre(nodes);
+  }
+  await page.mouse.move(at.x, at.y);
+  let steps = 0;
+  while (steps < 40 && (await flowZoom(flow)) < FLOW_ZOOM) {
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(60);
+    steps += 1;
+  }
+  expect(await flowZoom(flow), 'React Flow zoomed in far enough').toBeGreaterThanOrEqual(FLOW_ZOOM);
+  await page.waitForTimeout(200);
+  // Then the nodes are dragged to the middle of the graph's panel.
+  const box = await flow.boundingBox();
+  const now = await nodesCentre(nodes);
+  const dx = box === null ? 0 : Math.round(box.x + box.width / 2 - now.x);
+  const dy = box === null ? 0 : Math.round(box.y + box.height / 2 - now.y);
+  await dragFlow(page, flow, dx, dy);
+  flowZoomedAt.set(page, { ...at, steps, dx, dy });
+}
+
+/**
+ * The Documents row of the disputed order as translated: the mapping sets the business reference,
+ * so the parsed document has none and the translated one carries the order number.
+ */
+function disputedRow(page: Page): Locator {
+  return page
+    .getByRole('table', { name: 'Documents' })
+    .getByRole('row')
+    .filter({ hasText: DISPUTED_ORDER.ref })
+    .filter({ hasText: 'TRANSLATED' });
+}
+
+/**
+ * Selects a lineage node and opens its payload in the node details, as the file holds it. The
+ * buttons are pressed from the keyboard: the page may still be zoomed on the last payload, and a
+ * click aimed at a screen point would miss.
+ */
+async function showPayload(page: Page, title: string): Promise<void> {
+  const node = page
+    .getByTestId('lineage-graph')
+    .getByRole('button', { name: `Details of ${title}` });
+  await whenHydrated(node);
+  await pointAt(node);
+  await node.press('Enter');
+  const details = page.getByRole('complementary', { name: 'Node details' });
+  await expect(details.getByRole('heading', { level: 2 })).toHaveText(title);
+  const view = details.getByRole('button', { name: 'View payload' });
+  await pointAt(view);
+  await view.press('Enter');
+  await expect(details.getByRole('region', { name: `Payload of ${title}` })).toBeVisible({
+    timeout: PAGE_TIMEOUT,
+  });
+}
+
+/**
+ * Each clip's scripted steps after its start route, one per caption line (SCRIPTED_STEPS).
  * A step starts with its line and does what the line says; the camera moves at the same time.
  */
 const STEPS: Record<string, Record<string, (page: Page) => Promise<void>>> = {
@@ -413,9 +568,15 @@ const STEPS: Record<string, Record<string, (page: Page) => Promise<void>>> = {
     review: async (page) => {
       await expect(page.getByRole('group', { name: 'Outbound legs 1' })).toBeVisible();
     },
-    close: async (page) => {
-      await page.keyboard.press('Escape');
-      await expect(page.locator('[role=dialog][data-state=open]')).toBeHidden();
+    // The capture's tenant is thrown away after the run, so the route is saved for real and the
+    // clip ends on it in the list.
+    save: async (page) => {
+      const dialog = page.locator('[role=dialog][data-state=open]');
+      await pointAndClick(dialog.getByRole('button', { name: 'Save' }));
+      await expect(dialog).toBeHidden({ timeout: PAGE_TIMEOUT });
+      await expect(page.getByRole('row').filter({ hasText: 'KIT-TOUR' })).toBeVisible({
+        timeout: PAGE_TIMEOUT,
+      });
     },
   },
   'edit-mapping': {
@@ -433,10 +594,19 @@ const STEPS: Record<string, Record<string, (page: Page) => Promise<void>>> = {
       await pointAndClick(page.getByRole('tab', { name: 'Visual' }));
       await expect(page.getByTestId('canvas-node').first()).toBeVisible({ timeout: PAGE_TIMEOUT });
       await showCanvas(page);
+      // The canvas fits every node, so its 12 px node text shows at about 7 px: React Flow's own
+      // zoom brings the first node up to readable size (camera.ts FLOW_ZOOM).
+      const flow = page.locator('.react-flow').first();
+      const node = flow.locator('.react-flow__node[tabindex="0"]').first();
+      await whenHydrated(node);
+      await zoomFlowTo(page, flow, [node]);
     },
     canvas: async (page) => {
-      const node = page.locator('.react-flow__node[tabindex="0"]').first();
-      await whenHydrated(node);
+      const node = page
+        .locator('.react-flow')
+        .first()
+        .locator('.react-flow__node[tabindex="0"]')
+        .first();
       await pointAt(node);
       await node.focus();
       for (let i = 0; i < 2; i += 1) {
@@ -453,35 +623,54 @@ const STEPS: Record<string, Record<string, (page: Page) => Promise<void>>> = {
     'wrap-up': async () => {},
   },
   'track-document': {
-    'open-inbound': async (page) => {
-      await expect(
-        page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }),
-      ).toBeVisible();
+    'partner-calls': async (page) => {
+      await expect(page.getByRole('table', { name: 'Documents' })).toBeVisible();
+    },
+    // The Partner filter searches partners by code or name; the pick goes into the address.
+    'search-partner': async (page) => {
+      const picker = page.getByRole('combobox', { name: 'Partner' });
+      await whenHydrated(picker);
+      await pointAt(picker);
+      await picker.pressSequentially(DISPUTED_ORDER.partnerSearch, { delay: 80 });
+      const option = page.getByRole('option', { name: DISPUTED_ORDER.partnerLabel, exact: true });
+      await expect(option).toBeVisible({ timeout: PAGE_TIMEOUT });
+      await pointAt(option);
+      // Chosen and applied from the keyboard: the camera is zoomed on the picker, so the Apply
+      // button may sit outside the frame, where a click aimed at a screen point would miss.
+      await picker.press('ArrowDown');
+      await expect(option).toHaveAttribute('aria-selected', 'true');
+      await picker.press('Enter');
+      await expect(picker).toHaveValue(DISPUTED_ORDER.partnerLabel);
+      await page.waitForTimeout(600);
+      await page.getByRole('button', { name: 'Apply filters' }).press('Enter');
+      await expect(page).toHaveURL(/[?&]partnerId=[0-9a-f-]{36}(?:&|$)/);
+      await expect(disputedRow(page)).toBeVisible({ timeout: PAGE_TIMEOUT });
     },
     'open-trace': async (page) => {
       await pointAndClick(
-        page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }),
+        disputedRow(page).getByRole('link', {
+          name: `Open trace for kit_order_v1 ${DISPUTED_ORDER.ref}`,
+        }),
       );
       await expect(page).toHaveURL(/\/trace\/[0-9a-f-]{36}$/, { timeout: PAGE_TIMEOUT });
-      await expect(page.getByRole('main')).toContainText(KIT_ORDER_OUTPUT, {
-        timeout: PAGE_TIMEOUT,
-      });
+      const graph = page.getByTestId('lineage-graph');
+      await expect(graph).toContainText(DISPUTED_ORDER.file, { timeout: PAGE_TIMEOUT });
+      await expect(graph).toContainText(DISPUTED_ORDER.output);
     },
-    lineage: async (page) => {
-      await expect(page.getByTestId('lineage-graph')).toBeVisible();
+    input: async (page) => {
+      await showPayload(page, `Inbound file ${DISPUTED_ORDER.file}`);
     },
-    documents: async () => {},
-    outputs: async (page) => {
-      await expect(page.getByTestId('lineage-graph')).toContainText(KIT_ORDER_OUTPUT);
-    },
-    details: async (page) => {
-      const details = page
-        .getByTestId('lineage-graph')
-        .getByRole('button', { name: new RegExp(`^Details of .*${KIT_ORDER_OUTPUT}`) })
-        .first();
-      await pointAndClick(details);
-      await expect(page.getByRole('complementary', { name: 'Node details' })).toContainText(
-        KIT_ORDER_OUTPUT,
+    output: async (page) => {
+      const title = `Outbound file ${DISPUTED_ORDER.output}`;
+      await showPayload(page, title);
+      // The delivered JSON is one line; Format lays it out so its quantity is on screen.
+      const format = page
+        .getByRole('region', { name: `Payload viewer for ${title}` })
+        .getByRole('button', { name: 'Format' });
+      await pointAt(format);
+      await format.press('Enter');
+      await expect(page.getByRole('region', { name: `Payload of ${title}` })).toContainText(
+        '"quantity": 40',
       );
     },
     'wrap-up': async () => {},
@@ -499,9 +688,12 @@ const READY: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByRole('link', { name: 'KIT-CSV-TO-JSON', exact: true })).toBeVisible();
   },
   'track-document': async (page) => {
-    await expect(
-      page.getByRole('link', { name: `Open trace for ${KIT_CSV_FILE}`, exact: true }),
-    ).toBeVisible();
+    const partner = page.getByRole('combobox', { name: 'Partner' });
+    await expect(partner).toBeVisible();
+    await whenHydrated(partner);
+    await expect(page.getByRole('table', { name: 'Documents' })).toContainText(DISPUTED_ORDER.ref, {
+      timeout: PAGE_TIMEOUT,
+    });
   },
 };
 
@@ -511,14 +703,9 @@ interface Record_ {
   theme?: Theme;
   file: string;
   poster?: string;
-  /** WP-1006: each narration line's timing, camera and region, and the recording's length. */
+  /** WP-1006: each caption line's timing, camera and region, and the recording's length. */
   lines?: LineRecord[];
   totalMs?: number;
-}
-
-/** The voice run's measured line lengths, by clip and step. */
-async function voicePlan(): Promise<Record<string, Record<string, number>>> {
-  return JSON.parse(await readFile(VOICE_PLAN, 'utf8')) as Record<string, Record<string, number>>;
 }
 
 async function picture(page: Page, file: string): Promise<void> {
@@ -546,7 +733,6 @@ async function recordClip(
   browser: Browser,
   state: Awaited<ReturnType<BrowserContext['storageState']>>,
   clip: ClipEntry,
-  audio: Record<string, number>,
   records: Record_[],
 ) {
   const steps = STEPS[clip.id];
@@ -554,8 +740,8 @@ async function recordClip(
   if (steps === undefined || ready === undefined)
     throw new Error(`no steps for the clip ${clip.id}`);
   expect(Object.keys(steps), `the steps of ${clip.id}`).toEqual(SCRIPTED_STEPS[clip.id]);
-  const { narration } = loadNarration(clip.id);
-  const plan = cameraPlan(narration);
+  const { captions } = loadCaptions(clip.id);
+  const plan = cameraPlan(captions);
   expect(plan.problems, `the camera plan of ${clip.id}`).toEqual([]);
   const regions = FOCUS[clip.id] ?? {};
   const videoDir = join(STAGE, 'video', clip.id);
@@ -593,12 +779,12 @@ async function recordClip(
     await picture(page, poster);
     // The clip opens on the full screen and holds it (CR-178 section 7).
     await page.waitForTimeout(PACING.openMs);
-    for (const [index, line] of narration.lines.entries()) {
+    for (const [index, line] of captions.lines.entries()) {
       const shot = plan.shots[index];
       const act = steps[line.step];
-      const audioMs = audio[line.step];
-      if (shot === undefined || act === undefined || audioMs === undefined) {
-        throw new Error(`clip ${clip.id} step ${line.step}: no action, camera or audio`);
+      const readMs = readingMs(line.text);
+      if (shot === undefined || act === undefined) {
+        throw new Error(`clip ${clip.id} step ${line.step}: no action or camera`);
       }
       const startMs = Date.now() - videoStart;
       const actionStart = Date.now();
@@ -615,12 +801,12 @@ async function recordClip(
         ...(box === undefined ? {} : { region: box }),
         moves: shot.moves ? 1 : 0,
         startMs,
-        durationMs: audioMs,
+        durationMs: readMs,
       });
-      // The next line waits for both the action and the audio, then the line's pause.
+      // The next line waits for both the action and the reading time, then the line's pause.
       await page.waitForTimeout(
         waitAfterAction({
-          audioMs,
+          readMs,
           actionMs,
           pauseMs: line.pauseAfterMs ?? 0,
           moves: shot.moves,
@@ -732,6 +918,23 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
       for (const theme of shot.themes) await takeShot(page, shot, theme, records);
   });
 
+  // WP-1006: the track-document clip's order arrives after the stills, so no still shows it.
+  await test.step('the kit partner sends the order the clip is about', async () => {
+    const inbox = join(KIT_ROOT, DISPUTED_ORDER.folder, 'in');
+    const part = join(KIT_ROOT, DISPUTED_ORDER.folder, `.${DISPUTED_ORDER.file}.part`);
+    await writeFile(part, DISPUTED_ORDER.text);
+    await rename(part, join(inbox, DISPUTED_ORDER.file));
+    await runRoute(page, DISPUTED_ORDER.route, 1);
+    await eventually(
+      page,
+      path('/t/{tenant}/outbound'),
+      async () => {
+        await expect(rowOf(page, DISPUTED_ORDER.output)).toBeVisible({ timeout: 5_000 });
+      },
+      RUN_TIMEOUT,
+    );
+  });
+
   await test.step('record each clip in its own context', async () => {
     // `next dev` compiles a route on its first visit: each start route is opened once before
     // its recording, so the clip does not show the compile.
@@ -740,8 +943,7 @@ test('WP-1002 AC1 AC8 REQ-WEB-020 @landing-shots the feature tour from the start
       await READY[clip.id]?.(page);
     }
     const state = await context.storageState();
-    const audio = await voicePlan();
-    for (const clip of CLIPS) await recordClip(browser, state, clip, audio[clip.id] ?? {}, records);
+    for (const clip of CLIPS) await recordClip(browser, state, clip, records);
   });
 
   await context.close();

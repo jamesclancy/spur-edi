@@ -16,7 +16,6 @@ import {
 } from '../../../../tools/docs-site/src/landing/webm.ts';
 import {
   type ClipEntry,
-  captionsFile,
   clipFile,
   posterFile,
   type ShotEntry,
@@ -25,8 +24,8 @@ import {
   type Viewport,
 } from './shot-list.ts';
 
-/** A clip's track of a type (1 video, 2 audio) as the file names it, for the manifest. */
-export function clipTrack(bytes: Buffer, type: 1 | 2) {
+/** A clip's video track as the file names it, for the manifest. */
+export function clipTrack(bytes: Buffer, type: 1) {
   const info = readWebm(bytes);
   if ('error' in info) return undefined;
   return info.tracks.find((t) => t.type === type);
@@ -42,13 +41,9 @@ export interface CapturedClip {
   id: string;
   video: Buffer;
   poster: Buffer;
-  /** WP-1006: the WebVTT captions written from the narration and the measured audio. */
-  captions: Buffer;
-  /** The encoded clip's measured loudness and true peak. */
-  loudness: { loudnessLufs: number; truePeakDbtp: number };
-  narration: { file: string; sha256: string };
-  voice: 'kokoro/af_heart' | 'piper/en_US-ljspeech';
-  tools: { engine: string; model: string; ffmpeg: string };
+  /** WP-1006: the captions file burned into the clip, relative to docs/landing, and its hash. */
+  captions: { file: string; sha256: string };
+  tools: { ffmpeg: string };
 }
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
@@ -180,7 +175,6 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
       const clip = clipOf(captured.id);
       const durationMs = input.durations.get(captured.id);
       if (durationMs === undefined) throw new Error(`clip ${captured.id} has no duration`);
-      const audio = clipTrack(captured.video, 2);
       return {
         id: clip.id,
         file: clipFile(clip.id),
@@ -193,24 +187,13 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
         sha256: sha256(captured.video),
         durationMs,
         codec: clipTrack(captured.video, 1)?.codec ?? '',
-        audio: {
-          codec: audio?.codec ?? '',
-          channels: audio?.channels ?? 0,
-          sampleRate: audio?.sampleRate ?? 0,
-          ...captured.loudness,
-        },
+        audio: 'none' as const,
         poster: {
           file: posterFile(clip.id),
           bytes: captured.poster.length,
           sha256: sha256(captured.poster),
         },
-        captions: {
-          file: captionsFile(clip.id),
-          bytes: captured.captions.length,
-          sha256: sha256(captured.captions),
-        },
-        narration: { ...captured.narration },
-        voice: captured.voice,
+        captions: { ...captured.captions },
         tools: { ...captured.tools },
         caption: clip.caption,
         steps: [...clip.steps],
