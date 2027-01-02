@@ -1,19 +1,29 @@
+import { randomUUID } from 'node:crypto';
 import { isSpurError, SpurError } from '@spur/domain';
 import type { ConfigSnapshots, ScheduleStore, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
 import { errorFields, type LogSink } from '../logging.ts';
 import { SCHEDULES_STATE_NAMESPACE, syncSchedules } from './schedules.ts';
 
-// WP-857 (SPEC-Q-1263): the tenants whose poll schedules may not match their configuration, so a
-// sync that failed or was cut short is finished without waiting for the next publish.
+// WP-857 (Q-1263): the poll schedule syncs that have started and not been seen to succeed, so one that
+// failed or was cut short is finished without waiting for the next publish.
 
-/** No port lists tenants, so the pending ones are kept in one entry under no tenant. */
+/** No port lists tenants, so the pending syncs are kept in one entry under no tenant. */
 const NO_TENANT = '00000000-0000-0000-0000-000000000000';
 const PENDING_KEY = 'pending';
 const PENDING_ATTEMPTS = 10;
 
-/** Tenant id to the snapshot version whose schedules are to be applied. */
-const pendingSchema = z.record(z.string(), z.number().int().positive());
+/**
+ * How long a sync may still be running after it started: the longest a Lambda function lives. Until
+ * then housekeeping repairs the schedules but keeps the note, because the sync may yet fail.
+ */
+export const SCHEDULE_SYNC_MAX_MS = 15 * 60_000;
+
+/**
+ * Tenant id to its syncs: a sync id to the time it started. Each sync has a note of its own, so one
+ * that succeeds does not hide an older one that is still writing (and may then fail).
+ */
+const pendingSchema = z.record(z.string(), z.record(z.string(), z.iso.datetime()));
 export type PendingSchedules = z.infer<typeof pendingSchema>;
 
 type PendingStore = Pick<TrackingStore, 'getState' | 'putState'>;
@@ -49,31 +59,36 @@ async function update(
   throw new SpurError('CONFLICT', 'The pending schedules changed during every attempt');
 }
 
-/** The tenants with a sync to finish. */
+/** The syncs to finish, by tenant. */
 export async function pendingSchedules(tracking: PendingStore): Promise<PendingSchedules> {
   return (await read(tracking)).pending;
 }
 
-/** Notes that the schedules of `version` are to be applied. Call it before the sync starts. */
-export function markSchedulesPending(
+/** Notes a sync that is about to start and returns its id. Call it before the publish it follows. */
+export async function markSchedulesPending(
   tracking: PendingStore,
   tenantId: string,
-  version: number,
-): Promise<void> {
-  return update(tracking, (pending) =>
-    (pending[tenantId] ?? 0) >= version ? undefined : { ...pending, [tenantId]: version },
-  );
+  now: Date,
+): Promise<string> {
+  const id = randomUUID();
+  await update(tracking, (pending) => ({
+    ...pending,
+    [tenantId]: { ...pending[tenantId], [id]: now.toISOString() },
+  }));
+  return id;
 }
 
-/** Notes that the schedules of `version` are applied; a newer pending version stays. */
+/** Drops the notes of syncs that are done; the tenant's other syncs stay. */
 export function clearSchedulesPending(
   tracking: PendingStore,
   tenantId: string,
-  version: number,
+  ids: readonly string[],
 ): Promise<void> {
   return update(tracking, (pending) => {
-    const { [tenantId]: marked, ...others } = pending;
-    return marked === undefined || marked > version ? undefined : others;
+    const { [tenantId]: syncs, ...others } = pending;
+    if (syncs === undefined || !ids.some((id) => id in syncs)) return undefined;
+    const left = Object.entries(syncs).filter(([id]) => !ids.includes(id));
+    return left.length === 0 ? others : { ...others, [tenantId]: Object.fromEntries(left) };
   });
 }
 
@@ -90,17 +105,34 @@ export interface ScheduleRetryResult {
   errors: unknown[];
 }
 
-/** Applies the current schedules of each pending tenant. A failing tenant does not stop the rest. */
+/**
+ * Applies every current schedule of each tenant with a pending sync, whatever is on record: a sync
+ * that stopped partway may have written over what a newer one recorded. A failing tenant does not
+ * stop the rest.
+ *
+ * The pass notes its own sync, since it too can write over a newer one and then fail. That note
+ * stands for the ones whose sync can no longer be running, so they are dropped, and a tenant that
+ * keeps failing does not gather notes.
+ */
 export async function retryPendingSchedules(
   { schedules, tracking, configSnapshots }: ScheduleRetry,
+  now: Date,
   log: LogSink,
 ): Promise<ScheduleRetryResult> {
   const result: ScheduleRetryResult = { synced: 0, errors: [] };
-  for (const tenantId of Object.keys(await pendingSchedules(tracking))) {
+  const over = now.getTime() - SCHEDULE_SYNC_MAX_MS;
+  for (const [tenantId, syncs] of Object.entries(await pendingSchedules(tracking))) {
     try {
+      const own = await markSchedulesPending(tracking, tenantId, now);
+      const ended = Object.keys(syncs).filter((id) => Date.parse(syncs[id] ?? '') <= over);
+      await clearSchedulesPending(tracking, tenantId, ended);
       const config = await configSnapshots.current(tenantId);
-      await syncSchedules({ schedules, tracking, log }, tenantId, config);
-      await clearSchedulesPending(tracking, tenantId, config.version);
+      const { applied } = await syncSchedules({ schedules, tracking, log }, tenantId, config, {
+        reapply: true,
+      });
+      // A newer version was applied meanwhile; the next pass checks that one.
+      if (!applied) continue;
+      await clearSchedulesPending(tracking, tenantId, [own]);
       result.synced += 1;
     } catch (error) {
       result.errors.push(error);

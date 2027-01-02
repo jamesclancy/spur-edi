@@ -43,6 +43,7 @@ export {
   type PendingSchedules,
   pendingSchedules,
   retryPendingSchedules,
+  SCHEDULE_SYNC_MAX_MS,
   type ScheduleRetry,
   type ScheduleRetryResult,
 } from './schedule-retry.ts';

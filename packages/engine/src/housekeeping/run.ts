@@ -153,7 +153,7 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
   const schedules =
     deps.scheduleRetry === undefined
       ? { synced: 0, errors: [] }
-      : await retryPendingSchedules(deps.scheduleRetry, log).catch((error: unknown) => {
+      : await retryPendingSchedules(deps.scheduleRetry, now, log).catch((error: unknown) => {
           log.error('housekeeping.schedules_failed', errorFields(error));
           return { synced: 0, errors: [error] };
         });

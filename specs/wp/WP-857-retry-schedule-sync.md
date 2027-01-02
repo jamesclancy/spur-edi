@@ -1,5 +1,5 @@
 # WP-857: Housekeeping finishes poll schedule syncs that failed
-Phase: P8 · Packages: packages/engine, apps/api, apps/worker, infra/cdk, docs/runbooks · Depends on: WP-309c, WP-311, WP-604
+Phase: P8 · Packages: packages/engine, apps/api, apps/worker, infra/cdk, docs/runbooks · Depends on: WP-309c, WP-311, WP-604, WP-858
 Requirements: REQ-CH-002, REQ-SEC-011, REQ-ARC-002; Q-289, Q-1263
 
 ## Goal
@@ -9,14 +9,16 @@ stay out of step until the tenant's next publish. When this is done, housekeepin
 within about 15 minutes of the fault clearing.
 
 ## Deliverables
-1. `packages/engine/src/runs/schedule-retry.ts`: the pending entry and `retryPendingSchedules`.
-2. `syncingSnapshots` notes the tenant before its sync and clears it after.
+1. `packages/engine/src/runs/schedule-retry.ts`: the pending entry, with one note per sync, and
+   `retryPendingSchedules`. `syncSchedules` can send every schedule again, whatever is on record.
+2. `syncingSnapshots` notes its sync before the publish and drops the note once the sync succeeds.
 3. The `every15m` pass retries under `aws`; `schedulesSynced` and `schedulesFailed` in its result.
 4. The housekeeping role may manage poll schedules and read config snapshots.
 
 ## Acceptance criteria
-- [ ] AC1 A tenant is pending from before its sync until the sync succeeds. Parallel publishes lose no
-  tenant, and a newer pending version is not cleared by an older one (REQ-CH-002).
+- [ ] AC1 A sync is noted from before its publish until it succeeds, and no other sync drops its note
+  while it may still run. However syncs of a tenant overlap, fail or stop partway, every schedule
+  its configuration wants is right after housekeeping (REQ-CH-002).
 - [ ] AC2 The pass applies the current configuration of each pending tenant, removals included, and
   clears it (REQ-CH-002).
 - [ ] AC3 A tenant that fails again stays pending, the others still sync, and the pass throws, so its
@@ -29,7 +31,10 @@ within about 15 minutes of the fault clearing.
 Unit tests for each criterion and the CDK role tests.
 
 ## Out of scope
-- Schedules left behind when a partly applied version is replaced before its sync finishes.
+- A process that stops partway may leave the schedule of a channel that a newer version removed. Its
+  ticks are dropped with an `ingest.no_channel` warning.
+- A sync that could not be noted and then fails too. Both failures are logged, and the next publish
+  syncs again.
 - Tenants whose sync failed before this is deployed: their next publish syncs them, as today.
 - Proof on a real AWS account (CR-131).
 

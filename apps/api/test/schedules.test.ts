@@ -48,6 +48,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     const adapters = {
       schedules: new MemoryScheduleStore(),
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     };
     expect(scheduleSyncFor('aws', adapters)).toEqual(adapters);
     expect(scheduleSyncFor('local', adapters)).toBeUndefined();
@@ -59,6 +60,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), {
       schedules,
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     });
     expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
     expect(schedules.list()).toMatchObject([
@@ -75,7 +77,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     vi.spyOn(schedules, 'upsert').mockRejectedValue(new Error('scheduler down'));
     const snapshots = syncingSnapshots(
       new MemoryConfigSnapshots(),
-      { schedules, tracking: createMemoryTrackingStore({ clock }) },
+      { schedules, tracking: createMemoryTrackingStore({ clock }), clock },
       logger,
     );
     expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
@@ -95,10 +97,35 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
       duringSync.push(await pendingSchedules(tracking));
       throw new Error('scheduler down');
     });
-    const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), { schedules, tracking });
+    const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), { schedules, tracking, clock });
     await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
-    expect(duringSync).toEqual([{ [TENANT]: 1 }]);
-    expect(await pendingSchedules(tracking)).toEqual({ [TENANT]: 1 });
+    const before = (await pendingSchedules(tracking))[TENANT];
+    const noted = {
+      [TENANT]: { [String(Object.keys(before ?? {})[0])]: clock.now().toISOString() },
+    };
+    expect(duringSync).toEqual([noted]);
+    expect(await pendingSchedules(tracking)).toEqual(noted);
+    // A newer sync that succeeds drops its own note only.
+    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
+    expect(await pendingSchedules(tracking)).toEqual(noted);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a sync is noted before the publish, and a failed publish leaves no note', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const inner = new MemoryConfigSnapshots();
+    const snapshots = syncingSnapshots(inner, {
+      schedules: new MemoryScheduleStore(),
+      tracking,
+      clock,
+    });
+    let during: unknown;
+    vi.spyOn(inner, 'publish').mockImplementationOnce(async () => {
+      during = await pendingSchedules(tracking);
+      throw new Error('store down');
+    });
+    await expect(snapshots.publish(TENANT, config([]))).rejects.toThrow('store down');
+    expect(Object.keys(during as object)).toEqual([TENANT]);
+    expect(await pendingSchedules(tracking)).toEqual({});
     await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
     expect(await pendingSchedules(tracking)).toEqual({});
   });
@@ -110,7 +137,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     const schedules = new MemoryScheduleStore();
     const snapshots = syncingSnapshots(
       new MemoryConfigSnapshots(),
-      { schedules, tracking },
+      { schedules, tracking, clock },
       logger,
     );
     expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);

@@ -86,11 +86,11 @@ describe('housekeeping Lambda', () => {
   });
 
   it.each([
-    ['aws', {}],
-    ['memory', { [TENANT]: 1 }],
+    ['aws', []],
+    ['memory', [TENANT]],
   ])('REQ-ARC-002 WP-857 AC4 under %s the pass leaves %j pending', async (runtime, left) => {
     const adapters = createAdapters('memory', {});
-    await markSchedulesPending(adapters.tracking, TENANT, 1);
+    await markSchedulesPending(adapters.tracking, TENANT, new Date(0));
     vi.spyOn(adapters.configSnapshots, 'current').mockResolvedValue({
       tenantId: TENANT,
       version: 1,
@@ -102,7 +102,7 @@ describe('housekeeping Lambda', () => {
       { log, metrics: () => {} },
       adapters,
     )('every15m');
-    expect(await pendingSchedules(adapters.tracking)).toEqual(left);
+    expect(Object.keys(await pendingSchedules(adapters.tracking))).toEqual(left);
   });
 
   it('REQ-BLOB-003 AC5 a daily event logs retention counts', async () => {

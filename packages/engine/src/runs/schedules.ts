@@ -67,6 +67,14 @@ export interface ScheduleSyncDeps {
   log: LogSink;
 }
 
+export interface ScheduleSyncOptions {
+  /**
+   * Sends every schedule again, also of a version that is on record as applied, because the store may
+   * not hold what the record says (WP-857). An older version still changes nothing.
+   */
+  reapply?: boolean;
+}
+
 export interface ScheduleSyncResult {
   /** False when a sync of this version or a newer one had already run. */
   applied: boolean;
@@ -95,9 +103,8 @@ const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
  */
 const UNCERTAIN: Entry = { cron: '', timezone: '' };
 
-const sameEntries = (a: Record<string, Entry>, b: Record<string, Entry>): boolean =>
-  Object.keys(a).length === Object.keys(b).length &&
-  Object.entries(b).every(([id, entry]) => sameEntry(a[id], entry));
+const uncertain = (channels: Record<string, Entry>): Record<string, Entry> =>
+  Object.fromEntries(Object.keys(channels).map((id) => [id, UNCERTAIN]));
 
 /**
  * A sync that failed partway (WP-718). `partial` names the schedules it had created, changed or
@@ -130,10 +137,11 @@ export async function syncSchedules(
   deps: ScheduleSyncDeps,
   tenantId: string,
   config: CompiledConfig,
+  options: ScheduleSyncOptions = {},
 ): Promise<ScheduleSyncResult> {
   const result: ScheduleSyncResult = { applied: false, upserted: [], removed: [] };
   try {
-    return await syncInto(deps, tenantId, config, result);
+    return await syncInto(deps, tenantId, config, options.reapply === true, result);
   } catch (error) {
     throw new ScheduleSyncError(
       tenantId,
@@ -148,6 +156,7 @@ async function syncInto(
   deps: ScheduleSyncDeps,
   tenantId: string,
   config: CompiledConfig,
+  reapply: boolean,
   result: ScheduleSyncResult,
 ): Promise<ScheduleSyncResult> {
   const { tracking } = deps;
@@ -157,39 +166,35 @@ async function syncInto(
   for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt++) {
     const entry = await tracking.getState(tenantId, SCHEDULES_STATE_NAMESPACE, SCHEDULES_STATE_KEY);
     const before = entry === null ? undefined : decodeApplied(entry.value);
-    if (before !== undefined && before.version >= config.version) {
-      // Another sync went further. Re-apply what it chose, in case this one wrote over it.
-      if (mine !== undefined) {
-        const { errors } = await apply(deps, tenantId, mine, before.channels, result);
-        if (errors.length > 0) throw errors[0];
-      }
-      return { ...result, applied: false };
-    }
-    const { channels, errors } = await apply(
-      deps,
-      tenantId,
-      before?.channels ?? {},
-      wanted,
-      result,
-    );
+    const current = before !== undefined && before.version === config.version;
+    const newer =
+      before !== undefined && (before.version > config.version || (current && !reapply));
+    // Another sync went further: re-apply what it chose, in case this one wrote over it.
+    if (newer && mine === undefined) return { ...result, applied: false };
+    const recorded = before?.channels ?? {};
+    const { channels, errors } = newer
+      ? await apply(deps, tenantId, mine ?? {}, recorded, result)
+      : await apply(deps, tenantId, reapply ? uncertain(recorded) : recorded, wanted, result);
     mine = channels;
     const failed = errors.length > 0;
     // A sync that failed in part keeps the old version, so it runs again, and records what it did
     // apply, so the next one repeats only the rest and removes what it no longer wants (WP-858).
-    const value: Applied = { version: failed ? (before?.version ?? 0) : config.version, channels };
+    // It is written even when nothing changed, to find out whether another sync went on meanwhile:
+    // what this one wrote may then be out of date, its re-applying included.
+    const version = failed || newer ? (before?.version ?? 0) : config.version;
+    const value: Applied = { version, channels };
     try {
-      if (!failed || !sameEntries(before?.channels ?? {}, channels)) {
-        await tracking.putState(
-          tenantId,
-          { namespace: SCHEDULES_STATE_NAMESPACE, key: SCHEDULES_STATE_KEY, value },
-          entry?.version ?? null,
-        );
-      }
+      await tracking.putState(
+        tenantId,
+        { namespace: SCHEDULES_STATE_NAMESPACE, key: SCHEDULES_STATE_KEY, value },
+        entry?.version ?? null,
+      );
     } catch (error) {
       if (!isSpurError(error) || error.code !== 'CONFLICT') throw error;
       continue;
     }
     if (failed) throw errors[0];
+    if (newer) return { ...result, applied: false };
     result.applied = true;
     deps.log.info('schedules.synced', {
       tenantId,
@@ -226,7 +231,10 @@ async function apply(
   for (const [channelId, entry] of Object.entries(to)) {
     if (sameEntry(from[channelId], entry)) continue;
     // Another sync could not apply this one either; its retry will.
-    if (sameEntry(entry, UNCERTAIN)) continue;
+    if (sameEntry(entry, UNCERTAIN)) {
+      channels[channelId] = UNCERTAIN;
+      continue;
+    }
     try {
       await schedules.upsert(
         scheduleIdOf(tenantId, channelId),

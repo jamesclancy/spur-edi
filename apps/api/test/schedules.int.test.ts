@@ -102,6 +102,7 @@ describe('WP-309c AC5 the API syncs schedules after a publish under aws', () => 
     const sync = scheduleSyncFor('aws', {
       schedules: store,
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     });
     expect(sync).toBeDefined();
     ctx = await startConfigEnv(env, 'spur_wp309c_aws', sync);
@@ -174,6 +175,7 @@ describe.each(['local', 'memory'] as const)('WP-309c AC6 under %s', (runtime) =>
     const sync = scheduleSyncFor(runtime, {
       schedules: store,
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     });
     expect(sync).toBeUndefined();
     ctx = await startConfigEnv(env, `spur_wp309c_${runtime}`, sync);
