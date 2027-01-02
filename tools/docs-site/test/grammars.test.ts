@@ -64,8 +64,8 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-const CLI_PACK = 'On the command line';
-const CLI_TENANT = 'From a generated pack';
+const CLI_PACK = 'Generate a pack';
+const CLI_TENANT = 'Bring the grammar into a tenant';
 const MAPPING_TEST = 'Test the mapping on your machine';
 
 /** The page's output block right after a command, as a reader sees it. */
@@ -155,8 +155,8 @@ describe('WP-919 the UN/EDIFACT walkthrough on the command line', () => {
 
   it('WP-919 AC1 the page shows the bundle script and the walkthrough mapping as they are', () => {
     const files = new Map<string, string>();
+    // WP-919b: the bundle script is named on the page, not shown; its output is checked above.
     for (const file of [
-      'pack-to-bundle.ts',
       'widget-mapping/mapping.ts',
       'widget-mapping/cases/widgetco/input.edi',
       'widget-mapping/cases/widgetco/ctx.json',
@@ -218,7 +218,7 @@ describe('WP-919 the commands, the variable and the lookup order', () => {
 });
 
 describe('WP-919 the browser path as the dialog labels it', () => {
-  const browser = plainText(section(edifact, 'In the browser'));
+  const browser = plainText(section(edifact, 'Step 2: import the directory in the console'));
 
   it('WP-919 AC2 REQ-WEB-011 the step names are the dialog labels', () => {
     const modes = listLabels(NEW_GRAMMAR_SOURCE, 'MODES');
