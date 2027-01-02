@@ -125,11 +125,11 @@ function checkPins(file: WorkflowFile): string[] {
 
 /**
  * The landing capture (WP-1002, Q-1218) runs locally only, with `pnpm landing:shots` or, for the
- * narrated clips, `pnpm landing:clips` (WP-1006): no workflow may name its scripts, its Playwright
- * config or spec, the local voice, or the stack runner's config switch.
+ * clips alone, `pnpm landing:clips` (WP-1006): no workflow may name its scripts, its Playwright
+ * config or spec, or the stack runner's config switch.
  */
 const LANDING_CAPTURE =
-  /landing:(?:shots|clips)|e2e\/landing\/(?:shots|capture)|capture\.spec|playwright\.landing\.config|E2E_STACK_CONFIG|LANDING_SHOTS_|LANDING_VOICE_|landing-voice/;
+  /landing:(?:shots|clips)|e2e\/landing\/(?:shots|capture)|capture\.spec|playwright\.landing\.config|E2E_STACK_CONFIG|LANDING_SHOTS_/;
 
 function checkLandingCapture(file: WorkflowFile): string[] {
   const found = LANDING_CAPTURE.exec(file.text);

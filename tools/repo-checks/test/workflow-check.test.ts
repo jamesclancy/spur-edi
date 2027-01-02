@@ -460,7 +460,6 @@ describe('workflow check (WP-606 deliverable 7)', () => {
   it.each([
     ['pnpm landing:shots', 'landing:shots'],
     ['pnpm landing:clips', 'landing:clips'],
-    ['pnpm --filter @spur/landing-voice run lexicon', 'landing-voice'],
     ['node apps/web/e2e/landing/shots.ts', 'e2e/landing/shots'],
     [
       'pnpm --filter @spur/web exec playwright test e2e/landing/capture.spec.ts',
