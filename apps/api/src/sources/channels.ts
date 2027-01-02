@@ -9,7 +9,7 @@ import {
   validateSecretInput,
 } from '@spur/channels';
 import { type ChannelRow, type ChannelsRepository, type TenantTx, withTenant } from '@spur/db';
-import { type Direction, isSpurError, newId } from '@spur/domain';
+import { type CronScheduler, cronProblem, type Direction, isSpurError, newId } from '@spur/domain';
 import {
   type BaseLogger,
   type ChannelRec,
@@ -54,6 +54,8 @@ export interface ChannelsDeps extends ConfigArea {
    * runs in this process through the registry when absent.
    */
   tester?: (channel: CompiledChannel) => Promise<ChannelTestResult>;
+  /** What runs the poll schedules, which a channel's cron must suit; node-cron when absent. */
+  cronScheduler?: CronScheduler;
 }
 
 /** Time zone of a channel that names none (SPEC-Q-268: the column is required). */
@@ -87,10 +89,27 @@ const invalid = (field: string[], message: string): UserErrorShape => ({
   message,
 });
 
-/** Checks a channel's type, settings and filename template (REQ-DB-004, REQ-CH-001). */
+const isTimeZone = (value: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Checks a channel's type, settings, filename template (REQ-DB-004, REQ-CH-001) and schedule. A
+ * schedule the store refuses would fail the sync of every schedule of the tenant, so it is
+ * refused here, where the user sees it (WP-855). // SPEC-Q-1262
+ */
 export function channelInputErrors(
   registry: ChannelRegistry,
-  input: Pick<ChannelWrite, 'type' | 'direction' | 'settings' | 'filenameTemplate'>,
+  input: Pick<
+    ChannelWrite,
+    'type' | 'direction' | 'settings' | 'filenameTemplate' | 'scheduleCron' | 'timezone'
+  >,
+  cronScheduler: CronScheduler = 'node-cron',
 ): UserErrorShape[] {
   const known = registry.types().find((t) => t.type === input.type);
   if (known === undefined) return [invalid(['input', 'type'], 'Unknown channel type')];
@@ -110,6 +129,15 @@ export function channelInputErrors(
       if (!isSpurError(error)) throw error;
       errors.push(invalid(['input', 'filenameTemplate'], error.message));
     }
+  }
+  if (input.scheduleCron != null) {
+    const problem = cronProblem(input.scheduleCron, cronScheduler);
+    if (problem !== undefined) {
+      errors.push(invalid(['input', 'scheduleCron'], `Invalid cron expression: ${problem}`));
+    }
+  }
+  if (input.timezone != null && !isTimeZone(input.timezone)) {
+    errors.push(invalid(['input', 'timezone'], 'Must be an IANA time zone'));
   }
   return errors;
 }
@@ -170,7 +198,7 @@ export function databaseChannelsSource(
       healthOf(await inTenant(async (tx) => (await repo.list(tx, direction)).map(toRec))),
 
     async upsert(input, record) {
-      const errors = channelInputErrors(registry, input);
+      const errors = channelInputErrors(registry, input, deps.cronScheduler);
       if (errors.length > 0) return { errors };
       return changeConfig(deps, tenantId, async (tx, tenant) => {
         const { id, timezone, ...rest } = input;

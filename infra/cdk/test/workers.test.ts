@@ -252,7 +252,10 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
           .AssumeRolePolicyDocument,
       );
       expect(trust).toContain('"aws:SourceAccount"');
-      expect(trust).toContain(`:schedule/default/spur-${env}-housekeeping-*`);
+      // WP-855 AC1: Scheduler sends the schedule group's ARN, never the schedule's.
+      expect(trust).toMatch(/"StringEquals":\{[^{]*"aws:SourceArn":/);
+      expect(trust).toContain(':schedule-group/default"');
+      expect(trust).not.toContain(':schedule/');
       expect(target.Arn).toEqual({ 'Fn::GetAtt': [hkId, 'Arn'] });
       const statements = roleStatements(t, target.RoleArn['Fn::GetAtt'][0]);
       expect(statements).toEqual([
@@ -286,7 +289,9 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     const trust = JSON.stringify(role.Properties.AssumeRolePolicyDocument);
     expect(trust).toContain('scheduler.amazonaws.com');
     expect(trust).toContain('"aws:SourceAccount"');
-    expect(trust).toContain(`:schedule/spur-${env}-polls/*`);
+    // WP-855 AC1: Scheduler sends the schedule group's ARN, never the schedule's.
+    expect(trust).toContain(`:schedule-group/spur-${env}-polls"`);
+    expect(trust).not.toContain(':schedule/');
     const ingestId = queueId(t, `spur-${env}-ingest`);
     const statements = roleStatements(t, roleId);
     const sqs = statements.filter((s) => asArray(s.Action).some((a) => a.startsWith('sqs:')));

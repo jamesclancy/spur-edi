@@ -20,6 +20,7 @@ import {
   BUNDLE_MAX_BYTES,
   type BundleManifest,
   buildBundleArchive,
+  type CronScheduler,
   isSpurError,
   newId,
   readBundleArchive,
@@ -114,6 +115,8 @@ export interface BundlesDeps {
    * absent, as in unit tests of other paths.
    */
   registry?: ChannelRegistry;
+  /** What runs the poll schedules, which a bundle channel's cron must suit (WP-855). */
+  cronScheduler?: CronScheduler;
   /** Where a test file that could not be deleted after a rollback is reported, by key only. */
   logger?: BaseLogger;
 }
@@ -228,13 +231,15 @@ export function bundleChannelDestinationFault(
 
 /**
  * Q-587: the settings of each channel a bundle creates or updates, checked with the registered
- * schema of its type and direction, and its filename template, as `upsertChannel` checks them.
+ * schema of its type and direction, its filename template and its schedule, as `upsertChannel`
+ * checks them.
  * Refused with CONFIG_INVALID naming the channel code and each field, never a value
  * (REQ-CON-008); preview answers it as BAD_USER_INPUT and apply as a CONFIG_INVALID UserError.
  */
 export function bundleChannelSettingsFault(
   registry: ChannelRegistry | undefined,
   changes: readonly ConfigChangeRec[],
+  cronScheduler?: CronScheduler,
 ): SpurError | undefined {
   if (registry === undefined) return undefined;
   const problems: string[] = [];
@@ -248,8 +253,10 @@ export function bundleChannelSettingsFault(
       // Parsed with the base schema already; the type's own schema decides here.
       settings: after.settings as Record<string, unknown>,
       filenameTemplate: (after.filenameTemplate ?? null) as string | null,
+      scheduleCron: (after.scheduleCron ?? null) as string | null,
+      timezone: (after.timezone ?? null) as string | null,
     };
-    for (const error of channelInputErrors(registry, input)) {
+    for (const error of channelInputErrors(registry, input, cronScheduler)) {
       // `['input', 'settings', 'host']` names `settings.host` of the channel.
       problems.push(
         `channels ${change.code} ${(error.field ?? []).slice(1).join('.')}: ${error.message}`,
@@ -675,7 +682,7 @@ function importSteps(deps: BundlesDeps, tenantId: string) {
     );
     // Q-587: checked with the diff, so preview and apply refuse the bundle whatever hash the
     // apply names, and before any test file is stored.
-    const unfit = bundleChannelSettingsFault(deps.registry, entityChanges);
+    const unfit = bundleChannelSettingsFault(deps.registry, entityChanges, deps.cronScheduler);
     if (unfit !== undefined) throw unfit;
     const plan =
       loaded.extras.length === 0
