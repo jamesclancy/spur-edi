@@ -100,5 +100,5 @@ the [code lists recipe](../mappings/recipes/code-lists/index.md).
 The grammar imports bring their code lists with them: an X12 template's `codeLists`, and for a
 UN/EDIFACT message the lists its fields name, made from your directory's code lists. The console
 offers to save them after the draft; see [X12 definitions](x12.md#save-the-templates-code-lists)
-and [UN/EDIFACT directories](edifact.md#in-the-browser). On the command line, the code lists are
-files beside the grammar, in its `codes/` folder.
+and [UN/EDIFACT directories](edifact.md#step-2-import-the-directory-in-the-console). On the
+command line, the code lists are files beside the grammar, in its `codes/` folder.

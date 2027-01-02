@@ -333,7 +333,7 @@ describe('WP-910 AC2 help links in the New grammar dialog', () => {
     expect(link(/getting grammars/i)).toBe('/docs/grammars/index.html');
     await user.click(within(dialog).getByRole('radio', { name: 'Import a UN/EDIFACT directory' }));
     expect(link(/importing a UN\/EDIFACT directory/i)).toBe(
-      '/docs/grammars/edifact.html#in-the-browser',
+      '/docs/grammars/edifact.html#step-2-import-the-directory-in-the-console',
     );
   });
 });
