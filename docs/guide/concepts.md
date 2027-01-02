@@ -139,6 +139,12 @@ and translated documents, **Outbound** for files sent, and **Errors** for what n
 **Trace** finds an artifact by business reference, control reference, filename or id, and shows
 its lineage from the file received to the file sent.
 
+To see one partner's traffic, type the partner's code or name in the **Partner** filter of
+Documents, Inbound, Outbound or Errors, pick the partner from the matches and choose **Apply
+filters**. The filter goes in the page address, so a link or the Back button keeps it. A pasted
+partner id works too. Each partner's page links to its documents and files, and the search
+(Ctrl K) offers **Documents for** each partner it finds.
+
 ## Acknowledgements
 
 Spur generates acknowledgements itself, from the parse results: X12 functional acknowledgements
