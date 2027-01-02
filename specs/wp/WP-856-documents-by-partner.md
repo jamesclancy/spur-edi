@@ -32,7 +32,10 @@ Outbound filtered to that partner, and the command palette offers "Documents for
    or name equals the text; else, when nothing matches, the text as typed, so a pasted id still
    filters. Free text is never sent as an id while the search for it is still out (Apply waits for
    the answer, then applies) or when it matches several partners and none exactly (Apply is held
-   back with "Pick a partner from the list"). With a `partnerId` in the URL the picker shows that
+   back with "Pick a partner from the list"). A failed search (after one quick retry) is reported as
+   a failure with a Retry, never as "no match"; while it fails only text shaped like a partner id
+   (a UUID) is applied, and other text holds Apply back with the error. With a `partnerId` in the
+   URL the picker shows that
    partner's code and name (from `partner(id)`), or the id with the hint "Unknown partner id".
 3. A shared `partnerFilter` entry replaces `{ id: 'partnerId', label: 'Partner id' }` on Documents,
    Inbound, Outbound and both Errors lists; the label becomes "Partner" and the URL param stays
@@ -51,7 +54,8 @@ Outbound filtered to that partner, and the command palette offers "Documents for
   server search; picking one and applying filters puts its id in the URL as `partnerId`, on
   Documents, Inbound, Outbound and Errors. Text equal to a code or name applies that partner's id
   even when Apply is pressed before the search answers; text matching several partners, none
-  exactly, is not applied and asks for a pick (component tests; REQ-WEB-005).
+  exactly, is not applied and asks for a pick. A failed search says so and offers a retry; while it
+  fails only a partner id is applied (component tests; REQ-WEB-005).
 - [ ] AC2 URL state: with `partnerId` in the URL, the picker shows the partner's code and name and the
   list query sends the id, or the id and "Unknown partner id" when it names no partner; a pasted id
   is kept as typed; clearing the text removes the param
