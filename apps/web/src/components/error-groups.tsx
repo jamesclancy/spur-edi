@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
 import type { ArtifactRow } from './monitoring';
+import { PARTNER_FILTER } from './partner-picker';
 
 export type GroupBy = 'code' | 'partner';
 export type PartnerOf = (r: ArtifactRow) => { id: string; code: string } | null;
 
 /** The URL filters of both Errors lists; the rejected list keeps its own under a prefix. */
 export const ERRORS_FILTERS = [
-  { id: 'partnerId', label: 'Partner id' },
+  PARTNER_FILTER,
   { id: 'messageType', label: 'Message type' },
   { id: 'filename', label: 'Filename' },
   { id: 'businessRef', label: 'Business reference' },
