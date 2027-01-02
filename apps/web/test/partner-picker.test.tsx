@@ -30,6 +30,7 @@ const { OutboundScreen } = await import('../src/components/outbound-screen');
 const { ErrorsScreen } = await import('../src/components/errors-screen');
 const { PartnerItem } = await import('../src/components/config/partners-screen');
 const { TenantProviders } = await import('../src/components/providers');
+const { resolvePartner } = await import('../src/components/partner-picker');
 const { buildFormSchemas } = await import('../src/lib/form-schemas');
 
 const PASTED = '0b3f6c1e-4d2a-4f59-9a71-2c8e5d9b7a10';
@@ -131,6 +132,31 @@ describe('WP-856 partner picker on the list screens (AC1)', () => {
     expect(pushed().get('partnerId')).toBe('p2');
   });
 
+  it('WP-856 AC1 Apply straight after typing an exact name waits for the search and uses its id', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.type(picker(), 'Initech');
+    await user.click(apply());
+    await waitFor(() => expect(pushed().get('partnerId')).toBe('p3'));
+    expect(nav.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('WP-856 AC1 text matching several partners is never applied as an id: Apply asks for a pick', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.type(picker(), 'glob');
+    await user.click(apply());
+    expect(await screen.findByText(/Pick a partner from the list/)).toBeTruthy();
+    expect(picker().getAttribute('aria-invalid')).toBe('true');
+    expect(nav.push).not.toHaveBeenCalled();
+    await user.click(picker());
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(picker().value).toBe('GLOBAL · Global Foods');
+    expect(screen.queryByText(/Pick a partner from the list/)).toBeNull();
+    await user.click(apply());
+    expect(pushed().get('partnerId')).toBe('p2');
+  });
+
   it.each([
     ['Inbound', () => <InboundScreen />, 'VIEWER'],
     ['Outbound', () => <OutboundScreen />, 'VIEWER'],
@@ -149,6 +175,42 @@ describe('WP-856 partner picker on the list screens (AC1)', () => {
   );
 });
 
+describe('WP-856 resolvePartner (AC1, AC2)', () => {
+  const [globex, global] = PARTNERS as [(typeof PARTNERS)[0], (typeof PARTNERS)[0]];
+  it('WP-856 AC1 AC2 names a value only when the text is settled and unambiguous', () => {
+    expect(resolvePartner('  ', null, undefined)).toEqual({ kind: 'value', value: '' });
+    expect(resolvePartner('GLOBEX · Globex Buyer', globex, undefined)).toEqual({
+      kind: 'value',
+      value: 'p1',
+    });
+    expect(resolvePartner('Globex', null, undefined)).toEqual({ kind: 'pending' });
+    expect(resolvePartner('glob', null, [globex, global])).toEqual({ kind: 'ambiguous' });
+    expect(resolvePartner('global', null, [globex, global])).toEqual({
+      kind: 'value',
+      value: 'p2',
+    });
+    expect(resolvePartner('globe', null, [globex])).toEqual({ kind: 'value', value: 'p1' });
+    expect(resolvePartner(PASTED, null, [])).toEqual({ kind: 'value', value: PASTED });
+  });
+
+  it('WP-856 AC2 a failed search lets typed text through as an id', async () => {
+    const saved = answers.PartnerPickerSearch;
+    answers.PartnerPickerSearch = () => {
+      throw new Error('down');
+    };
+    try {
+      const user = userEvent.setup();
+      renderAs('VIEWER', <DocumentsScreen />);
+      await user.click(picker());
+      await user.paste(PASTED);
+      await user.click(apply());
+      await waitFor(() => expect(pushed().get('partnerId')).toBe(PASTED));
+    } finally {
+      answers.PartnerPickerSearch = saved as (typeof answers)[string];
+    }
+  });
+});
+
 describe('WP-856 URL state (AC2)', () => {
   it('WP-856 AC2 REQ-WEB-005 a partnerId in the URL shows the partner and filters the list', async () => {
     nav.search += '&partnerId=p1';
@@ -158,11 +220,12 @@ describe('WP-856 URL state (AC2)', () => {
     expect(last('ArtifactList')).toMatchObject({ filter: { partnerId: 'p1', kind: 'DOCUMENT' } });
   });
 
-  it('WP-856 AC2 an id the console cannot name is shown as the id', async () => {
+  it('WP-856 AC2 an id the console cannot name is shown as the id, with a hint', async () => {
     nav.search += `&partnerId=${PASTED}`;
     renderAs('VIEWER', <DocumentsScreen />);
     await waitFor(() => expect(last('PartnerPickerPartner')).toEqual({ id: PASTED }));
     expect(picker().value).toBe(PASTED);
+    expect(await screen.findByText('Unknown partner id.')).toBeTruthy();
   });
 
   it('WP-856 AC2 a pasted id still filters', async () => {
@@ -171,7 +234,7 @@ describe('WP-856 URL state (AC2)', () => {
     await user.click(picker());
     await user.paste(PASTED);
     await user.click(apply());
-    expect(pushed().get('partnerId')).toBe(PASTED);
+    await waitFor(() => expect(pushed().get('partnerId')).toBe(PASTED));
   });
 
   it('WP-856 AC2 clearing the partner removes the filter from the URL', async () => {

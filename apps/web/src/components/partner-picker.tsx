@@ -1,7 +1,7 @@
 'use client';
 import { cn, type DataTableFilter, type DataTableFilterField, Input } from '@spur/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type KeyboardEvent, useEffect, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { PartnerPickerPartnerQuery, PartnerPickerSearchQuery } from '../lib/monitoring-queries';
 import { clientQuery } from './client-graphql';
 import { useTenant } from './providers';
@@ -15,26 +15,33 @@ export interface PartnerOption {
 
 export const partnerLabel = (p: PartnerOption) => `${p.code} · ${p.name}`;
 
+/** What the picker's text stands for: a filter value, a search still out, or several partners. */
+export type PartnerResolution =
+  { kind: 'value'; value: string } | { kind: 'pending' } | { kind: 'ambiguous' };
+
 /**
  * The filter value for the picker's text (WP-856): the picked partner's id while its label is
- * shown; else, from the matches for this text, the partner whose code, name or label it equals,
- * or the only match; else the text itself, so a pasted partner id still filters.
+ * shown; else, from the server's matches for this very text (`undefined` while the search is
+ * out), the partner whose code, name or label it equals, or the only match. With no match the text
+ * itself is the value, so a pasted partner id still filters. Several matches, none exact, are
+ * never sent as an id: the user picks one.
  */
 export function resolvePartner(
   text: string,
   picked: PartnerOption | null,
-  matches: readonly PartnerOption[],
-): string {
+  matches: readonly PartnerOption[] | undefined,
+): PartnerResolution {
   const t = text.trim();
-  if (!t) return '';
-  if (picked && t === partnerLabel(picked)) return picked.id;
+  if (!t) return { kind: 'value', value: '' };
+  if (picked && t === partnerLabel(picked)) return { kind: 'value', value: picked.id };
+  if (matches === undefined) return { kind: 'pending' };
   const lower = t.toLowerCase();
   const exact = matches.filter((p) =>
     [p.code, p.name, partnerLabel(p)].some((v) => v.toLowerCase() === lower),
   );
-  if (exact.length === 1) return (exact[0] as PartnerOption).id;
-  if (matches.length === 1) return (matches[0] as PartnerOption).id;
-  return t;
+  const only = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : undefined;
+  if (only) return { kind: 'value', value: only.id };
+  return matches.length === 0 ? { kind: 'value', value: t } : { kind: 'ambiguous' };
 }
 
 /**
@@ -48,8 +55,16 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   const [picked, setPicked] = useState<PartnerOption | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  // Set once the user edits the text; until then it is the URL's id or that partner's label.
+  const [dirty, setDirty] = useState(false);
+  // Apply was pressed while the search was out; submit once it answers.
+  const [waiting, setWaiting] = useState(false);
+  // Apply was pressed with text matching several partners.
+  const [blocked, setBlocked] = useState(false);
+  const hidden = useRef<HTMLInputElement>(null);
+  const isLabel = (t: string) => picked !== null && t === partnerLabel(picked);
   const term = useDebounced(text.trim());
-  const typed = term.length > 0 && (!picked || term !== partnerLabel(picked));
+  const typed = dirty && term.length > 0 && !isLabel(term);
   const current = useQuery({
     queryKey: ['PartnerPickerPartner', tenant, defaultValue],
     queryFn: () => clientQuery(PartnerPickerPartnerQuery, tenant, { id: defaultValue }),
@@ -66,12 +81,43 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   const search = useQuery({
     queryKey: ['PartnerPickerSearch', tenant, term],
     queryFn: () => clientQuery(PartnerPickerSearchQuery, tenant, { search: term }),
-    enabled: open && typed,
+    enabled: typed,
     staleTime: 30_000,
+    // A held-back Apply waits on this answer; after a failure the text goes through as typed.
+    retry: false,
   });
   // Matches count only once they answer the text as it stands.
   const fresh = term === text.trim();
-  const results = fresh && typed ? (search.data?.partners.edges ?? []).map((e) => e.node) : [];
+  const answered = fresh && typed && (search.data !== undefined || search.isError);
+  const results = answered ? (search.data?.partners.edges ?? []).map((e) => e.node) : [];
+  const resolution = resolvePartner(
+    text,
+    picked,
+    !dirty || answered || isLabel(text.trim()) ? results : undefined,
+  );
+  const resolutionRef = useRef(resolution);
+  resolutionRef.current = resolution;
+  useEffect(() => {
+    // The DataTable form submits on Apply; hold it back until the text names a value.
+    const form = hidden.current?.form;
+    if (!form) return;
+    const onSubmit = (event: Event) => {
+      const r = resolutionRef.current;
+      if (r.kind === 'value') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (r.kind === 'pending') setWaiting(true);
+      else setBlocked(true);
+    };
+    form.addEventListener('submit', onSubmit);
+    return () => form.removeEventListener('submit', onSubmit);
+  }, []);
+  useEffect(() => {
+    if (!waiting || resolution.kind === 'pending') return;
+    setWaiting(false);
+    if (resolution.kind === 'ambiguous') setBlocked(true);
+    else hidden.current?.form?.requestSubmit();
+  }, [waiting, resolution.kind]);
   // Closing the list (Escape, or leaving the field to apply) keeps the results for the value.
   const matches = open ? results : [];
   const expanded = matches.length > 0;
@@ -80,6 +126,7 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   const pick = (p: PartnerOption) => {
     setPicked(p);
     setText(partnerLabel(p));
+    setBlocked(false);
     setOpen(false);
     setActive(-1);
   };
@@ -88,9 +135,9 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       setOpen(true);
-      if (matches.length === 0) return;
+      if (results.length === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((a) => (a + step + matches.length) % matches.length);
+      setActive((a) => (a + step + results.length) % results.length);
     } else if (event.key === 'Enter' && chosen) {
       event.preventDefault();
       pick(chosen);
@@ -100,14 +147,20 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
       setActive(-1);
     }
   };
-  const hint =
-    !open || !typed
-      ? ''
-      : !fresh || search.isFetching
-        ? 'Searching…'
-        : matches.length === 0
-          ? 'No partner matches; the text is used as a partner id.'
-          : `${matches.length} ${matches.length === 1 ? 'partner matches' : 'partners match'}.`;
+  const unknown = !dirty && defaultValue !== '' && current.isSuccess && !found;
+  const hint = blocked
+    ? `Pick a partner from the list: ${results.length} partners match.`
+    : waiting
+      ? 'Searching…'
+      : unknown
+        ? 'Unknown partner id.'
+        : !open || !typed
+          ? ''
+          : !fresh || search.isFetching
+            ? 'Searching…'
+            : matches.length === 0
+              ? 'No partner matches; the text is used as a partner id.'
+              : `${matches.length} ${matches.length === 1 ? 'partner matches' : 'partners match'}.`;
   return (
     <div className="relative">
       <Input
@@ -120,15 +173,24 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
         autoComplete="off"
         placeholder="Code or name"
         value={text}
+        aria-invalid={blocked || undefined}
+        aria-describedby={`${id}-hint`}
         onChange={(event) => {
           setText(event.target.value);
+          setDirty(true);
+          setBlocked(false);
           setOpen(true);
           setActive(-1);
         }}
         onKeyDown={onKeyDown}
         onBlur={() => setOpen(false)}
       />
-      <input type="hidden" name={name} value={resolvePartner(text, picked, results)} />
+      <input
+        ref={hidden}
+        type="hidden"
+        name={name}
+        value={resolution.kind === 'value' ? resolution.value : text.trim()}
+      />
       {expanded && (
         <div
           id={listId}
@@ -154,9 +216,11 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
         </div>
       )}
       <p
+        id={`${id}-hint`}
         aria-live="polite"
         className={cn(
           'absolute top-full left-0 z-10 mt-1 w-72 bg-surface text-xs text-fg-muted',
+          blocked && 'text-danger',
           expanded && 'sr-only',
         )}
       >
