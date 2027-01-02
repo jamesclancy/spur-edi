@@ -29,14 +29,14 @@ parts:
       - clip:
           file: clips/build-route.webm
           poster: clips/build-route-poster.png
-          caption: "Filling in a new route."
+          caption: "A route that turns a partner's CSV orders into JSON."
           steps:
-            - "We select New route on the Routes list."
-            - "We type a code and a name for the route."
-            - "We add an inbound leg."
-            - "We add an outbound leg."
-            - "We look over the two legs together."
-            - "We close the form without saving, so the starter kit stays as it was."
+            - "Say a partner sends orders as CSV, but your order system only takes JSON."
+            - "Give it a code and a name you'll recognize later."
+            - "The inbound leg is where files come in."
+            - "Results go out on the outbound leg, through the kit's JSON channel."
+            - "If they add a second channel later, add another leg."
+            - "Once it's saved, it runs on the channel's schedule, or as soon as a file lands."
       - markdown: feature-mappings.md
       - image:
           light: shots/visual-mapper-light.png
@@ -45,14 +45,14 @@ parts:
       - clip:
           file: clips/edit-mapping.webm
           poster: clips/edit-mapping-poster.png
-          caption: "Opening a mapping in the visual mapper."
+          caption: "One mapping, read as code and as a graph."
           steps:
-            - "We start on the Mappings list."
-            - "We open the kit mapping that turns a CSV order into JSON."
-            - "We switch to the Visual tab."
-            - "We move to the first node and go down with the arrow keys."
-            - "We keep moving from node to node."
-            - "An edit on the canvas changes the script at once, and the Code tab shows it."
+            - "No two partners lay out an order the same way."
+            - "This one takes a kit CSV order and writes JSON."
+            - "If TypeScript isn't your thing, the Visual tab draws the same script as numbered steps."
+            - "They run in the order they're numbered."
+            - "All of it works from the keyboard, too."
+            - "Change something here and it's written back into the script."
       - markdown: feature-grammars.md
       - image:
           light: shots/grammar-tree-light.png
@@ -70,15 +70,14 @@ parts:
       - clip:
           file: clips/track-document.webm
           poster: clips/track-document-poster.png
-          caption: "Tracking a kit file from Inbound to its trace."
+          caption: "Checking a partner's order against the file they sent."
           steps:
-            - "We start on the Inbound list."
-            - "We open the trace of the kit file kit-orders.csv from its row."
-            - "The trace shows the file's lineage, from the file received to the files sent."
-            - "The file held two kit orders, so Spur parsed two documents and translated each one to JSON."
-            - "At the end of the lineage are the two JSON files Spur delivered, one for each order."
-            - "We select a node to read its details beside the graph."
-            - "Stored files never change, and a retry makes new records, so a trace can be opened again later."
+            - "Kit North Buyer's on the phone."
+            - "Search for them by name."
+            - "Open its trace, from the file that came in to the file that went out."
+            - "Here's the file they sent, untouched."
+            - "And what Spur delivered?"
+            - "The mistake's in their order."
       - markdown: feature-acknowledgements.md
       - image:
           light: shots/outbound-light.png

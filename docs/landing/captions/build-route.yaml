@@ -1,0 +1,28 @@
+# The captions of the build-route clip: each line is burned into the picture while its step happens on
+# screen, and its first sentence is the step's text. Every sentence needs an entry in
+# ../claims.yaml. After an edit, rerun pnpm landing:clips (README.md).
+clip: build-route
+lines:
+  - step: open-form
+    text: Say a partner sends orders as CSV, but your order system only takes JSON. That's what a route is for.
+    focus: route-form-head
+    pauseAfterMs: 1300
+  - step: code-name
+    text: Give it a code and a name you'll recognize later. In translate mode, Spur parses each file and runs a mapping on it.
+    focus: route-form-head
+    pauseAfterMs: 1200
+  - step: inbound-leg
+    text: The inbound leg is where files come in. Kit orders, in CSV, from Kit North Buyer.
+    focus: route-form-inbound
+    pauseAfterMs: 1300
+  - step: outbound-leg
+    text: Results go out on the outbound leg, through the kit's JSON channel.
+    focus: route-form-outbound
+    pauseAfterMs: 1300
+  - step: review
+    text: If they add a second channel later, add another leg.
+    focus: route-form-legs
+    pauseAfterMs: 1300
+  - step: save
+    text: Once it's saved, it runs on the channel's schedule, or as soon as a file lands.
+    focus: screen

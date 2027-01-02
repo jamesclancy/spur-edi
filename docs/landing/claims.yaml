@@ -534,132 +534,134 @@ claims:
     backing:
       - guide: index.md
 
-  # The clips' narration (docs/landing/narration), shown as each clip's transcript and steps.
+  # The clips' captions (docs/landing/captions), burned into each clip and shown as its transcript
+  # and steps.
   - id: clip-build-route-open-form-1
-    text: We select New route on the Routes list.
+    text: Say a partner sends orders as CSV, but your order system only takes JSON.
     backing:
       - guide: concepts.md#routes
-      - code: apps/web/src/components/config
   - id: clip-build-route-open-form-2
-    text: A route ties the legs that collect files to the legs that send the results on.
+    text: That's what a route is for.
     backing:
       - guide: concepts.md#routes
   - id: clip-build-route-code-name-1
-    text: We type a code and a name for the route.
+    text: Give it a code and a name you'll recognize later.
     backing:
       - guide: concepts.md#routes
-      - code: apps/web/src/components/config
+      - code: apps/web/src/components/config/routes-screen.tsx
   - id: clip-build-route-code-name-2
-    text: "The name says what it does: CSV orders to JSON."
+    text: In translate mode, Spur parses each file and runs a mapping on it.
     backing:
-      - code: apps/web/e2e/landing/capture.spec.ts
+      - guide: concepts.md#routes
   - id: clip-build-route-inbound-leg-1
-    text: We add an inbound leg.
+    text: The inbound leg is where files come in.
     backing:
       - guide: concepts.md#routes
   - id: clip-build-route-inbound-leg-2
-    text: It names the channel files arrive on, their format and message type, and the kit partners they come from and go to.
+    text: Kit orders, in CSV, from Kit North Buyer.
     backing:
-      - guide: concepts.md#routes
       - code: packages/starter-kit/kit/routes.json
+      - code: packages/starter-kit/kit/partners.json
   - id: clip-build-route-outbound-leg-1
-    text: We add an outbound leg.
+    text: Results go out on the outbound leg, through the kit's JSON channel.
     backing:
       - guide: concepts.md#routes
-  - id: clip-build-route-outbound-leg-2
-    text: It sends each result on through the kit JSON channel.
-    backing:
       - code: packages/starter-kit/kit/routes.json
   - id: clip-build-route-review-1
-    text: We look over the two legs together.
-    backing:
-      - code: apps/web/e2e/landing/capture.spec.ts
-  - id: clip-build-route-review-2
-    text: A route can collect from several inbound legs and send through several outbound legs.
+    text: If they add a second channel later, add another leg.
     backing:
       - guide: concepts.md#routes
-  - id: clip-build-route-close-1
-    text: We close the form without saving, so the starter kit stays as it was.
+  - id: clip-build-route-save-1
+    text: Once it's saved, it runs on the channel's schedule, or as soon as a file lands.
     backing:
-      - code: apps/web/e2e/landing/capture.spec.ts
+      - guide: concepts.md#routes
   - id: clip-edit-mapping-open-list-1
-    text: We start on the Mappings list.
+    text: No two partners lay out an order the same way.
     backing:
       - guide: mappings/index.md
   - id: clip-edit-mapping-open-list-2
-    text: A mapping is a TypeScript script that turns one document into another.
+    text: A mapping is the TypeScript script that turns theirs into yours.
     backing:
       - guide: mappings/index.md#how-a-mapping-runs
   - id: clip-edit-mapping-open-mapping-1
-    text: We open the kit mapping that turns a CSV order into JSON.
+    text: This one takes a kit CSV order and writes JSON.
     backing:
       - guide: starter-kit.md#what-is-inside
       - code: packages/starter-kit/kit/mappings.json
-  - id: clip-edit-mapping-open-mapping-2
-    text: The studio opens on its script in the Code tab.
-    backing:
-      - guide: mappings/visual.md#the-visual-mapping-canvas
   - id: clip-edit-mapping-visual-tab-1
-    text: We switch to the Visual tab.
-    backing:
-      - guide: mappings/visual.md#code-and-visual-over-one-draft
-  - id: clip-edit-mapping-visual-tab-2
-    text: It shows the same script as numbered steps on a canvas, and the graph is never saved.
+    text: If TypeScript isn't your thing, the Visual tab draws the same script as numbered steps.
     backing:
       - guide: mappings/visual.md#the-visual-mapping-canvas
       - guide: mappings/visual.md#what-the-canvas-shows
   - id: clip-edit-mapping-canvas-1
-    text: We move to the first node and go down with the arrow keys.
+    text: They run in the order they're numbered.
     backing:
-      - guide: mappings/visual.md#keyboard
+      - guide: mappings/visual.md#what-the-canvas-shows
   - id: clip-edit-mapping-canvas-2
-    text: Read nodes take fields from the input, and target nodes fill fields of the output.
+    text: Read nodes pull fields from the input; target nodes fill in the output.
     backing:
       - guide: mappings/visual.md#what-the-canvas-shows
   - id: clip-edit-mapping-keyboard-1
-    text: We keep moving from node to node.
-    backing:
-      - guide: mappings/visual.md#keyboard
-  - id: clip-edit-mapping-keyboard-2
-    text: Everything the canvas does with a mouse can be done from the keyboard.
+    text: All of it works from the keyboard, too.
     backing:
       - guide: mappings/visual.md#keyboard
   - id: clip-edit-mapping-wrap-up-1
-    text: An edit on the canvas changes the script at once, and the Code tab shows it.
+    text: Change something here and it's written back into the script.
     backing:
       - guide: mappings/visual.md#code-and-visual-over-one-draft
-  - id: clip-track-document-open-inbound-1
-    text: We start on the Inbound list.
+  - id: clip-edit-mapping-wrap-up-2
+    text: The graph itself is never saved.
+    backing:
+      - guide: mappings/visual.md#the-visual-mapping-canvas
+  - id: clip-track-document-partner-calls-1
+    text: Kit North Buyer's on the phone.
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+  - id: clip-track-document-partner-calls-2
+    text: They ordered four of an item, and forty are about to ship.
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+  - id: clip-track-document-search-partner-1
+    text: Search for them by name.
     backing:
       - guide: concepts.md#artifacts-runs-and-traces
-      - code: apps/web/src/components/inbound-screen.tsx
-  - id: clip-track-document-open-inbound-2
-    text: It shows each file Spur received, with its stage and its status.
+      - code: apps/web/src/components/partner-picker.tsx
+  - id: clip-track-document-search-partner-2
+    text: Their newest order's right at the top.
     backing:
-      - code: apps/web/src/components/inbound-screen.tsx
+      - code: apps/web/src/components/documents-screen.tsx
+      - code: apps/web/e2e/landing/capture.spec.ts
   - id: clip-track-document-open-trace-1
-    text: We open the trace of the kit file kit-orders.csv from its row.
-    backing:
-      - code: apps/web/src/components/inbound-screen.tsx
-      - code: packages/starter-kit/samples/csv-to-json
-  - id: clip-track-document-lineage-1
-    text: The trace shows the file's lineage, from the file received to the files sent.
+    text: Open its trace, from the file that came in to the file that went out.
     backing:
       - guide: concepts.md#artifacts-runs-and-traces
-  - id: clip-track-document-documents-1
-    text: The file held two kit orders, so Spur parsed two documents and translated each one to JSON.
+  - id: clip-track-document-input-1
+    text: Here's the file they sent, untouched.
     backing:
-      - code: packages/starter-kit/expected/csv-to-json
-  - id: clip-track-document-outputs-1
-    text: At the end of the lineage are the two JSON files Spur delivered, one for each order.
-    backing:
-      - code: packages/starter-kit/expected/csv-to-json
+      - code: apps/web/src/components/payload/payload-viewer.tsx
       - guide: concepts.md#artifacts-runs-and-traces
-  - id: clip-track-document-details-1
-    text: We select a node to read its details beside the graph.
+  - id: clip-track-document-input-2
+    text: "Look at the quantity: forty."
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+  - id: clip-track-document-output-1
+    text: And what Spur delivered?
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+      - code: packages/starter-kit/expected/csv-to-json
+  - id: clip-track-document-output-2
+    text: Forty.
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+  - id: clip-track-document-output-3
+    text: It did what the file said.
+    backing:
+      - guide: mappings/index.md#how-a-mapping-runs
+  - id: clip-track-document-wrap-up-1
+    text: The mistake's in their order.
+    backing:
+      - code: apps/web/e2e/landing/shot-list.ts
+  - id: clip-track-document-wrap-up-2
+    text: Download their file and send it back.
     backing:
       - code: apps/web/src/components/trace/node-details.tsx
-  - id: clip-track-document-wrap-up-1
-    text: Stored files never change, and a retry makes new records, so a trace can be opened again later.
-    backing:
-      - guide: concepts.md#artifacts-runs-and-traces
