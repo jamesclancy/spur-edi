@@ -16,6 +16,8 @@ test('WP-856 AC7 AC3 the partner page links to Documents filtered to the partner
   await page.getByRole('link', { name: 'View documents' }).click();
   await expect(page).toHaveURL(/\/t\/acme\/documents\?partnerId=/);
   expect(new URL(page.url()).searchParams.get('partnerId')).toBe(partnerId);
+  expect(new URL(page.url()).searchParams.get('range')).toBe('30d');
+  await expect(page.getByLabel('Time range')).toHaveValue('30d');
   await expect(page.getByRole('combobox', { name: 'Partner' })).toHaveValue(
     'GLOBEX · Globex Buyer',
   );

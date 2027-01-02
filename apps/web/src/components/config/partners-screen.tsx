@@ -17,7 +17,7 @@ import Link from 'next/link';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
 import { notArchived } from '../../lib/archive';
-import { listHref } from '../../lib/artifact-filter';
+import { listHref, PARTNER_RANGE } from '../../lib/artifact-filter';
 import { copyPartner, type PartnerCopy } from '../../lib/config/copy';
 import {
   ConfigMemberPickerQuery,
@@ -424,7 +424,7 @@ function PartnerActivityLinks({ tenant, partnerId }: { tenant: string; partnerId
         <Link
           key={screen}
           className={cn('underline', focusRing)}
-          href={listHref(encodeURIComponent(tenant), screen, { partnerId })}
+          href={listHref(encodeURIComponent(tenant), screen, { partnerId, range: PARTNER_RANGE })}
         >
           {text}
         </Link>

@@ -3,7 +3,7 @@ import type {
   PaletteConfigQuery,
   PalettePartnersQuery,
 } from '../gql/graphql';
-import { listHref } from './artifact-filter';
+import { listHref, PARTNER_RANGE } from './artifact-filter';
 import { type ConfigItemKind, configItemHref } from './config-paths';
 
 export interface PaletteItem {
@@ -58,7 +58,10 @@ export function partnerDocumentItems(tenant: string, data: PalettePartnersQuery)
     group: 'Partner documents',
     label: `Documents for ${p.code}`,
     hint: p.name,
-    href: listHref(encodeURIComponent(tenant), 'documents', { partnerId: p.id }),
+    href: listHref(encodeURIComponent(tenant), 'documents', {
+      partnerId: p.id,
+      range: PARTNER_RANGE,
+    }),
   }));
 }
 

@@ -227,7 +227,7 @@ describe('command palette items', () => {
         group: 'Partner documents',
         label: 'Documents for GLOBEX',
         hint: 'Globex Buyer',
-        href: '/t/acme/documents?partnerId=p%2F1',
+        href: '/t/acme/documents?partnerId=p%2F1&range=30d',
       },
     ]);
   });

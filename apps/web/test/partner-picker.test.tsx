@@ -343,9 +343,9 @@ describe("WP-856 the partner page links to the partner's documents (AC3, AC4)", 
     (role, scoped) => {
       renderAs(role, item(), scoped);
       const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
-      expect(href('View documents')).toBe('/t/acme/documents?partnerId=p%2F1');
-      expect(href('View inbound files')).toBe('/t/acme/inbound?partnerId=p%2F1');
-      expect(href('View outbound files')).toBe('/t/acme/outbound?partnerId=p%2F1');
+      expect(href('View documents')).toBe('/t/acme/documents?partnerId=p%2F1&range=30d');
+      expect(href('View inbound files')).toBe('/t/acme/inbound?partnerId=p%2F1&range=30d');
+      expect(href('View outbound files')).toBe('/t/acme/outbound?partnerId=p%2F1&range=30d');
     },
   );
 });
