@@ -16,6 +16,7 @@ import {
   createRulesRepository,
   type Database,
 } from '@spur/db';
+import type { CronScheduler } from '@spur/domain';
 import { createRunFunctions } from '@spur/engine';
 import type { BaseLogger, Principal, Sources } from '@spur/graphql';
 import type {
@@ -142,6 +143,10 @@ const snapshotsOf = (deps: RealSourcesDeps): ConfigSnapshots =>
     ? deps.snapshots
     : syncingSnapshots(deps.snapshots, deps.schedules, deps.logger);
 
+/** What runs this deployment's poll schedules: EventBridge Scheduler where the API syncs them. */
+const cronSchedulerOf = (deps: RealSourcesDeps): CronScheduler =>
+  deps.schedules === undefined ? 'node-cron' : 'eventbridge';
+
 /** Config bundle import and export, as the API and the `import` function both run them. */
 function bundlesDepsOf(deps: RealSourcesDeps, snapshots: ConfigSnapshots): BundlesDeps {
   return {
@@ -155,6 +160,7 @@ function bundlesDepsOf(deps: RealSourcesDeps, snapshots: ConfigSnapshots): Bundl
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),
     // Q-587: bundle channels are checked with the registered settings schemas.
     registry: deps.channelRegistry,
+    cronScheduler: cronSchedulerOf(deps),
     ...(deps.logger ? { logger: deps.logger } : {}),
     // WP-720: the asynchronous import audits as the admin who applied it.
     audit: dbAuditWriter(createAuditRepository(deps.db)),
@@ -230,6 +236,7 @@ export function realSources(deps: RealSourcesDeps): (principal: Principal) => Pa
     publisher,
     channels: channelsRepo,
     registry: deps.channelRegistry,
+    cronScheduler: cronSchedulerOf(deps),
     secrets: deps.secrets,
     egressAddresses: deps.egressAddresses ?? [],
     ...(deps.destinations === undefined ? {} : { destinations: deps.destinations }),

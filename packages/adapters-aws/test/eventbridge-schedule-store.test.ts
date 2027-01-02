@@ -4,6 +4,7 @@ import {
   type SchedulerClient,
   UpdateScheduleCommand,
 } from '@aws-sdk/client-scheduler';
+import { cronProblem } from '@spur/domain';
 import type { Job } from '@spur/ports';
 import { expectSpurError, makeJob } from '@spur/ports/contract';
 import cron from 'node-cron';
@@ -134,6 +135,38 @@ describe('EventBridge Scheduler cron conversion (WP-604)', () => {
       expect(() => toSchedulerCron(form), form).toThrow(
         expect.objectContaining({ code: 'CONFIG_INVALID' }),
       );
+    }
+  });
+
+  it('WP-855 AC2 cronProblem passes for node-cron only what node-cron accepts', () => {
+    const accepted = [
+      '*/5 * * * *',
+      '05 06 * * *',
+      '0 0 1 * 1',
+      '0 0 * jan-mar sun',
+      '58-1 * * * *',
+      '* * * * * *',
+      '*/10 0 6 * * 1-5',
+    ];
+    for (const form of accepted) {
+      expect(cronProblem(form, 'node-cron'), form).toBeUndefined();
+      expect(cron.validate(form), form).toBe(true);
+    }
+    for (const form of ['every 5 minutes', '60 * * * * *', '60 * * * *', '* * * *', '']) {
+      expect(cronProblem(form, 'node-cron'), form).toBeDefined();
+      expect(cron.validate(form), form).toBe(false);
+    }
+  });
+
+  it('WP-855 AC3 cronProblem passes for eventbridge exactly what the converter converts', () => {
+    for (const form of ['*/5 * * * *', '0 0 * * fri-sun', '* * * * * *', '0 0 1 * 1', '@daily']) {
+      let converted = true;
+      try {
+        toSchedulerCron(form);
+      } catch {
+        converted = false;
+      }
+      expect(cronProblem(form, 'eventbridge') === undefined, form).toBe(converted);
     }
   });
 
