@@ -191,23 +191,91 @@ describe('WP-856 resolvePartner (AC1, AC2)', () => {
     });
     expect(resolvePartner('globe', null, [globex])).toEqual({ kind: 'value', value: 'p1' });
     expect(resolvePartner(PASTED, null, [])).toEqual({ kind: 'value', value: PASTED });
+    expect(resolvePartner('Initech', null, 'failed')).toEqual({ kind: 'failed' });
+    expect(resolvePartner(PASTED.toUpperCase(), null, 'failed')).toEqual({
+      kind: 'value',
+      value: PASTED.toUpperCase(),
+    });
+    expect(resolvePartner('GLOBEX · Globex Buyer', globex, 'failed')).toEqual({
+      kind: 'value',
+      value: 'p1',
+    });
+  });
+});
+
+describe('WP-856 a failed partner search (AC1, AC2)', () => {
+  const working = answers.PartnerPickerSearch as (typeof answers)[string];
+  const failing = () => {
+    throw new Error('down');
+  };
+  beforeEach(() => {
+    answers.PartnerPickerSearch = failing;
+  });
+  afterEach(() => {
+    answers.PartnerPickerSearch = working;
+  });
+  const ERROR = /Couldn't search partners/;
+
+  it('WP-856 AC1 AC2 a failed search says so, never "no match", and offers a retry', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.type(picker(), 'Initech');
+    expect(await screen.findByText(ERROR)).toBeTruthy();
+    expect(screen.queryByText(/No partner matches/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry partner search' })).toBeTruthy();
   });
 
-  it('WP-856 AC2 a failed search lets typed text through as an id', async () => {
-    const saved = answers.PartnerPickerSearch;
-    answers.PartnerPickerSearch = () => {
-      throw new Error('down');
-    };
-    try {
+  it.each(['Initech', 'glob'])(
+    'WP-856 AC1 a name (%s) typed while the search fails is not applied: Apply shows the error',
+    async (text) => {
       const user = userEvent.setup();
       renderAs('VIEWER', <DocumentsScreen />);
-      await user.click(picker());
-      await user.paste(PASTED);
+      await user.type(picker(), text);
       await user.click(apply());
-      await waitFor(() => expect(pushed().get('partnerId')).toBe(PASTED));
-    } finally {
-      answers.PartnerPickerSearch = saved as (typeof answers)[string];
-    }
+      expect(await screen.findByText(ERROR)).toBeTruthy();
+      await waitFor(() => expect(picker().getAttribute('aria-invalid')).toBe('true'));
+      expect(nav.push).not.toHaveBeenCalled();
+    },
+  );
+
+  it('WP-856 AC2 a partner id typed while the search fails still filters', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.click(picker());
+    await user.paste(PASTED);
+    await user.click(apply());
+    await waitFor(() => expect(pushed().get('partnerId')).toBe(PASTED));
+    expect(nav.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('WP-856 AC1 once the search works again, Retry recovers and the name applies its id', async () => {
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.type(picker(), 'Initech');
+    await user.click(apply());
+    await screen.findByText(ERROR);
+    expect(nav.push).not.toHaveBeenCalled();
+    answers.PartnerPickerSearch = working;
+    await user.click(screen.getByRole('button', { name: 'Retry partner search' }));
+    await waitFor(() => expect(screen.queryByText(ERROR)).toBeNull());
+    expect(picker().getAttribute('aria-invalid')).toBeNull();
+    await user.click(apply());
+    await waitFor(() => expect(pushed().get('partnerId')).toBe('p3'));
+  });
+
+  it('WP-856 AC1 one quick retry rides out a single failure', async () => {
+    let tries = 0;
+    answers.PartnerPickerSearch = (v) => {
+      tries += 1;
+      if (tries === 1) throw new Error('rate limited');
+      return working(v);
+    };
+    const user = userEvent.setup();
+    renderAs('VIEWER', <DocumentsScreen />);
+    await user.type(picker(), 'Initech');
+    await user.click(apply());
+    await waitFor(() => expect(pushed().get('partnerId')).toBe('p3'));
+    expect(screen.queryByText(ERROR)).toBeNull();
   });
 });
 

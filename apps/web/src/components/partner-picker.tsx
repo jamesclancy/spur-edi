@@ -1,5 +1,5 @@
 'use client';
-import { cn, type DataTableFilter, type DataTableFilterField, Input } from '@spur/ui';
+import { cn, type DataTableFilter, type DataTableFilterField, focusRing, Input } from '@spur/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { PartnerPickerPartnerQuery, PartnerPickerSearchQuery } from '../lib/monitoring-queries';
@@ -15,26 +15,37 @@ export interface PartnerOption {
 
 export const partnerLabel = (p: PartnerOption) => `${p.code} · ${p.name}`;
 
-/** What the picker's text stands for: a filter value, a search still out, or several partners. */
+/**
+ * What the picker's text stands for: a filter value, a search still out, several partners, or
+ * text that cannot be checked because the search failed.
+ */
 export type PartnerResolution =
-  { kind: 'value'; value: string } | { kind: 'pending' } | { kind: 'ambiguous' };
+  | { kind: 'value'; value: string }
+  | { kind: 'pending' }
+  | { kind: 'ambiguous' }
+  | { kind: 'failed' };
+
+/** Partner ids are UUIDs (the API's id schema); any version is accepted here. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The filter value for the picker's text (WP-856): the picked partner's id while its label is
  * shown; else, from the server's matches for this very text (`undefined` while the search is
  * out), the partner whose code, name or label it equals, or the only match. With no match the text
  * itself is the value, so a pasted partner id still filters. Several matches, none exact, are
- * never sent as an id: the user picks one.
+ * never sent as an id: the user picks one. When the search failed (`'failed'`), only text shaped
+ * like a partner id goes through; anything else waits for a search that works.
  */
 export function resolvePartner(
   text: string,
   picked: PartnerOption | null,
-  matches: readonly PartnerOption[] | undefined,
+  matches: readonly PartnerOption[] | undefined | 'failed',
 ): PartnerResolution {
   const t = text.trim();
   if (!t) return { kind: 'value', value: '' };
   if (picked && t === partnerLabel(picked)) return { kind: 'value', value: picked.id };
   if (matches === undefined) return { kind: 'pending' };
+  if (matches === 'failed') return UUID.test(t) ? { kind: 'value', value: t } : { kind: 'failed' };
   const lower = t.toLowerCase();
   const exact = matches.filter((p) =>
     [p.code, p.name, partnerLabel(p)].some((v) => v.toLowerCase() === lower),
@@ -59,8 +70,8 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   const [dirty, setDirty] = useState(false);
   // Apply was pressed while the search was out; submit once it answers.
   const [waiting, setWaiting] = useState(false);
-  // Apply was pressed with text matching several partners.
-  const [blocked, setBlocked] = useState(false);
+  // Apply was held back: the text matches several partners, or the search failed.
+  const [blocked, setBlocked] = useState<'ambiguous' | 'failed' | null>(null);
   const hidden = useRef<HTMLInputElement>(null);
   const isLabel = (t: string) => picked !== null && t === partnerLabel(picked);
   const term = useDebounced(text.trim());
@@ -83,17 +94,21 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
     queryFn: () => clientQuery(PartnerPickerSearchQuery, tenant, { search: term }),
     enabled: typed,
     staleTime: 30_000,
-    // A held-back Apply waits on this answer; after a failure the text goes through as typed.
-    retry: false,
+    // One quick retry against a transient failure (a rate limit); a held-back Apply waits on it.
+    retry: 1,
+    retryDelay: 250,
   });
   // Matches count only once they answer the text as it stands.
   const fresh = term === text.trim();
-  const answered = fresh && typed && (search.data !== undefined || search.isError);
+  const settled = fresh && typed;
+  // A failed search is reported as a failure, never as "no match"; a retry in flight is pending.
+  const failed = settled && search.isError && !search.isFetching;
+  const answered = settled && !failed && search.data !== undefined;
   const results = answered ? (search.data?.partners.edges ?? []).map((e) => e.node) : [];
   const resolution = resolvePartner(
     text,
     picked,
-    !dirty || answered || isLabel(text.trim()) ? results : undefined,
+    !dirty || isLabel(text.trim()) ? [] : failed ? 'failed' : answered ? results : undefined,
   );
   const resolutionRef = useRef(resolution);
   resolutionRef.current = resolution;
@@ -107,7 +122,7 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
       event.preventDefault();
       event.stopPropagation();
       if (r.kind === 'pending') setWaiting(true);
-      else setBlocked(true);
+      else setBlocked(r.kind);
     };
     form.addEventListener('submit', onSubmit);
     return () => form.removeEventListener('submit', onSubmit);
@@ -115,9 +130,13 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   useEffect(() => {
     if (!waiting || resolution.kind === 'pending') return;
     setWaiting(false);
-    if (resolution.kind === 'ambiguous') setBlocked(true);
-    else hidden.current?.form?.requestSubmit();
+    if (resolution.kind === 'value') hidden.current?.form?.requestSubmit();
+    else setBlocked(resolution.kind);
   }, [waiting, resolution.kind]);
+  useEffect(() => {
+    // A search that works again lifts the hold it caused.
+    if (blocked === 'failed' && !failed && !search.isFetching) setBlocked(null);
+  }, [blocked, failed, search.isFetching]);
   // Closing the list (Escape, or leaving the field to apply) keeps the results for the value.
   const matches = open ? results : [];
   const expanded = matches.length > 0;
@@ -126,7 +145,7 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
   const pick = (p: PartnerOption) => {
     setPicked(p);
     setText(partnerLabel(p));
-    setBlocked(false);
+    setBlocked(null);
     setOpen(false);
     setActive(-1);
   };
@@ -148,19 +167,22 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
     }
   };
   const unknown = !dirty && defaultValue !== '' && current.isSuccess && !found;
-  const hint = blocked
-    ? `Pick a partner from the list: ${results.length} partners match.`
-    : waiting
-      ? 'Searching…'
-      : unknown
-        ? 'Unknown partner id.'
-        : !open || !typed
-          ? ''
-          : !fresh || search.isFetching
-            ? 'Searching…'
-            : matches.length === 0
-              ? 'No partner matches; the text is used as a partner id.'
-              : `${matches.length} ${matches.length === 1 ? 'partner matches' : 'partners match'}.`;
+  const hint =
+    blocked === 'ambiguous'
+      ? `Pick a partner from the list: ${results.length} partners match.`
+      : failed
+        ? "Couldn't search partners. Try again, or paste a partner id."
+        : waiting
+          ? 'Searching…'
+          : unknown
+            ? 'Unknown partner id.'
+            : !open || !typed
+              ? ''
+              : !fresh || search.isFetching
+                ? 'Searching…'
+                : matches.length === 0
+                  ? 'No partner matches; the text is used as a partner id.'
+                  : `${matches.length} ${matches.length === 1 ? 'partner matches' : 'partners match'}.`;
   return (
     <div className="relative">
       <Input
@@ -173,12 +195,12 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
         autoComplete="off"
         placeholder="Code or name"
         value={text}
-        aria-invalid={blocked || undefined}
+        aria-invalid={blocked !== null || undefined}
         aria-describedby={`${id}-hint`}
         onChange={(event) => {
           setText(event.target.value);
           setDirty(true);
-          setBlocked(false);
+          setBlocked(null);
           setOpen(true);
           setActive(-1);
         }}
@@ -215,17 +237,30 @@ export function PartnerPicker({ id, name, defaultValue }: DataTableFilterField) 
           ))}
         </div>
       )}
-      <p
-        id={`${id}-hint`}
-        aria-live="polite"
+      <div
         className={cn(
-          'absolute top-full left-0 z-10 mt-1 w-72 bg-surface text-xs text-fg-muted',
-          blocked && 'text-danger',
+          'absolute top-full left-0 z-10 mt-1 flex w-72 items-start gap-2 bg-surface text-xs',
           expanded && 'sr-only',
         )}
       >
-        {hint}
-      </p>
+        <p
+          id={`${id}-hint`}
+          aria-live="polite"
+          className={blocked || failed ? 'text-danger' : 'text-fg-muted'}
+        >
+          {hint}
+        </p>
+        {failed && (
+          <button
+            type="button"
+            aria-label="Retry partner search"
+            className={cn('shrink-0 underline', focusRing)}
+            onClick={() => void search.refetch()}
+          >
+            Retry
+          </button>
+        )}
+      </div>
     </div>
   );
 }
