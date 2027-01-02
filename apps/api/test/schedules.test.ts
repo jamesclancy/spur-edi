@@ -84,7 +84,13 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     expect(logger.lines).toEqual([
       {
         message: 'api.schedules_failed',
-        data: { tenantId: TENANT, version: 1, errorCode: 'INTERNAL' },
+        data: {
+          tenantId: TENANT,
+          version: 1,
+          failedChannels: 1,
+          channelIds: [CHANNEL],
+          errorCode: 'INTERNAL',
+        },
       },
     ]);
   });

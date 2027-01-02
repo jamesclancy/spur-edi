@@ -49,6 +49,7 @@ export {
 } from './schedule-retry.ts';
 export {
   derivedId,
+  failedChannelFields,
   SCHEDULES_STATE_NAMESPACE,
   type ScheduleSyncDeps,
   ScheduleSyncError,

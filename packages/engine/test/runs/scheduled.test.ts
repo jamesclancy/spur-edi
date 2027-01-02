@@ -224,6 +224,36 @@ describe('WP-718 partial schedule sync', () => {
     expect(await syncSchedules(deps, TENANT, config)).toEqual(NOTHING);
   });
 
+  it('REQ-CH-002 WP-859 AC2 the error names the channels that failed in the last attempt only', async () => {
+    const world = await scheduledWorld();
+    const { config, ids } = await threeChannels(world);
+    const { tracking } = world.adapters;
+    const down = new Set([scheduleIdOf(TENANT, ids[0] ?? '')]);
+    const { schedules } = flakyStore(down);
+    vi.spyOn(tracking, 'putState').mockImplementationOnce(async () => {
+      down.clear();
+      down.add(scheduleIdOf(TENANT, ids[1] ?? ''));
+      throw new SpurError('CONFLICT', 'State entry version changed');
+    });
+    await expect(
+      syncSchedules({ schedules, tracking, log: world.deps.log }, TENANT, config),
+    ).rejects.toMatchObject({ failedChannels: [ids[1]] });
+  });
+
+  it('REQ-CH-002 WP-859 AC2 the error names a channel whose schedule could not be removed', async () => {
+    const world = await scheduledWorld();
+    const config = await world.adapters.configSnapshots.current(TENANT);
+    const { schedules } = world;
+    vi.spyOn(schedules, 'remove').mockRejectedValueOnce(new Error('scheduler down'));
+    await expect(
+      syncSchedules({ schedules, tracking: world.adapters.tracking, log: world.deps.log }, TENANT, {
+        ...config,
+        version: config.version + 1,
+        channels: config.channels.filter((c) => c.id !== CHANNEL),
+      }),
+    ).rejects.toMatchObject({ failedChannels: [CHANNEL] });
+  });
+
   it('REQ-CH-002 WP-858 AC3 schedules of a partly applied version are removed by the next version', async () => {
     const world = await scheduledWorld();
     const { config, ids } = await threeChannels(world);

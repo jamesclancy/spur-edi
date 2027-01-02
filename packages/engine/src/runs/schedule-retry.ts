@@ -3,7 +3,7 @@ import { isSpurError, SpurError } from '@spur/domain';
 import type { ConfigSnapshots, ScheduleStore, TrackingStore } from '@spur/ports';
 import { z } from 'zod';
 import { errorFields, type LogSink } from '../logging.ts';
-import { SCHEDULES_STATE_NAMESPACE, syncSchedules } from './schedules.ts';
+import { failedChannelFields, SCHEDULES_STATE_NAMESPACE, syncSchedules } from './schedules.ts';
 
 // WP-857 (Q-1263): the poll schedule syncs that have started and not been seen to succeed, so one that
 // failed or was cut short is finished without waiting for the next publish.
@@ -144,7 +144,11 @@ export async function retryPendingSchedules(
       result.synced += 1;
     } catch (error) {
       result.errors.push(error);
-      log.error('housekeeping.schedules_failed', { tenantId, ...errorFields(error) });
+      log.error('housekeeping.schedules_failed', {
+        tenantId,
+        ...failedChannelFields(error),
+        ...errorFields(error),
+      });
     }
   }
   return result;

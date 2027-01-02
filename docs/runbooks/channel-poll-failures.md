@@ -19,8 +19,10 @@ shows each channel's health and last success.
   `| filter message = "channel.poll.failed" | stats max(consecutiveFailures) by tenantId, channelId, errorCode`
 
 Polls that never start raise no `ChannelPollFailures`. If a channel has a schedule but no runs, look
-for `housekeeping.schedules_failed` in `/aws/lambda/spur-<env>-housekeeping`: the tenant's schedules
-could not be applied. Housekeeping tries again every 15 minutes until they are.
+for `housekeeping.schedules_failed` in `/aws/lambda/spur-<env>-housekeeping`: some of the tenant's
+schedules could not be applied. `channelIds` names up to ten of the channels and `failedChannels`
+counts them; without these fields, the sync failed elsewhere, such as reading the configuration or
+the tracking table. Housekeeping tries again every 15 minutes until they are applied.
 
 ## Likely causes
 
