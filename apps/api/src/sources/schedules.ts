@@ -1,13 +1,14 @@
 import { isSpurError } from '@spur/domain';
-import { syncSchedules } from '@spur/engine';
+import { clearSchedulesPending, markSchedulesPending, syncSchedules } from '@spur/engine';
 import type { BaseLogger } from '@spur/graphql';
-import type { ConfigSnapshots, Runtime, ScheduleStore, TrackingStore } from '@spur/ports';
+import type { Clock, ConfigSnapshots, Runtime, ScheduleStore, TrackingStore } from '@spur/ports';
 
 /** Where the API keeps the poll schedules in step with the snapshots it publishes (Q-289). */
 export interface ScheduleSync {
   schedules: ScheduleStore;
   /** Holds the schedules applied last, so the next sync can remove stale ones. */
   tracking: Pick<TrackingStore, 'getState' | 'putState'>;
+  clock: Clock;
 }
 
 /**
@@ -17,18 +18,19 @@ export interface ScheduleSync {
  */
 export function scheduleSyncFor(
   runtime: Runtime,
-  adapters: { schedules: ScheduleStore; tracking: ScheduleSync['tracking'] },
+  adapters: ScheduleSync,
 ): ScheduleSync | undefined {
   return runtime === 'aws'
-    ? { schedules: adapters.schedules, tracking: adapters.tracking }
+    ? { schedules: adapters.schedules, tracking: adapters.tracking, clock: adapters.clock }
     : undefined;
 }
 
 /**
  * The snapshot store with each successful publish followed by a schedule sync of that tenant, so
  * every path that publishes (configuration changes and bundle imports) keeps the schedules in step.
- * A failed sync is logged and the publish still succeeds: the next publish syncs again, because
- * `syncSchedules` is version-gated and safe to repeat.
+ * A failed sync is logged and the publish still succeeds. The sync is noted as pending before the
+ * publish and the note dropped once the sync succeeds, so housekeeping finishes one that failed or was
+ * cut short (WP-857); `syncSchedules` is version-gated and safe to repeat.
  */
 export function syncingSnapshots(
   snapshots: ConfigSnapshots,
@@ -39,18 +41,26 @@ export function syncingSnapshots(
   return {
     current: (tenantId) => snapshots.current(tenantId),
     async publish(tenantId, config) {
+      const failed = (message: string, error: unknown, version?: number) =>
+        log.error(message, {
+          tenantId,
+          ...(version === undefined ? {} : { version }),
+          errorCode: isSpurError(error) ? error.code : 'INTERNAL',
+        });
+      // A sync that cannot be noted may still work; only its retry is lost.
+      const note = await markSchedulesPending(sync.tracking, tenantId, sync.clock.now()).catch(
+        (error: unknown) => failed('api.schedules_mark_failed', error),
+      );
+      // A publish that fails keeps its note: its pointer write may have taken effect.
       const version = await snapshots.publish(tenantId, config);
       try {
         await syncSchedules({ schedules: sync.schedules, tracking: sync.tracking, log }, tenantId, {
           ...config,
           version,
         });
+        if (note !== undefined) await clearSchedulesPending(sync.tracking, tenantId, [note]);
       } catch (error) {
-        log.error('api.schedules_failed', {
-          tenantId,
-          version,
-          errorCode: isSpurError(error) ? error.code : 'INTERNAL',
-        });
+        failed('api.schedules_failed', error, version);
       }
       return version;
     },

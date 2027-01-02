@@ -3,7 +3,7 @@ import {
   MemoryConfigSnapshots,
   MemoryScheduleStore,
 } from '@spur/adapters-local';
-import { scheduleIdOf } from '@spur/engine';
+import { pendingSchedules, scheduleIdOf } from '@spur/engine';
 import type { CompiledChannel, CompiledConfig } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import { scheduleSyncFor, syncingSnapshots } from '../src/sources/schedules.ts';
@@ -48,6 +48,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     const adapters = {
       schedules: new MemoryScheduleStore(),
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     };
     expect(scheduleSyncFor('aws', adapters)).toEqual(adapters);
     expect(scheduleSyncFor('local', adapters)).toBeUndefined();
@@ -59,6 +60,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), {
       schedules,
       tracking: createMemoryTrackingStore({ clock }),
+      clock,
     });
     expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
     expect(schedules.list()).toMatchObject([
@@ -75,7 +77,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     vi.spyOn(schedules, 'upsert').mockRejectedValue(new Error('scheduler down'));
     const snapshots = syncingSnapshots(
       new MemoryConfigSnapshots(),
-      { schedules, tracking: createMemoryTrackingStore({ clock }) },
+      { schedules, tracking: createMemoryTrackingStore({ clock }), clock },
       logger,
     );
     expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
@@ -85,5 +87,60 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
         data: { tenantId: TENANT, version: 1, errorCode: 'INTERNAL' },
       },
     ]);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a tenant is pending from before its sync until the sync succeeds', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const schedules = new MemoryScheduleStore();
+    const duringSync: unknown[] = [];
+    vi.spyOn(schedules, 'upsert').mockImplementationOnce(async () => {
+      duringSync.push(await pendingSchedules(tracking));
+      throw new Error('scheduler down');
+    });
+    const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), { schedules, tracking, clock });
+    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
+    const before = (await pendingSchedules(tracking))[TENANT];
+    const noted = {
+      [TENANT]: { [String(Object.keys(before ?? {})[0])]: clock.now().toISOString() },
+    };
+    expect(duringSync).toEqual([noted]);
+    expect(await pendingSchedules(tracking)).toEqual(noted);
+    // A newer sync that succeeds drops its own note only.
+    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
+    expect(await pendingSchedules(tracking)).toEqual(noted);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a sync is noted before the publish, and a publish that fails stays noted', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const inner = new MemoryConfigSnapshots();
+    const snapshots = syncingSnapshots(inner, {
+      schedules: new MemoryScheduleStore(),
+      tracking,
+      clock,
+    });
+    let during: unknown;
+    vi.spyOn(inner, 'publish').mockImplementationOnce(async () => {
+      during = await pendingSchedules(tracking);
+      throw new Error('store down');
+    });
+    await expect(snapshots.publish(TENANT, config([]))).rejects.toThrow('store down');
+    expect(Object.keys(during as object)).toEqual([TENANT]);
+    // Its pointer write may have taken effect, so housekeeping checks the tenant.
+    expect(await pendingSchedules(tracking)).toEqual(during);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a sync still runs when the tenant cannot be noted as pending', async () => {
+    const logger = captureLogger();
+    const tracking = createMemoryTrackingStore({ clock });
+    vi.spyOn(tracking, 'putState').mockRejectedValueOnce(new Error('table down'));
+    const schedules = new MemoryScheduleStore();
+    const snapshots = syncingSnapshots(
+      new MemoryConfigSnapshots(),
+      { schedules, tracking, clock },
+      logger,
+    );
+    expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
+    expect(schedules.list()).toHaveLength(1);
+    expect(logger.lines.map((l) => l.message)).toContain('api.schedules_mark_failed');
   });
 });

@@ -126,14 +126,20 @@ export function buildWorker(
 /**
  * Builds the adapter set named by `SPUR_RUNTIME` and the housekeeping job over it: the Lambda entry.
  * It takes no age-limit override, so the queued safety net runs at `STALE_QUEUED_SECONDS` (CR-035
- * Decision 1).
+ * Decision 1). Under `aws`, where every process shares the scheduler, it also finishes poll
+ * schedule syncs that the API could not (WP-857); locally the worker syncs at start (Q-289).
  */
 export function buildHousekeeping(
   env: Record<string, string | undefined>,
   options: Partial<Omit<HousekeepingOptions, 'staleQueuedSeconds'>> = {},
+  adapters: AdapterSet = adaptersFor(env, options.log ?? stdoutLog),
 ): Housekeeping {
   const log = options.log ?? stdoutLog;
-  return createHousekeeping(adaptersFor(env, log), {
+  const { schedules, tracking, configSnapshots } = adapters;
+  return createHousekeeping(adapters, {
+    ...(env.SPUR_RUNTIME === 'aws'
+      ? { scheduleRetry: { schedules, tracking, configSnapshots } }
+      : {}),
     log,
     metrics: options.metrics ?? stdoutMetrics,
     ...(options.retentionProbes === undefined ? {} : { retentionProbes: options.retentionProbes }),
