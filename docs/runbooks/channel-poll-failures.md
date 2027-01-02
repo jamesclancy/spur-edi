@@ -18,6 +18,10 @@ shows each channel's health and last success.
   `fields @timestamp, tenantId, runId, channelId, errorCode, consecutiveFailures, traceId`
   `| filter message = "channel.poll.failed" | stats max(consecutiveFailures) by tenantId, channelId, errorCode`
 
+Polls that never start raise no `ChannelPollFailures`. If a channel has a schedule but no runs, look
+for `housekeeping.schedules_failed` in `/aws/lambda/spur-<env>-housekeeping`: the tenant's schedules
+could not be applied. Housekeeping tries again every 15 minutes until they are.
+
 ## Likely causes
 
 - A partner server is down, moved, or rotated its host key (one channel, `CHANNEL_*` codes).

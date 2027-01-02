@@ -390,7 +390,10 @@ export class WorkersStack extends SpurStack {
     // Housekeeping: the table through GSI2, GSI3 and GSI5, and re-sends to every queue.
     const housekeeping = functions.housekeeping;
     this.grantTable(housekeeping.role, HOUSEKEEPING_INDEXES);
-    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb'], generate: ['sqs'] });
+    // WP-857: it reads config snapshots to finish poll schedule syncs, hence `s3`.
+    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb', 's3'], generate: ['sqs'] });
+    this.grantSnapshotRead(housekeeping.role);
+    this.grantPollSchedules(housekeeping.role);
     for (const name of JOB_QUEUES) this.grantSend(housekeeping.role, queues[name]);
     const housekeepingScheduler = this.schedulerRole(
       'HousekeepingSchedulerRole',
@@ -715,6 +718,42 @@ export class WorkersStack extends SpurStack {
         effect: Effect.ALLOW,
         actions: OBJECT_ACTIONS,
         resources: [`${this.bucketArn}/t/*`],
+      }),
+    );
+  }
+
+  /** Config snapshots (`t/<tenantId>/config/`), read only (WP-857). */
+  private grantSnapshotRead(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject'],
+        resources: [`${this.bucketArn}/t/*/config/*`],
+      }),
+    );
+  }
+
+  /** Q-289: poll schedules in the poll group only, sent with the poll scheduler role only. */
+  grantPollSchedules(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'scheduler:CreateSchedule',
+          'scheduler:UpdateSchedule',
+          'scheduler:DeleteSchedule',
+        ],
+        resources: [
+          `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:schedule/spur-${this.config.envName}-polls/*`,
+        ],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['iam:PassRole'],
+        resources: [this.pollSchedulerRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
       }),
     );
   }

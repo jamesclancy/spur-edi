@@ -493,7 +493,7 @@ export class ApiStack extends SpurStack {
       decrypt: ['sqs', 's3', 'dynamodb', 'secretsmanager'],
       generate: ['sqs', 's3', 'secretsmanager'],
     });
-    this.grantPollSchedules(role, props);
+    workers.grantPollSchedules(role);
     // Queries only: no index writes, no `_bulk` (the indexer writes).
     search.grantSearch(role);
     workers.grantChannelTestInvoke(role);
@@ -529,32 +529,7 @@ export class ApiStack extends SpurStack {
       decrypt: ['s3', 'dynamodb', 'secretsmanager'],
       generate: ['s3'],
     });
-    this.grantPollSchedules(role, props);
-  }
-
-  /** Q-289: poll schedules in the poll group only, sent with the poll scheduler role only. */
-  private grantPollSchedules(role: SpurFunction['role'], { config, workers }: ApiStackProps): void {
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: [
-          'scheduler:CreateSchedule',
-          'scheduler:UpdateSchedule',
-          'scheduler:DeleteSchedule',
-        ],
-        resources: [
-          `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:schedule/spur-${config.envName}-polls/*`,
-        ],
-      }),
-    );
-    role.addToPrincipalPolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['iam:PassRole'],
-        resources: [workers.pollSchedulerRole.roleArn],
-        conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
-      }),
-    );
+    workers.grantPollSchedules(role);
   }
 
   /**

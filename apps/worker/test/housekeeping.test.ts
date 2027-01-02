@@ -1,8 +1,19 @@
 // WP-311: the `housekeeping` Lambda entry and the local runner's two schedules.
 
 import { readFile } from 'node:fs/promises';
-import { createMemoryTrackingStore, MemoryJobQueue, TestClock } from '@spur/adapters-local';
-import type { HousekeepingKind, HousekeepingResult } from '@spur/engine';
+import {
+  createAdapters,
+  createMemoryTrackingStore,
+  MemoryJobQueue,
+  TestClock,
+} from '@spur/adapters-local';
+import {
+  type HousekeepingKind,
+  type HousekeepingResult,
+  markSchedulesPending,
+  pendingSchedules,
+} from '@spur/engine';
+import type { CompiledConfig } from '@spur/ports';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createHousekeeping,
@@ -42,6 +53,8 @@ const done = (kind: HousekeepingKind): HousekeepingResult =>
         flushNotDue: 0,
         flushUnknown: 0,
         overdue: 0,
+        schedulesSynced: 0,
+        schedulesFailed: 0,
       };
 
 afterEach(() => {
@@ -70,6 +83,26 @@ describe('housekeeping Lambda', () => {
     expect(await handler({ kind: 'every15m' })).toMatchObject({ kind: 'every15m', requeued: 1 });
     expect((await tracking.getArtifact(TENANT, ID))?.status).toBe('queued');
     expect(lines).toContainEqual(expect.objectContaining({ message: 'housekeeping.done' }));
+  });
+
+  it.each([
+    ['aws', {}],
+    ['memory', { [TENANT]: 1 }],
+  ])('REQ-ARC-002 WP-857 AC4 under %s the pass leaves %j pending', async (runtime, left) => {
+    const adapters = createAdapters('memory', {});
+    await markSchedulesPending(adapters.tracking, TENANT, 1);
+    vi.spyOn(adapters.configSnapshots, 'current').mockResolvedValue({
+      tenantId: TENANT,
+      version: 1,
+      channels: [],
+    } as unknown as CompiledConfig);
+    const { log } = recordingLog();
+    await buildHousekeeping(
+      { SPUR_RUNTIME: runtime },
+      { log, metrics: () => {} },
+      adapters,
+    )('every15m');
+    expect(await pendingSchedules(adapters.tracking)).toEqual(left);
   });
 
   it('REQ-BLOB-003 AC5 a daily event logs retention counts', async () => {

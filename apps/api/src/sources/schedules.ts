@@ -1,5 +1,5 @@
 import { isSpurError } from '@spur/domain';
-import { syncSchedules } from '@spur/engine';
+import { clearSchedulesPending, markSchedulesPending, syncSchedules } from '@spur/engine';
 import type { BaseLogger } from '@spur/graphql';
 import type { ConfigSnapshots, Runtime, ScheduleStore, TrackingStore } from '@spur/ports';
 
@@ -27,7 +27,8 @@ export function scheduleSyncFor(
 /**
  * The snapshot store with each successful publish followed by a schedule sync of that tenant, so
  * every path that publishes (configuration changes and bundle imports) keeps the schedules in step.
- * A failed sync is logged and the publish still succeeds: the next publish syncs again, because
+ * A failed sync is logged and the publish still succeeds. The tenant is noted as pending before the
+ * sync and cleared after it, so housekeeping finishes one that failed or was cut short (WP-857);
  * `syncSchedules` is version-gated and safe to repeat.
  */
 export function syncingSnapshots(
@@ -40,16 +41,24 @@ export function syncingSnapshots(
     current: (tenantId) => snapshots.current(tenantId),
     async publish(tenantId, config) {
       const version = await snapshots.publish(tenantId, config);
+      const errorCode = (error: unknown) => (isSpurError(error) ? error.code : 'INTERNAL');
+      try {
+        await markSchedulesPending(sync.tracking, tenantId, version);
+      } catch (error) {
+        // The sync may still work; only its retry is lost.
+        log.error('api.schedules_mark_failed', { tenantId, version, errorCode: errorCode(error) });
+      }
       try {
         await syncSchedules({ schedules: sync.schedules, tracking: sync.tracking, log }, tenantId, {
           ...config,
           version,
         });
+        await clearSchedulesPending(sync.tracking, tenantId, version);
       } catch (error) {
         log.error('api.schedules_failed', {
           tenantId,
           version,
-          errorCode: isSpurError(error) ? error.code : 'INTERNAL',
+          errorCode: errorCode(error),
         });
       }
       return version;

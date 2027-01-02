@@ -3,7 +3,7 @@ import {
   MemoryConfigSnapshots,
   MemoryScheduleStore,
 } from '@spur/adapters-local';
-import { scheduleIdOf } from '@spur/engine';
+import { pendingSchedules, scheduleIdOf } from '@spur/engine';
 import type { CompiledChannel, CompiledConfig } from '@spur/ports';
 import { describe, expect, it, vi } from 'vitest';
 import { scheduleSyncFor, syncingSnapshots } from '../src/sources/schedules.ts';
@@ -85,5 +85,36 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
         data: { tenantId: TENANT, version: 1, errorCode: 'INTERNAL' },
       },
     ]);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a tenant is pending from before its sync until the sync succeeds', async () => {
+    const tracking = createMemoryTrackingStore({ clock });
+    const schedules = new MemoryScheduleStore();
+    const duringSync: unknown[] = [];
+    vi.spyOn(schedules, 'upsert').mockImplementationOnce(async () => {
+      duringSync.push(await pendingSchedules(tracking));
+      throw new Error('scheduler down');
+    });
+    const snapshots = syncingSnapshots(new MemoryConfigSnapshots(), { schedules, tracking });
+    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
+    expect(duringSync).toEqual([{ [TENANT]: 1 }]);
+    expect(await pendingSchedules(tracking)).toEqual({ [TENANT]: 1 });
+    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
+    expect(await pendingSchedules(tracking)).toEqual({});
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a sync still runs when the tenant cannot be noted as pending', async () => {
+    const logger = captureLogger();
+    const tracking = createMemoryTrackingStore({ clock });
+    vi.spyOn(tracking, 'putState').mockRejectedValueOnce(new Error('table down'));
+    const schedules = new MemoryScheduleStore();
+    const snapshots = syncingSnapshots(
+      new MemoryConfigSnapshots(),
+      { schedules, tracking },
+      logger,
+    );
+    expect(await snapshots.publish(TENANT, config([channel('*/5 * * * *')]))).toBe(1);
+    expect(schedules.list()).toHaveLength(1);
+    expect(logger.lines.map((l) => l.message)).toContain('api.schedules_mark_failed');
   });
 });

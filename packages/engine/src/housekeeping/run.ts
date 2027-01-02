@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { type AckSweepOptions, sweepOverdueAcks } from '../acks/sweep.ts';
 import { errorFields, type LogSink } from '../logging.ts';
 import type { Metrics } from '../metrics.ts';
+import { retryPendingSchedules, type ScheduleRetry } from '../runs/schedule-retry.ts';
 import { sweepLostFlushes } from './flushes.ts';
 import { sweepExpiredLeases } from './leases.ts';
 import { sweepStaleQueued } from './queued.ts';
@@ -58,6 +59,8 @@ export interface HousekeepingDeps {
    * the `aws` Lambda entry passes none.
    */
   staleQueuedSeconds?: number;
+  /** Finishes poll schedule syncs that failed (WP-857); absent where no scheduler is shared. */
+  scheduleRetry?: ScheduleRetry;
 }
 
 export interface Every15mResult {
@@ -75,6 +78,9 @@ export interface Every15mResult {
   flushNotDue: number;
   flushUnknown: number;
   overdue: number;
+  /** Tenants whose pending poll schedules were applied, and those that failed again (WP-857). */
+  schedulesSynced: number;
+  schedulesFailed: number;
 }
 
 export interface DailyResult {
@@ -92,7 +98,8 @@ export type HousekeepingResult = Every15mResult | DailyResult;
  * - `every15m`: the stuck-lease sweep, which also covers lost job sends (Q-257), then the queued
  *   safety net for items whose job was never sent or was lost (CR-035), then the lost-flush sweep
  *   for merge batches whose flush job was lost (WP-306c), then the overdue acknowledgement sweep
- *   (REQ-ACK-004). Each runs even if another fails; the first error is thrown after all four.
+ *   (REQ-ACK-004), then the poll schedule syncs left pending (WP-857). Each runs even if another
+ *   fails; the first error is thrown after all five.
  *   `QueuedResent` is emitted once per pass with the queued safety net's re-sent count.
  * - `daily`: retention counts, logged only. It deletes nothing: S3 lifecycle, DynamoDB TTL and the
  *   index lifecycle policy enforce retention (Q-257, REQ-BLOB-003).
@@ -143,6 +150,14 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
       return { overdue: 0 };
     },
   );
+  const schedules =
+    deps.scheduleRetry === undefined
+      ? { synced: 0, errors: [] }
+      : await retryPendingSchedules(deps.scheduleRetry, log).catch((error: unknown) => {
+          log.error('housekeeping.schedules_failed', errorFields(error));
+          return { synced: 0, errors: [error] };
+        });
+  failures.push(...schedules.errors);
   const result: Every15mResult = {
     kind: 'every15m',
     ...leases,
@@ -154,6 +169,8 @@ async function every15m(deps: HousekeepingDeps): Promise<Every15mResult> {
     flushNotDue: flushes.notDue,
     flushUnknown: flushes.unknown,
     ...acks,
+    schedulesSynced: schedules.synced,
+    schedulesFailed: schedules.errors.length,
   };
   log.info('housekeeping.done', { ...result, failed: failures.length });
   if (failures.length > 0) throw failures[0];
