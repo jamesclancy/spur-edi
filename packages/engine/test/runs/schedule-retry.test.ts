@@ -1,5 +1,6 @@
 // WP-857: a schedule sync that failed or was cut short is finished by housekeeping.
 import { createMemoryTrackingStore, MemoryScheduleStore } from '@spur/adapters-local';
+import { SpurError } from '@spur/domain';
 import type { CompiledChannel, CompiledConfig } from '@spur/ports';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -175,6 +176,76 @@ describe('housekeeping finishes pending schedule syncs', () => {
     expect(Object.keys(notes)).toHaveLength(1);
   });
 
+  it('REQ-CH-002 WP-857 AC2 a schedule that was never recorded goes when its cron is cleared', async () => {
+    const { tracking } = world.adapters;
+    const deps = { schedules, tracking, log: world.deps.log };
+    await mark(A);
+    const putState = vi.spyOn(tracking, 'putState').mockRejectedValueOnce(new Error('table down'));
+    await expect(syncSchedules(deps, A, config(A, 1, '*/5 * * * *'))).rejects.toThrow();
+    putState.mockRestore();
+    expect(schedules.list()).toHaveLength(1);
+
+    current.set(A, config(A, 2));
+    const newer = await mark(A);
+    await syncSchedules(deps, A, config(A, 2));
+    await clearSchedulesPending(tracking, A, [newer]);
+    syncsEnd();
+    await run();
+    expect(schedules.list()).toEqual([]);
+    expect(await tenants()).toEqual([]);
+  });
+
+  it('REQ-CH-002 WP-857 AC1 a sync that re-applies a newer version keeps what that one is unsure of', async () => {
+    const { tracking } = world.adapters;
+    const deps = { schedules, tracking, log: world.deps.log };
+    const [x, y] = ['01900000-0000-7000-8000-0000000000e1', '01900000-0000-7000-8000-0000000000e2'];
+    const two = (version: number, cron: string): CompiledConfig => {
+      const base = config(A, version, cron);
+      return {
+        ...base,
+        channels: [x, y].flatMap((id) => base.channels.map((c) => ({ ...c, id }))),
+      };
+    };
+    const upsert = schedules.upsert.bind(schedules);
+    const spy = vi.spyOn(schedules, 'upsert').mockImplementationOnce(async (...args) => {
+      await upsert(...args);
+      // Version 5 finishes now: it could not tell whether its change of `x` took effect.
+      await tracking.putState(
+        A,
+        {
+          namespace: 'sys.schedules',
+          key: 'channels',
+          value: {
+            version: 5,
+            channels: {
+              [x]: { cron: '', timezone: '' },
+              [y]: { cron: '5 * * * *', timezone: 'UTC' },
+            },
+          },
+        },
+        null,
+      );
+      await upsert(scheduleIdOf(A, x), '5 * * * *', 'UTC', args[3]);
+    });
+    spy.mockImplementation(async (id, cron, ...rest) => {
+      if (cron === '5 * * * *') throw new Error('scheduler down');
+      return upsert(id, cron, ...rest);
+    });
+    await expect(syncSchedules(deps, A, two(4, '4 * * * *'))).rejects.toThrow();
+    await syncSchedules(deps, A, two(6, '4 * * * *'));
+    expect(schedules.list().map((e) => e.cron)).toEqual(['4 * * * *', '4 * * * *']);
+  });
+
+  it('REQ-CH-002 WP-857 AC3 a tenant without a snapshot has nothing to sync', async () => {
+    await mark(A);
+    syncsEnd();
+    vi.spyOn(scheduleRetry.configSnapshots, 'current').mockRejectedValue(
+      new SpurError('NOT_FOUND', 'No config snapshot published for tenant'),
+    );
+    expect(await run()).toMatchObject({ schedulesSynced: 0, schedulesFailed: 0 });
+    expect(await tenants()).toEqual([]);
+  });
+
   it.each(['publish', 'housekeeping'] as const)(
     'REQ-CH-002 WP-857 AC1 an older sync of a %s that overwrites a newer one and fails is repaired',
     async (older) => {
@@ -241,7 +312,7 @@ describe('any overlap of syncs, failures and stops ends with the current schedul
 
   /**
    * One history: publishes and housekeeping passes of one tenant that overlap, with schedule calls
-   * that fail before or after they take effect and processes that stop for good. Then the faults
+   * and tracking calls that fail before or after they take effect, and processes that stop for good. Then the faults
    * end, every sync's time passes, and housekeeping runs.
    */
   async function history(seed: number, stops: boolean) {
@@ -283,29 +354,38 @@ describe('any overlap of syncs, failures and stops ends with the current schedul
         },
         tracking: {
           getState: (...args: Parameters<typeof tracking.getState>) =>
-            call(() => tracking.getState(...args), false),
+            call(() => tracking.getState(...args), true),
           putState: (...args: Parameters<typeof tracking.putState>) =>
-            call(() => tracking.putState(...args), false),
+            call(() => tracking.putState(...args), true),
         },
       };
+      // A sync that could not be noted and then fails too is out of scope.
+      const noting = {
+        getState: (...args: Parameters<typeof tracking.getState>) =>
+          call(() => tracking.getState(...args), false),
+        putState: (...args: Parameters<typeof tracking.putState>) =>
+          call(() => tracking.putState(...args), false),
+      };
       return {
+        noting,
         ports,
         run: (work: Promise<unknown>) => Promise.race([stopped, work.catch(() => {})]),
       };
     }
 
     const publish = () => {
-      const { ports, run } = processOf();
+      const { noting, ports, run } = processOf();
       const work = async () => {
-        const note = await markSchedulesPending(ports.tracking, A, new Date(now));
+        const note = await markSchedulesPending(noting, A, new Date(now));
         const base = config(A, latest.version + 1, '0 0 * * *');
         latest = {
           ...base,
-          channels: CHANNELS.filter(() => next() < 0.7).map((id) => ({
-            ...(base.channels[0] as CompiledChannel),
-            id,
-            scheduleCron: `${pick(3)} * * * *`,
-          })),
+          channels: CHANNELS.map((id) => {
+            const { scheduleCron: _, ...channel } = base.channels[0] as CompiledChannel;
+            return next() < 0.7
+              ? { ...channel, id, scheduleCron: `${pick(3)} * * * *` }
+              : { ...channel, id };
+          }),
         };
         await syncSchedules({ ...ports, log }, A, latest);
         await clearSchedulesPending(ports.tracking, A, [note]);
@@ -342,12 +422,10 @@ describe('any overlap of syncs, failures and stops ends with the current schedul
     }
   });
 
-  it('REQ-CH-002 WP-857 AC1 when processes stop too, every wanted schedule is right', async () => {
+  it('REQ-CH-002 WP-857 AC1 when processes stop too', async () => {
     for (let seed = 1; seed <= 400; seed++) {
       const { held, wanted, pending } = await history(seed, true);
-      // One of a channel that is no longer wanted may stay; its ticks are dropped.
-      expect({ seed, held, pending }).toMatchObject({ seed, held: wanted });
-      expect({ seed, pending }).toEqual({ seed, pending: {} });
+      expect({ seed, held, pending }).toEqual({ seed, held: wanted, pending: {} });
     }
   });
 });

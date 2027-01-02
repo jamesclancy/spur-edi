@@ -110,7 +110,7 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     expect(await pendingSchedules(tracking)).toEqual(noted);
   });
 
-  it('REQ-CH-002 WP-857 AC1 a sync is noted before the publish, and a failed publish leaves no note', async () => {
+  it('REQ-CH-002 WP-857 AC1 a sync is noted before the publish, and a publish that fails stays noted', async () => {
     const tracking = createMemoryTrackingStore({ clock });
     const inner = new MemoryConfigSnapshots();
     const snapshots = syncingSnapshots(inner, {
@@ -125,9 +125,8 @@ describe('the API schedule sync (WP-309c, Q-289)', () => {
     });
     await expect(snapshots.publish(TENANT, config([]))).rejects.toThrow('store down');
     expect(Object.keys(during as object)).toEqual([TENANT]);
-    expect(await pendingSchedules(tracking)).toEqual({});
-    await snapshots.publish(TENANT, config([channel('*/5 * * * *')]));
-    expect(await pendingSchedules(tracking)).toEqual({});
+    // Its pointer write may have taken effect, so housekeeping checks the tenant.
+    expect(await pendingSchedules(tracking)).toEqual(during);
   });
 
   it('REQ-CH-002 WP-857 AC1 a sync still runs when the tenant cannot be noted as pending', async () => {

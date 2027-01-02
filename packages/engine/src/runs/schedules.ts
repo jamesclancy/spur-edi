@@ -69,8 +69,9 @@ export interface ScheduleSyncDeps {
 
 export interface ScheduleSyncOptions {
   /**
-   * Sends every schedule again, also of a version that is on record as applied, because the store may
-   * not hold what the record says (WP-857). An older version still changes nothing.
+   * Sends every schedule again, also of a version that is on record as applied, and removes those of
+   * inbound channels without a cron, because the store may not hold what the record says (WP-857).
+   * An older version still changes nothing.
    */
   reapply?: boolean;
 }
@@ -103,8 +104,11 @@ const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
  */
 const UNCERTAIN: Entry = { cron: '', timezone: '' };
 
-const uncertain = (channels: Record<string, Entry>): Record<string, Entry> =>
-  Object.fromEntries(Object.keys(channels).map((id) => [id, UNCERTAIN]));
+const uncertain = (channelIds: readonly string[]): Record<string, Entry> =>
+  Object.fromEntries(channelIds.map((id) => [id, UNCERTAIN]));
+
+const inboundIds = (config: CompiledConfig): string[] =>
+  config.channels.filter((c) => c.direction === 'in').map((c) => c.id);
 
 /**
  * A sync that failed partway (WP-718). `partial` names the schedules it had created, changed or
@@ -174,7 +178,13 @@ async function syncInto(
     const recorded = before?.channels ?? {};
     const { channels, errors } = newer
       ? await apply(deps, tenantId, mine ?? {}, recorded, result)
-      : await apply(deps, tenantId, reapply ? uncertain(recorded) : recorded, wanted, result);
+      : await apply(
+          deps,
+          tenantId,
+          reapply ? uncertain([...Object.keys(recorded), ...inboundIds(config)]) : recorded,
+          wanted,
+          result,
+        );
     mine = channels;
     const failed = errors.length > 0;
     // A sync that failed in part keeps the old version, so it runs again, and records what it did

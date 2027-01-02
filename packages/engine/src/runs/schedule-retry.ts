@@ -126,7 +126,15 @@ export async function retryPendingSchedules(
       const own = await markSchedulesPending(tracking, tenantId, now);
       const ended = Object.keys(syncs).filter((id) => Date.parse(syncs[id] ?? '') <= over);
       await clearSchedulesPending(tracking, tenantId, ended);
-      const config = await configSnapshots.current(tenantId);
+      const config = await configSnapshots.current(tenantId).catch((error: unknown) => {
+        // The tenant's first publish never finished, so there is nothing to apply.
+        if (isSpurError(error) && error.code === 'NOT_FOUND') return null;
+        throw error;
+      });
+      if (config === null) {
+        await clearSchedulesPending(tracking, tenantId, [own]);
+        continue;
+      }
       const { applied } = await syncSchedules({ schedules, tracking, log }, tenantId, config, {
         reapply: true,
       });

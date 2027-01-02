@@ -51,23 +51,14 @@ export function syncingSnapshots(
       const note = await markSchedulesPending(sync.tracking, tenantId, sync.clock.now()).catch(
         (error: unknown) => failed('api.schedules_mark_failed', error),
       );
-      const done = async (): Promise<void> => {
-        if (note !== undefined) await clearSchedulesPending(sync.tracking, tenantId, [note]);
-      };
-      let version: number;
-      try {
-        version = await snapshots.publish(tenantId, config);
-      } catch (error) {
-        // Nothing to sync. A note that stays only makes housekeeping check the tenant.
-        await done().catch(() => undefined);
-        throw error;
-      }
+      // A publish that fails keeps its note: its pointer write may have taken effect.
+      const version = await snapshots.publish(tenantId, config);
       try {
         await syncSchedules({ schedules: sync.schedules, tracking: sync.tracking, log }, tenantId, {
           ...config,
           version,
         });
-        await done();
+        if (note !== undefined) await clearSchedulesPending(sync.tracking, tenantId, [note]);
       } catch (error) {
         failed('api.schedules_failed', error, version);
       }
