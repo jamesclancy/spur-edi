@@ -39,7 +39,7 @@ claims:
       A retailer and its suppliers exchange them as UN/EDIFACT interchanges, checked against
       grammars the retailer generates from its own UNECE download.
     backing:
-      - guide: grammars/edifact.md#step-1-get-a-directory-pack
+      - guide: grammars/edifact.md#step-1-download-a-directory-release
       - guide: grammars/edifact.md#why-spur-ships-no-directory
       - code: tools/edifact-importer/src
   - id: use-edifact-acks
@@ -344,8 +344,8 @@ claims:
     backing:
       - guide: grammars/index.md#samples
       - guide: grammars/x12.md#x12-definitions
-      - guide: grammars/edifact.md#in-the-browser
-      - guide: grammars/edifact.md#on-the-command-line
+      - guide: grammars/edifact.md#step-2-import-the-directory-in-the-console
+      - guide: grammars/edifact.md#doing-it-by-hand-from-the-command-line
       - code: apps/web/src/lib/grammars/edifact-import.ts
   - id: tour-grammars-read
     text: Read getting grammars.

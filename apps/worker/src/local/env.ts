@@ -47,6 +47,8 @@ export const localWorkerEnvSchema = z.object({
   SPUR_WATCH_STABLE_MS: ms(1_000),
   /** Full rescan of every watched folder, behind the file system events. */
   SPUR_WATCH_RESCAN_MS: ms(30_000),
+  /** How often the worker looks for a new snapshot and applies its poll schedules (WP-858). */
+  SPUR_SCHEDULE_SYNC_MS: ms(5_000),
   /** How often the `s3` inbox twin lists the inbox prefixes (local runtime only). */
   SPUR_S3_INBOX_POLL_MS: ms(2_000),
   /**

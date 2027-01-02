@@ -67,6 +67,15 @@ export interface ScheduleSyncDeps {
   log: LogSink;
 }
 
+export interface ScheduleSyncOptions {
+  /**
+   * Sends every schedule again, also of a version that is on record as applied, and removes those of
+   * inbound channels without a cron, because the store may not hold what the record says (WP-857).
+   * An older version still changes nothing.
+   */
+  reapply?: boolean;
+}
+
 export interface ScheduleSyncResult {
   /** False when a sync of this version or a newer one had already run. */
   applied: boolean;
@@ -90,21 +99,55 @@ const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
   a !== undefined && a.cron === b.cron && a.timezone === b.timezone;
 
 /**
+ * The recorded entry of a schedule whose upsert or removal failed. The store may hold the old
+ * schedule, the new one or none, so this equals no wanted entry: the next sync upserts it again, or
+ * removes it.
+ */
+const UNCERTAIN: Entry = { cron: '', timezone: '' };
+
+const uncertain = (channelIds: readonly string[]): Record<string, Entry> =>
+  Object.fromEntries(channelIds.map((id) => [id, UNCERTAIN]));
+
+const inboundIds = (config: CompiledConfig): string[] =>
+  config.channels.filter((c) => c.direction === 'in').map((c) => c.id);
+
+/**
  * A sync that failed partway (WP-718). `partial` names the schedules it had created, changed or
  * removed before it failed, so a caller that must undo them (the local worker on a shared runtime)
- * knows them. The code is the cause's, or `INTERNAL` when the cause is not a SpurError.
+ * knows them, and `failedChannels` the channels whose schedule failed. The code is the cause's, or `INTERNAL` when the cause is not a SpurError.
  */
 export class ScheduleSyncError extends SpurError {
   readonly partial: ScheduleSyncResult;
+  readonly failedChannels: readonly string[];
 
-  constructor(tenantId: string, partial: ScheduleSyncResult, cause: unknown) {
+  constructor(
+    tenantId: string,
+    partial: ScheduleSyncResult,
+    failedChannels: readonly string[],
+    cause: unknown,
+  ) {
     super(
       isSpurError(cause) ? cause.code : 'INTERNAL',
       isSpurError(cause) ? cause.message : 'The schedule sync failed',
       { cause, details: { tenantId } },
     );
     this.partial = partial;
+    this.failedChannels = failedChannels;
   }
+}
+
+/** The most channel ids in one log line; a scheduler that is down fails all of them. */
+const LOGGED_CHANNELS = 10;
+
+/** Log fields naming the channels whose schedule failed; none when the sync failed elsewhere. */
+export function failedChannelFields(
+  error: unknown,
+): { failedChannels: number; channelIds: string[] } | Record<string, never> {
+  if (!(error instanceof ScheduleSyncError) || error.failedChannels.length === 0) return {};
+  return {
+    failedChannels: error.failedChannels.length,
+    channelIds: error.failedChannels.slice(0, LOGGED_CHANNELS),
+  };
 }
 
 /**
@@ -113,64 +156,91 @@ export class ScheduleSyncError extends SpurError {
  * applied are kept in a state entry, because `ScheduleStore` cannot list them; an older version
  * than the one applied last changes nothing. Safe to repeat and to run in parallel.
  *
- * A failure is thrown as a `ScheduleSyncError` carrying what the sync had done until then.
+ * One schedule that fails does not stop the others, and the version then counts as not applied, so
+ * a later call finishes it. A failure is thrown as a `ScheduleSyncError` carrying what the sync had
+ * done until then.
  */
 export async function syncSchedules(
   deps: ScheduleSyncDeps,
   tenantId: string,
   config: CompiledConfig,
+  options: ScheduleSyncOptions = {},
 ): Promise<ScheduleSyncResult> {
   const result: ScheduleSyncResult = { applied: false, upserted: [], removed: [] };
+  const failures = new Set<string>();
   try {
-    return await syncInto(deps, tenantId, config, result);
+    return await syncInto(deps, tenantId, config, options.reapply === true, result, failures);
   } catch (error) {
     throw new ScheduleSyncError(
       tenantId,
       { applied: false, upserted: [...result.upserted], removed: [...result.removed] },
+      [...failures],
       error,
     );
   }
 }
 
-/** `syncSchedules`, recording into `result` as it goes. */
+/** `syncSchedules`, recording into `result`, and the last attempt's failed channels, as it goes. */
 async function syncInto(
   deps: ScheduleSyncDeps,
   tenantId: string,
   config: CompiledConfig,
+  reapply: boolean,
   result: ScheduleSyncResult,
+  failures: Set<string>,
 ): Promise<ScheduleSyncResult> {
   const { tracking } = deps;
   const wanted = wantedSchedules(config);
+  // What this call has put in the schedule store, once it has written to it.
+  let mine: Record<string, Entry> | undefined;
   for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt++) {
+    failures.clear();
     const entry = await tracking.getState(tenantId, SCHEDULES_STATE_NAMESPACE, SCHEDULES_STATE_KEY);
     const before = entry === null ? undefined : decodeApplied(entry.value);
-    if (before !== undefined && before.version >= config.version) {
-      // Another sync went further. Re-apply what it chose, in case this one wrote over it.
-      if (result.applied) await apply(deps, tenantId, wanted, before.channels, result);
-      return { ...result, applied: false };
-    }
-    await apply(deps, tenantId, before?.channels ?? {}, wanted, result);
-    result.applied = true;
+    const current = before !== undefined && before.version === config.version;
+    const newer =
+      before !== undefined && (before.version > config.version || (current && !reapply));
+    // Another sync went further: re-apply what it chose, in case this one wrote over it.
+    if (newer && mine === undefined) return { ...result, applied: false };
+    const recorded = before?.channels ?? {};
+    const { channels, errors } = newer
+      ? await apply(deps, tenantId, mine ?? {}, recorded, result, failures)
+      : await apply(
+          deps,
+          tenantId,
+          reapply ? uncertain([...Object.keys(recorded), ...inboundIds(config)]) : recorded,
+          wanted,
+          result,
+          failures,
+        );
+    mine = channels;
+    const failed = errors.length > 0;
+    // A sync that failed in part keeps the old version, so it runs again, and records what it did
+    // apply, so the next one repeats only the rest and removes what it no longer wants (WP-858).
+    // It is written even when nothing changed, to find out whether another sync went on meanwhile:
+    // what this one wrote may then be out of date, its re-applying included.
+    const version = failed || newer ? (before?.version ?? 0) : config.version;
+    const value: Applied = { version, channels };
     try {
       await tracking.putState(
         tenantId,
-        {
-          namespace: SCHEDULES_STATE_NAMESPACE,
-          key: SCHEDULES_STATE_KEY,
-          value: { version: config.version, channels: wanted } satisfies Applied,
-        },
+        { namespace: SCHEDULES_STATE_NAMESPACE, key: SCHEDULES_STATE_KEY, value },
         entry?.version ?? null,
       );
-      deps.log.info('schedules.synced', {
-        tenantId,
-        version: config.version,
-        upserted: result.upserted.length,
-        removed: result.removed.length,
-      });
-      return result;
     } catch (error) {
       if (!isSpurError(error) || error.code !== 'CONFLICT') throw error;
+      continue;
     }
+    if (failed) throw errors[0];
+    if (newer) return { ...result, applied: false };
+    result.applied = true;
+    deps.log.info('schedules.synced', {
+      tenantId,
+      version: config.version,
+      upserted: result.upserted.length,
+      removed: result.removed.length,
+    });
+    return result;
   }
   throw new SpurError('CONFLICT', 'The schedules changed during every sync attempt', {
     details: { tenantId, version: config.version },
@@ -183,27 +253,53 @@ function decodeApplied(value: unknown): Applied {
   return parsed.data;
 }
 
-/** Moves the schedule store from `from` to `to`. */
+/**
+ * Moves the schedule store from `from` to `to`. One schedule that fails does not stop the others.
+ * Returns the schedules the store then holds and the errors.
+ */
 async function apply(
   { schedules }: ScheduleSyncDeps,
   tenantId: string,
   from: Record<string, Entry>,
   to: Record<string, Entry>,
   result: ScheduleSyncResult,
-): Promise<void> {
+  failures: Set<string>,
+): Promise<{ channels: Record<string, Entry>; errors: unknown[] }> {
+  const channels = { ...from };
+  const errors: unknown[] = [];
   for (const [channelId, entry] of Object.entries(to)) {
     if (sameEntry(from[channelId], entry)) continue;
-    await schedules.upsert(
-      scheduleIdOf(tenantId, channelId),
-      entry.cron,
-      entry.timezone,
-      scheduleTarget(tenantId, channelId),
-    );
-    if (!result.upserted.includes(channelId)) result.upserted.push(channelId);
+    // Another sync could not apply this one either; its retry will.
+    if (sameEntry(entry, UNCERTAIN)) {
+      channels[channelId] = UNCERTAIN;
+      continue;
+    }
+    try {
+      await schedules.upsert(
+        scheduleIdOf(tenantId, channelId),
+        entry.cron,
+        entry.timezone,
+        scheduleTarget(tenantId, channelId),
+      );
+      channels[channelId] = entry;
+      if (!result.upserted.includes(channelId)) result.upserted.push(channelId);
+    } catch (error) {
+      channels[channelId] = UNCERTAIN;
+      failures.add(channelId);
+      errors.push(error);
+    }
   }
   for (const channelId of Object.keys(from)) {
     if (to[channelId] !== undefined) continue;
-    await schedules.remove(scheduleIdOf(tenantId, channelId));
-    if (!result.removed.includes(channelId)) result.removed.push(channelId);
+    try {
+      await schedules.remove(scheduleIdOf(tenantId, channelId));
+      delete channels[channelId];
+      if (!result.removed.includes(channelId)) result.removed.push(channelId);
+    } catch (error) {
+      channels[channelId] = UNCERTAIN;
+      failures.add(channelId);
+      errors.push(error);
+    }
   }
+  return { channels, errors };
 }

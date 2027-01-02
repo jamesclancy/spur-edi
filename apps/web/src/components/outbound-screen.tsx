@@ -29,6 +29,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PARTNER_FILTER } from './partner-picker';
 import { PayloadDialog } from './payload/payload-viewer';
 import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
@@ -44,7 +45,7 @@ export const OUTBOUND_FILTERS = [
     label: 'Ack state',
     options: optionsOf(['NONE', 'EXPECTED', 'ACCEPTED', 'PARTIAL', 'REJECTED', 'OVERDUE']),
   },
-  { id: 'partnerId', label: 'Partner id' },
+  PARTNER_FILTER,
   { id: 'channelId', label: 'Channel id' },
 ];
 

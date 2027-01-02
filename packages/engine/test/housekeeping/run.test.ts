@@ -61,6 +61,8 @@ describe('every 15 minutes', () => {
       flushNotDue: 0,
       flushUnknown: 0,
       overdue: 1,
+      schedulesSynced: 0,
+      schedulesFailed: 0,
     });
     expect(await read(due)).toMatchObject({ ackState: 'overdue', status: 'ok' });
     expect(await read(notDue)).toMatchObject({ ackState: 'expected' });
@@ -139,6 +141,8 @@ describe('every 15 minutes', () => {
       flushNotDue: 0,
       flushUnknown: 0,
       overdue: 0,
+      schedulesSynced: 0,
+      schedulesFailed: 0,
     });
     expect(sent.map((s) => [s.queue, s.job.artifactId])).toEqual([['process', lost]]);
     const emitted = world.metrics.filter((m) => 'QueuedResent' in m);

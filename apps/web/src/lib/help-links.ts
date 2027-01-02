@@ -96,7 +96,7 @@ export const EXTRA_HELP = {
   newGrammar: { page: 'grammars/index.html', label: 'Getting grammars' },
   edifactImport: {
     page: 'grammars/edifact.html',
-    anchor: 'in-the-browser',
+    anchor: 'step-2-import-the-directory-in-the-console',
     label: 'Importing a UN/EDIFACT directory',
   },
   mcpPayload: {

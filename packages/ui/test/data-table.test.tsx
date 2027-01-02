@@ -124,6 +124,40 @@ describe('REQ-WEB-005 DataTable URL state', () => {
     expect(last(onChange)).toBe('active=false');
   });
 
+  it('WP-856 REQ-WEB-005 a filter with render gets its id, name and URL value, and submits its field', async () => {
+    const onChange = vi.fn();
+    const seen: unknown[] = [];
+    render(
+      <DataTable<Row>
+        caption="Partners"
+        columns={columns}
+        rows={rows}
+        pageInfo={{ hasNextPage: false }}
+        searchParams={new URLSearchParams('partnerId=p1')}
+        onSearchParamsChange={onChange}
+        filters={[
+          {
+            id: 'partnerId',
+            label: 'Partner',
+            render: (field) => {
+              seen.push({ name: field.name, defaultValue: field.defaultValue });
+              return (
+                <>
+                  <input id={field.id} aria-label="ignored" defaultValue="Globex" />
+                  <input type="hidden" name={field.name} value="p2" />
+                </>
+              );
+            },
+          },
+        ]}
+      />,
+    );
+    expect(seen.at(-1)).toEqual({ name: 'partnerId', defaultValue: 'p1' });
+    expect(screen.getByLabelText('Partner').getAttribute('aria-label')).toBe('ignored');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(last(onChange)).toBe('partnerId=p2');
+  });
+
   it('REQ-WEB-005 an empty page says so', () => {
     render(
       <DataTable<Row>

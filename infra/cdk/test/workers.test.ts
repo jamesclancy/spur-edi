@@ -252,7 +252,10 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
           .AssumeRolePolicyDocument,
       );
       expect(trust).toContain('"aws:SourceAccount"');
-      expect(trust).toContain(`:schedule/default/spur-${env}-housekeeping-*`);
+      // WP-855 AC1: Scheduler sends the schedule group's ARN, never the schedule's.
+      expect(trust).toMatch(/"StringEquals":\{[^{]*"aws:SourceArn":/);
+      expect(trust).toContain(':schedule-group/default"');
+      expect(trust).not.toContain(':schedule/');
       expect(target.Arn).toEqual({ 'Fn::GetAtt': [hkId, 'Arn'] });
       const statements = roleStatements(t, target.RoleArn['Fn::GetAtt'][0]);
       expect(statements).toEqual([
@@ -262,6 +265,27 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
         }),
       ]);
     }
+  });
+
+  it('REQ-SEC-011 WP-857 AC5 housekeeping reads only config snapshots and writes only poll schedules', () => {
+    const statements = roleStatements(template(), roleIdOf(fn('housekeeping')));
+    const withAction = (prefix: string) =>
+      statements.filter((s) => asArray(s.Action).some((a) => a.startsWith(prefix)));
+    const objects = withAction('s3:');
+    expect(objects.map((s) => s.Action)).toEqual(['s3:GetObject']);
+    expect(JSON.stringify(objects[0]?.Resource)).toContain('/t/*/config/*');
+    const scheduler = withAction('scheduler:');
+    expect(scheduler.map((s) => asArray(s.Action).sort())).toEqual([
+      ['scheduler:CreateSchedule', 'scheduler:DeleteSchedule', 'scheduler:UpdateSchedule'],
+    ]);
+    expect(JSON.stringify(scheduler[0]?.Resource)).toContain(`:schedule/spur-${env}-polls/*`);
+    expect(withAction('iam:')).toEqual([
+      expect.objectContaining({
+        Action: 'iam:PassRole',
+        Resource: { 'Fn::GetAtt': [roleIdByName('poll-scheduler'), 'Arn'] },
+        Condition: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
+      }),
+    ]);
   });
 
   it('REQ-SEC-011 WP-311 housekeeping queries only GSI2, GSI3 and GSI5 among the indexes', () => {
@@ -286,7 +310,9 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
     const trust = JSON.stringify(role.Properties.AssumeRolePolicyDocument);
     expect(trust).toContain('scheduler.amazonaws.com');
     expect(trust).toContain('"aws:SourceAccount"');
-    expect(trust).toContain(`:schedule/spur-${env}-polls/*`);
+    // WP-855 AC1: Scheduler sends the schedule group's ARN, never the schedule's.
+    expect(trust).toContain(`:schedule-group/spur-${env}-polls"`);
+    expect(trust).not.toContain(':schedule/');
     const ingestId = queueId(t, `spur-${env}-ingest`);
     const statements = roleStatements(t, roleId);
     const sqs = statements.filter((s) => asArray(s.Action).some((a) => a.startsWith('sqs:')));
@@ -488,7 +514,7 @@ describe.each(ENVIRONMENT_NAMES)('workers stack (%s)', (env) => {
       'job-process': engine,
       'job-flush': engine,
       'job-deliver': engine,
-      housekeeping: { decrypt: ['dynamodb', 'sqs'], generate: ['sqs'] },
+      housekeeping: { decrypt: ['dynamodb', 's3', 'sqs'], generate: ['sqs'] },
       indexer: { decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'], generate: ['sqs'] },
       'channel-test': { decrypt: ['secretsmanager'], generate: [] },
       'job-webhook': { decrypt: ['dynamodb', 's3', 'secretsmanager', 'sqs'], generate: ['sqs'] },

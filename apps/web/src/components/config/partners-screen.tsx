@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { ConfigPartnersQuery, Editype } from '../../gql/graphql';
 import { notArchived } from '../../lib/archive';
+import { listHref, PARTNER_RANGE } from '../../lib/artifact-filter';
 import { copyPartner, type PartnerCopy } from '../../lib/config/copy';
 import {
   ConfigMemberPickerQuery,
@@ -400,9 +401,35 @@ export function PartnerItem({
           </Link>
         )}
       </div>
+      <PartnerActivityLinks tenant={tenant} partnerId={props.partner.id} />
       {goLive !== undefined && <GoLiveChecklist checklist={goLive} />}
       <PartnerEditor {...props} />
     </div>
+  );
+}
+
+/**
+ * WP-856: the partner's documents and files, on the list screens filtered to it. Every role,
+ * scoped members included, opens those screens, so every role sees the links.
+ */
+function PartnerActivityLinks({ tenant, partnerId }: { tenant: string; partnerId: string }) {
+  const links = [
+    ['documents', 'View documents'],
+    ['inbound', 'View inbound files'],
+    ['outbound', 'View outbound files'],
+  ] as const;
+  return (
+    <nav aria-label="Partner activity" className="flex flex-wrap gap-4">
+      {links.map(([screen, text]) => (
+        <Link
+          key={screen}
+          className={cn('underline', focusRing)}
+          href={listHref(encodeURIComponent(tenant), screen, { partnerId, range: PARTNER_RANGE })}
+        >
+          {text}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

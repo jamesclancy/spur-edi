@@ -38,7 +38,18 @@ export type { EventRunInput, SubmitInput } from './receive.ts';
 export { REPROCESSED_EVENT_CODE } from './reprocess.ts';
 export { RESENT_EVENT_CODE } from './resend.ts';
 export {
+  clearSchedulesPending,
+  markSchedulesPending,
+  type PendingSchedules,
+  pendingSchedules,
+  retryPendingSchedules,
+  SCHEDULE_SYNC_MAX_MS,
+  type ScheduleRetry,
+  type ScheduleRetryResult,
+} from './schedule-retry.ts';
+export {
   derivedId,
+  failedChannelFields,
   SCHEDULES_STATE_NAMESPACE,
   type ScheduleSyncDeps,
   ScheduleSyncError,

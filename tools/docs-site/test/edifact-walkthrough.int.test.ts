@@ -331,10 +331,10 @@ describe('WP-919 the UN/EDIFACT walkthrough on the local stack', () => {
     // Step 1: the pack, with the page's command.
     const dirs = writeInventedDownload(root);
     const line = 'pnpm --filter @spur/edifact-importer run import -- --source';
-    expect(runImport(commandLine(edifact, 'On the command line', line), dirs).status).toBe(0);
+    expect(runImport(commandLine(edifact, 'Generate a pack', line), dirs).status).toBe(0);
 
     // Step 2: the page's bundle, previewed and applied, then the draft published.
-    const bundleLine = commandLine(edifact, 'From a generated pack', 'node docs/guide/');
+    const bundleLine = commandLine(edifact, 'Bring the grammar into a tenant', 'node docs/guide/');
     expect(runNodeLine(bundleLine, dirs, root).status).toBe(0);
     const bytes = await readFile(join(root, bundleLine.split(/\s+/).at(-1) as string));
     expect(readBundleArchive(bytes).ok).toBe(true);
@@ -399,7 +399,7 @@ describe('WP-919 the UN/EDIFACT walkthrough on the local stack', () => {
     });
     expect(names).toEqual([delivered]);
     const content = await readFile(join(out, delivered), 'utf8');
-    const printed = blocks(edifact, 'Drop the message and follow it', 'json')[0];
+    const printed = blocks(edifact, 'Step 7: drop a message and follow it', 'json')[0];
     expect(content).toBe(printed);
     const expected = await readFile(
       join(GRAMMARS_DIR, 'widget-mapping/cases/widgetco/expected.json'),

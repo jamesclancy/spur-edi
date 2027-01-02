@@ -3,6 +3,7 @@ import type {
   PaletteConfigQuery,
   PalettePartnersQuery,
 } from '../gql/graphql';
+import { listHref, PARTNER_RANGE } from './artifact-filter';
 import { type ConfigItemKind, configItemHref } from './config-paths';
 
 export interface PaletteItem {
@@ -47,6 +48,20 @@ export function partnerItems(tenant: string, data: PalettePartnersQuery): Palett
     group: 'Partners',
     label: `${p.code} · ${p.name}`,
     href: configItemHref(tenant, 'partner', p.id),
+  }));
+}
+
+/** WP-856: "Documents for CODE" for each partner found, opening Documents filtered to it. */
+export function partnerDocumentItems(tenant: string, data: PalettePartnersQuery): PaletteItem[] {
+  return data.partners.edges.map(({ node: p }) => ({
+    key: `partner-documents:${p.id}`,
+    group: 'Partner documents',
+    label: `Documents for ${p.code}`,
+    hint: p.name,
+    href: listHref(encodeURIComponent(tenant), 'documents', {
+      partnerId: p.id,
+      range: PARTNER_RANGE,
+    }),
   }));
 }
 

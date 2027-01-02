@@ -40,6 +40,11 @@ An inbound channel brings files into Spur. It gets them in one of two ways:
   `http-in` and `as2` are pushed. Under runtime `aws`, objects that land in a channel's inbox
   prefix of the deployment bucket are received by an S3 event as soon as they are written.
 
+A schedule has five fields: minute, hour, day of month, month and day of week. `*/5 * * * *` polls
+every five minutes. Spur refuses a schedule it cannot run when you save the channel or import a
+bundle. Local runtimes also take a seconds field before the other five. Under runtime `aws` there is
+no seconds field, and a schedule may restrict the day of month or the day of week, not both.
+
 An outbound channel sends the files a route produces. Types that can write under a temporary name
 first (`sftp`, `ftp`, `ftps`, `s3`, `localdir`) upload to `.<name>.spur-tmp` and rename the file
 when it is complete, so a partner never reads half a file. The others send each file in one step.

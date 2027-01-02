@@ -11,6 +11,7 @@ import {
   parseStaleQueuedSeconds,
   type RetentionProbe,
   runHousekeeping,
+  type ScheduleRetry,
 } from '@spur/engine';
 import type { Clock } from '@spur/ports';
 import { z } from 'zod';
@@ -28,6 +29,8 @@ export interface HousekeepingOptions {
    * `aws` Lambda entry (`buildHousekeeping`) cannot.
    */
   staleQueuedSeconds?: number;
+  /** Finishes poll schedule syncs that failed (WP-857); the `aws` Lambda entry sets it. */
+  scheduleRetry?: ScheduleRetry;
 }
 
 /** The housekeeping job over the worker's adapters (section 4 Lambda `housekeeping`). */
@@ -36,7 +39,7 @@ export function createHousekeeping(
   options: HousekeepingOptions,
 ): Housekeeping {
   const { tracking, queue, clock } = adapters;
-  const { log, metrics, retentionProbes } = options;
+  const { log, metrics, retentionProbes, scheduleRetry } = options;
   const staleQueuedSeconds =
     options.staleQueuedSeconds === undefined
       ? undefined
@@ -51,6 +54,7 @@ export function createHousekeeping(
         metrics: createMetrics(metrics, clock),
         ...(retentionProbes === undefined ? {} : { retentionProbes }),
         ...(staleQueuedSeconds === undefined ? {} : { staleQueuedSeconds }),
+        ...(scheduleRetry === undefined ? {} : { scheduleRetry }),
       },
       kind,
     );

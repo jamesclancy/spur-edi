@@ -27,6 +27,7 @@ import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
 import type { Queue, QueueProps } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import { DEFAULT_SCHEDULE_GROUP, schedulerPrincipal } from '../constructs/scheduler-principal.ts';
 import {
   type FunctionSize,
   SpurFunction,
@@ -252,7 +253,7 @@ export class WorkersStack extends SpurStack {
     this.pollSchedulerRole = this.schedulerRole(
       'PollSchedulerRole',
       `spur-${env}-poll-scheduler`,
-      `schedule/spur-${env}-polls/*`,
+      `spur-${env}-polls`,
     );
     this.pollSchedulerRole.addToPrincipalPolicy(
       new PolicyStatement({
@@ -389,12 +390,15 @@ export class WorkersStack extends SpurStack {
     // Housekeeping: the table through GSI2, GSI3 and GSI5, and re-sends to every queue.
     const housekeeping = functions.housekeeping;
     this.grantTable(housekeeping.role, HOUSEKEEPING_INDEXES);
-    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb'], generate: ['sqs'] });
+    // WP-857: it reads config snapshots to finish poll schedule syncs, hence `s3`.
+    this.grantKey(housekeeping.role, { decrypt: ['sqs', 'dynamodb', 's3'], generate: ['sqs'] });
+    this.grantSnapshotRead(housekeeping.role);
+    this.grantPollSchedules(housekeeping.role);
     for (const name of JOB_QUEUES) this.grantSend(housekeeping.role, queues[name]);
     const housekeepingScheduler = this.schedulerRole(
       'HousekeepingSchedulerRole',
       `spur-${env}-housekeeping-scheduler`,
-      `schedule/default/spur-${env}-housekeeping-*`,
+      DEFAULT_SCHEDULE_GROUP,
     );
     housekeepingScheduler.addToPrincipalPolicy(
       new PolicyStatement({
@@ -687,18 +691,11 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  /** A role EventBridge Scheduler assumes only for this account's schedules matching `schedules`. */
-  private schedulerRole(id: string, roleName: string, schedules: string): Role {
+  /** A role EventBridge Scheduler assumes only for this account's schedules in `groupName`. */
+  private schedulerRole(id: string, roleName: string, groupName: string): Role {
     return new Role(this, id, {
       roleName,
-      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: {
-          StringEquals: { 'aws:SourceAccount': this.account },
-          ArnLike: {
-            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:${schedules}`,
-          },
-        },
-      }),
+      assumedBy: schedulerPrincipal(this, groupName),
     });
   }
 
@@ -721,6 +718,42 @@ export class WorkersStack extends SpurStack {
         effect: Effect.ALLOW,
         actions: OBJECT_ACTIONS,
         resources: [`${this.bucketArn}/t/*`],
+      }),
+    );
+  }
+
+  /** Config snapshots (`t/<tenantId>/config/`), read only (WP-857). */
+  private grantSnapshotRead(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject'],
+        resources: [`${this.bucketArn}/t/*/config/*`],
+      }),
+    );
+  }
+
+  /** Q-289: poll schedules in the poll group only, sent with the poll scheduler role only. */
+  grantPollSchedules(role: IRole): void {
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [
+          'scheduler:CreateSchedule',
+          'scheduler:UpdateSchedule',
+          'scheduler:DeleteSchedule',
+        ],
+        resources: [
+          `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:schedule/spur-${this.config.envName}-polls/*`,
+        ],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['iam:PassRole'],
+        resources: [this.pollSchedulerRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
       }),
     );
   }

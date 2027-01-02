@@ -31,6 +31,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PARTNER_FILTER } from './partner-picker';
 import { PayloadViewer } from './payload/payload-viewer';
 import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
@@ -42,7 +43,7 @@ export const DOCUMENT_FILTERS = [
   { id: 'stage', label: 'Stage', options: optionsOf(['PARSED', 'TRANSLATED']) },
   { id: 'messageType', label: 'Message type' },
   { id: 'businessRef', label: 'Business reference' },
-  { id: 'partnerId', label: 'Partner id' },
+  PARTNER_FILTER,
 ];
 
 const nameOf = (r: Pick<ArtifactRow, 'id' | 'businessRef' | 'messageType'>) =>
