@@ -242,6 +242,30 @@ describe('WP-718 partial schedule sync', () => {
     );
   });
 
+  it('REQ-CH-002 WP-858 AC3 a schedule whose removal failed is set again when it is wanted again', async () => {
+    const world = await scheduledWorld();
+    const config = await world.adapters.configSnapshots.current(TENANT);
+    const { schedules } = world;
+    const deps = { schedules, tracking: world.adapters.tracking, log: world.deps.log };
+    const remove = schedules.remove.bind(schedules);
+    // The schedule is gone, but the answer is lost.
+    vi.spyOn(schedules, 'remove').mockImplementationOnce(async (id) => {
+      await remove(id);
+      throw new Error('no answer');
+    });
+    await expect(
+      syncSchedules(deps, TENANT, {
+        ...config,
+        version: config.version + 1,
+        channels: config.channels.filter((c) => c.id !== CHANNEL),
+      }),
+    ).rejects.toBeInstanceOf(ScheduleSyncError);
+    await syncSchedules(deps, TENANT, { ...config, version: config.version + 2 });
+    expect(schedules.list()).toMatchObject([
+      { id: scheduleIdOf(TENANT, CHANNEL), cron: '*/5 * * * *' },
+    ]);
+  });
+
   it('REQ-CH-002 WP-858 AC3 a schedule whose change failed is set again when the change is undone', async () => {
     const world = await scheduledWorld();
     const before = await world.adapters.configSnapshots.current(TENANT);

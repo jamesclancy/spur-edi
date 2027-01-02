@@ -90,7 +90,7 @@ const sameEntry = (a: Entry | undefined, b: Entry): boolean =>
   a !== undefined && a.cron === b.cron && a.timezone === b.timezone;
 
 /**
- * The recorded entry of a schedule whose upsert failed. The store may hold the old schedule, the new
+ * The recorded entry of a schedule whose upsert or removal failed. The store may hold the old schedule, the new
  * one or none, so this equals no wanted entry: the next sync upserts it again, or removes it.
  */
 const UNCERTAIN: Entry = { cron: '', timezone: '' };
@@ -248,6 +248,7 @@ async function apply(
       delete channels[channelId];
       if (!result.removed.includes(channelId)) result.removed.push(channelId);
     } catch (error) {
+      channels[channelId] = UNCERTAIN;
       errors.push(error);
     }
   }

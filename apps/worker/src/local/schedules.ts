@@ -54,7 +54,10 @@ export async function startLocalSchedules(options: LocalScheduleOptions): Promis
     try {
       const config = await adapters.configSnapshots.current(tenantId);
       version = config.version;
-      if (applied.get(tenantId) === version) return;
+      if (applied.get(tenantId) === version) {
+        failures.delete(tenantId);
+        return;
+      }
       record(tenantId, await syncSchedules(deps, tenantId, config));
       applied.set(tenantId, version);
       failures.delete(tenantId);

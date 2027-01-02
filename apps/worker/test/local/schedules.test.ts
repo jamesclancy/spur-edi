@@ -301,6 +301,52 @@ describe('startLocalWorker follows the snapshots (WP-858)', () => {
     await until(() => store.list().length === 1);
   });
 
+  it('REQ-CH-002 WP-858 AC2 an outage that comes back after a recovery is logged again', async () => {
+    const setup = await pollOnlySetup();
+    setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
+    const runtime = await memoryRuntime(setup);
+    const { log, lines } = recordingLog();
+    await startDemoWorker(setup, { runtime, log });
+    const { configSnapshots } = runtime.adapters;
+    const failed = () => lines.filter((l) => l.message === 'worker.schedules_failed').length;
+    for (const outage of [1, 2]) {
+      const current = vi
+        .spyOn(configSnapshots, 'current')
+        .mockRejectedValue(new Error('snapshot down'));
+      await until(() => failed() === outage);
+      current.mockRestore();
+      const healthy = vi.spyOn(configSnapshots, 'current');
+      await until(() => healthy.mock.calls.length >= 2);
+      healthy.mockRestore();
+    }
+  });
+
+  it('REQ-CH-002 WP-858 AC4 stop() waits for a check in flight and removes what it added', async () => {
+    const setup = await pollOnlySetup();
+    setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
+    const runtime = await memoryRuntime(setup);
+    const { adapters } = runtime;
+    const store = cronStore(adapters);
+    const upsert = store.upsert.bind(store);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.spyOn(store, 'upsert').mockImplementation(async (...args) => {
+      await held;
+      return upsert(...args);
+    });
+    const worker = await startDemoWorker(setup, { runtime });
+    await adapters.configSnapshots.publish(TENANT, polledConfig(setup, adapters, '*/1 * * * *'));
+    await until(() => spy.mock.calls.length === 1);
+    const stopping = worker.stop();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    await stopping;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(crons(adapters)).toEqual([]);
+  });
+
   it('REQ-CH-002 WP-858 AC4 stop() removes schedules added while it ran and follows no more', async () => {
     const setup = await pollOnlySetup();
     setup.env.SPUR_SCHEDULE_SYNC_MS = '20';
