@@ -211,31 +211,39 @@
       "route": "/t/{tenant}/config/routes",
       "theme": "light",
       "viewport": {
-        "width": 1024,
-        "height": 640
+        "width": 1280,
+        "height": 800
       },
       "role": "admin",
       "kitVersion": "1",
-      "commit": "22850cc114c4dd2cafdc0bd1ca7fbc201db8fc10",
-      "capturedAt": "2027-01-01T16:57:55.099Z",
-      "bytes": 917379,
-      "sha256": "06af7406d75a82f16c61ab7febe13c2346860f265fee363b29268790e108790e",
+      "commit": "dd566f20a270ef30580520cb2698fb6c47d93f8a",
+      "capturedAt": "2027-01-02T17:17:39.532Z",
+      "bytes": 2306811,
+      "sha256": "de1f2f540d5914b6131bafe2938cc9345c622012e5a7240c19209c514b8aa732",
       "file": "clips/build-route.webm",
-      "durationMs": 5520,
+      "durationMs": 43920,
       "codec": "V_VP9",
       "audio": "none",
       "poster": {
         "file": "clips/build-route-poster.png",
-        "bytes": 101464,
-        "sha256": "2134db6d9b29ad70c6c219eaf67b380f7adcd61ae730f7b4bcab2bf2514f8d36"
+        "bytes": 148188,
+        "sha256": "17bd37164491ed1b89bc7243b95e6ebb13e6dc6c6cd7da5572ffa934f03b12ae"
       },
-      "caption": "Filling in a new route.",
+      "captions": {
+        "file": "captions/build-route.yaml",
+        "sha256": "f9867754e82dbce538e1459bfa8c4bacf05c0b03cb56b8df3f6c1c40e73e6ba6"
+      },
+      "tools": {
+        "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2"
+      },
+      "caption": "A route that turns a partner's CSV orders into JSON.",
       "steps": [
-        "Open the Routes list and select New route.",
-        "Enter a code and a name.",
-        "Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners.",
-        "Add an outbound leg with the kit JSON outbound channel.",
-        "Close the form without saving."
+        "Say a partner sends orders as CSV, but your order system only takes JSON.",
+        "Give it a code and a name you'll recognize later.",
+        "The inbound leg is where files come in.",
+        "Results go out on the outbound leg, through the kit's JSON channel.",
+        "If they add a second channel later, add another leg.",
+        "Once it's saved, it runs on the channel's schedule, or as soon as a file lands."
       ]
     },
     {
@@ -243,35 +251,44 @@
       "route": "/t/{tenant}/config/mappings",
       "theme": "light",
       "viewport": {
-        "width": 1024,
-        "height": 640
+        "width": 1280,
+        "height": 800
       },
       "role": "admin",
       "kitVersion": "1",
-      "commit": "22850cc114c4dd2cafdc0bd1ca7fbc201db8fc10",
-      "capturedAt": "2027-01-01T16:57:55.099Z",
-      "bytes": 661070,
-      "sha256": "62dab0b379f2618109cc67b8fbbdfaf26ae7c09e3e824772e6e5b05c6c8318c4",
+      "commit": "dd566f20a270ef30580520cb2698fb6c47d93f8a",
+      "capturedAt": "2027-01-02T17:17:39.532Z",
+      "bytes": 2492835,
+      "sha256": "7d5abc5660c46de2baf8a73eff4d23e2440d862cb195f54c96bed2c4b06d2403",
       "file": "clips/edit-mapping.webm",
-      "durationMs": 6600,
+      "durationMs": 46240,
       "codec": "V_VP9",
       "audio": "none",
       "poster": {
         "file": "clips/edit-mapping-poster.png",
-        "bytes": 102974,
-        "sha256": "50980a3296fe37fdf3bfee9c42af1d13bf225d68431b984cdbc92bf90929a98c"
+        "bytes": 111415,
+        "sha256": "b64043afe1c5d07d2e903564e3e0ba5a1a6b299f04c95114a0fe3f556e61fd42"
       },
-      "caption": "Opening a mapping in the visual mapper.",
+      "captions": {
+        "file": "captions/edit-mapping.yaml",
+        "sha256": "4e2948286b33b9a89e1dd667437a225a9cf669f104cbd5b4cab99ea962fe5d34"
+      },
+      "tools": {
+        "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2"
+      },
+      "caption": "One mapping, read as code and as a graph.",
       "steps": [
-        "Open the Mappings list.",
-        "Open the kit mapping KIT-CSV-TO-JSON.",
-        "Switch to the Visual tab.",
-        "Move from node to node on the canvas with the arrow keys."
+        "No two partners lay out an order the same way.",
+        "This one takes a kit CSV order and writes JSON.",
+        "If TypeScript isn't your thing, the Visual tab draws the same script as numbered steps.",
+        "They run in the order they're numbered.",
+        "All of it works from the keyboard, too.",
+        "Change something here and it's written back into the script."
       ]
     },
     {
       "id": "track-document",
-      "route": "/t/{tenant}/inbound",
+      "route": "/t/{tenant}/documents",
       "theme": "light",
       "viewport": {
         "width": 1280,
@@ -279,24 +296,34 @@
       },
       "role": "admin",
       "kitVersion": "1",
-      "commit": "22850cc114c4dd2cafdc0bd1ca7fbc201db8fc10",
-      "capturedAt": "2027-01-01T16:57:55.099Z",
-      "bytes": 665109,
-      "sha256": "2281db819e7355e06dd304e5dbb31df0d23e971c34fbc66b28441ed2335315cd",
+      "commit": "dd566f20a270ef30580520cb2698fb6c47d93f8a",
+      "capturedAt": "2027-01-02T17:17:39.532Z",
+      "bytes": 2280823,
+      "sha256": "ade2000fbeb949cdbb2f31a81a19dcc59a3327a01de7eb58b4e258a4a89e6d46",
       "file": "clips/track-document.webm",
-      "durationMs": 3080,
+      "durationMs": 46000,
       "codec": "V_VP9",
       "audio": "none",
       "poster": {
         "file": "clips/track-document-poster.png",
-        "bytes": 132177,
-        "sha256": "3606eb7567000095e63ee9c4650d9461fa12fd22a3c7dbb669c08c7285e1239b"
+        "bytes": 150890,
+        "sha256": "c02524d45c1fcb4e2927c24f1fef96c1d14cef5e0ca2ef158c105cf26f4e5c03"
       },
-      "caption": "Tracking a kit file from Inbound to its trace.",
+      "captions": {
+        "file": "captions/track-document.yaml",
+        "sha256": "4cb77f9464b45c0cf3f7b38a3347a4b581bdcd69ed5e551c11b7f20a726ac284"
+      },
+      "tools": {
+        "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2"
+      },
+      "caption": "Checking a partner's order against the file they sent.",
       "steps": [
-        "Open the Inbound list.",
-        "Open the trace of the kit file kit-orders.csv.",
-        "Read the lineage from the received file to the delivered files."
+        "Kit North Buyer's on the phone.",
+        "Search for them by name.",
+        "Open its trace, from the file that came in to the file that went out.",
+        "Here's the file they sent, untouched.",
+        "And what Spur delivered?",
+        "The mistake's in their order."
       ]
     }
   ]

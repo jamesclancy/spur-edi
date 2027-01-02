@@ -1,9 +1,10 @@
 /**
  * The landing page's size budget (WP-1001 deliverable 6). One constant, from the spec owner's
- * decision on Q-1162, including the clip budget confirmed on 2026-12-31. Every limit is "under":
- * a file exactly at a limit is over it. Sizes are in bytes, with 1 KB = 1,000 bytes.
+ * decision on Q-1162; the clip limits are CR-178 section 1's for captioned walkthroughs (at most 4, each
+ * under 90 s and 6 MB, under 18 MB together). Every limit is "under": a file exactly at a limit is
+ * over it. Sizes are in bytes, with 1 KB = 1,000 bytes.
  */
-// SPEC-Q-1162
+// SPEC-Q-1162 (clip limits changed by CR-178)
 export const LANDING_BUDGET = {
   htmlBytes: 60_000,
   cssBytes: 20_000,
@@ -11,9 +12,9 @@ export const LANDING_BUDGET = {
   stillsPerThemeBytes: 2_000_000,
   stillsPerTheme: 12,
   clips: 4,
-  clipBytes: 1_500_000,
-  clipMs: 20_000,
-  clipsTotalBytes: 5_000_000,
+  clipBytes: 6_000_000,
+  clipMs: 90_000,
+  clipsTotalBytes: 18_000_000,
 } as const;
 
 export type Theme = 'light' | 'dark';

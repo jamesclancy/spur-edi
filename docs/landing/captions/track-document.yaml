@@ -1,0 +1,28 @@
+# The captions of the track-document clip: each line is burned into the picture while its step happens on
+# screen, and its first sentence is the step's text. Every sentence needs an entry in
+# ../claims.yaml. After an edit, rerun pnpm landing:clips (README.md).
+clip: track-document
+lines:
+  - step: partner-calls
+    text: Kit North Buyer's on the phone. They ordered four of an item, and forty are about to ship.
+    focus: documents-list
+    pauseAfterMs: 2200
+  - step: search-partner
+    text: Search for them by name. Their newest order's right at the top.
+    focus: partner-picker
+    pauseAfterMs: 2600
+  - step: open-trace
+    text: Open its trace, from the file that came in to the file that went out.
+    focus: lineage-graph
+    pauseAfterMs: 2600
+  - step: input
+    text: "Here's the file they sent, untouched. Look at the quantity: forty."
+    focus: input-payload
+    pauseAfterMs: 3300
+  - step: output
+    text: And what Spur delivered? Forty. It did what the file said.
+    focus: output-payload
+    pauseAfterMs: 3300
+  - step: wrap-up
+    text: The mistake's in their order. Download their file and send it back.
+    focus: screen

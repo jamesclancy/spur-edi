@@ -1,0 +1,21 @@
+claims:
+  - id: open-list
+    text: We open the route list.
+    backing:
+      - guide: concepts.md#routes
+  - id: two-routes
+    text: It shows two invented routes.
+    backing:
+      - guide: concepts.md#routes
+  - id: new-route
+    text: We choose New route, and the form opens.
+    backing:
+      - guide: concepts.md#routes
+  - id: fill-in
+    text: We fill in a code and a name.
+    backing:
+      - guide: concepts.md#routes
+  - id: save
+    text: We save the route.
+    backing:
+      - guide: concepts.md#routes

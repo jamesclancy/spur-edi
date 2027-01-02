@@ -17,6 +17,8 @@ export const LANDING_RULES = `.landing-header { display: flex; flex-wrap: wrap; 
 .landing figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.5rem; }
 .landing video:focus-visible, .landing video:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .clip-steps { margin: 0.5rem 0 0; }
+.clip-transcript { margin: 0.5rem 0 0; }
+.clip-transcript summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .clip .clip-poster { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .landing .clip video { display: none; }
@@ -44,6 +46,8 @@ export interface RenderedClip {
   size: Size;
   caption: string;
   steps: string[];
+  /** The caption lines, shown as the transcript (WP-1006). */
+  transcript: string[];
 }
 
 export interface RenderedDiagram {
@@ -95,6 +99,9 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
       const file = `assets/${escapeHtml(block.file)}`;
       const poster = `assets/${escapeHtml(block.poster)}`;
       const steps = block.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('\n');
+      const transcript = block.transcript.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n');
+      // WP-1006 (SPEC-Q-1273): silent, with the captions burned into the picture, and the same text
+      // under the clip as a transcript; still no autoplay, no loop and no bytes before play.
       return `<figure class="clip">
 <video controls muted playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
 <source src="${file}" type="video/webm">
@@ -105,6 +112,10 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
 <ol class="clip-steps" id="${id}">
 ${steps}
 </ol>
+<details class="clip-transcript">
+<summary>Transcript: ${escapeHtml(block.caption)}</summary>
+${transcript}
+</details>
 </figure>
 `;
     }

@@ -161,10 +161,13 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
   return info;
 }
 
-/** The codecs a landing clip may use (Q-1161: what Playwright records). */
-export const CLIP_CODECS = ['V_VP8', 'V_VP9'];
+/**
+ * The codec a landing clip uses: VP9, encoded from the recording by the capture (CR-178 section 2,
+ * SPEC-Q-1260: WebM only). The clips are silent, with their captions burned in (SPEC-Q-1273).
+ */
+export const CLIP_CODECS = ['V_VP9'];
 
-/** Problems with a clip: not WebM, an audio track, a codec other than VP8 or VP9, no duration. */
+/** Problems with a clip: not WebM, an audio track, a codec other than VP9, no duration. */
 export function clipProblems(file: string, info: WebmInfo | { error: string }): string[] {
   if ('error' in info) return [`${file}: not a WebM file: ${info.error}`];
   const problems: string[] = [];
@@ -179,7 +182,7 @@ export function clipProblems(file: string, info: WebmInfo | { error: string }): 
         `${file}: has an audio track (${track.codec || 'unknown codec'}); clips are silent`,
       );
     } else if (track.type === 1 && !CLIP_CODECS.includes(track.codec)) {
-      problems.push(`${file}: video codec ${track.codec || '(none)'} is not VP8 or VP9`);
+      problems.push(`${file}: video codec ${track.codec || '(none)'} is not VP9`);
     } else if (track.type !== 1) {
       problems.push(
         `${file}: has a track of type ${track.type}; a clip holds one video track only`,

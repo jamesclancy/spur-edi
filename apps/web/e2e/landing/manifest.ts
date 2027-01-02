@@ -24,15 +24,11 @@ import {
   type Viewport,
 } from './shot-list.ts';
 
-/**
- * The clip's video codec as the file names it. Q-1161 expected VP8; the Playwright in use records
- * VP9, which the landing build accepts too (WP-1001 CLIP_CODECS), so the manifest records what the
- * file holds.
- */
-export function clipCodec(bytes: Buffer): string {
+/** A clip's video track as the file names it, for the manifest. */
+export function clipTrack(bytes: Buffer, type: 1) {
   const info = readWebm(bytes);
-  if ('error' in info) return '';
-  return info.tracks.find((t) => t.type === 1)?.codec ?? '';
+  if ('error' in info) return undefined;
+  return info.tracks.find((t) => t.type === type);
 }
 
 export interface CapturedImage {
@@ -45,6 +41,9 @@ export interface CapturedClip {
   id: string;
   video: Buffer;
   poster: Buffer;
+  /** WP-1006: the captions file burned into the clip, relative to docs/landing, and its hash. */
+  captions: { file: string; sha256: string };
+  tools: { ffmpeg: string };
 }
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
@@ -69,8 +68,8 @@ export function stillProblems(file: string, bytes: Buffer, viewport: Viewport): 
 }
 
 /**
- * A clip's problems: not a silent VP8 or VP9 WebM, 20 seconds or longer, 1.5 MB or larger, or carrying
- * metadata beyond the encoder's defaults. Returns the duration when the file has one.
+ * A clip's problems: not one VP9 and one Opus track, 90 seconds or longer, 6 MB or larger, or
+ * carrying metadata beyond the encoder's defaults (CR-178). Returns the duration when known.
  */
 export function capturedClipProblems(
   file: string,
@@ -187,13 +186,15 @@ export function buildManifest(input: ManifestInput): ShotsManifest {
         bytes: captured.video.length,
         sha256: sha256(captured.video),
         durationMs,
-        codec: clipCodec(captured.video),
+        codec: clipTrack(captured.video, 1)?.codec ?? '',
         audio: 'none' as const,
         poster: {
           file: posterFile(clip.id),
           bytes: captured.poster.length,
           sha256: sha256(captured.poster),
         },
+        captions: { ...captured.captions },
+        tools: { ...captured.tools },
         caption: clip.caption,
         steps: [...clip.steps],
       };

@@ -74,6 +74,7 @@ const float64 = (value: number) => {
 
 export interface WebmOptions {
   docType?: string;
+  /** The video codec; V_VP9, what the capture encodes (WP-1006), when undefined. */
   codec?: string;
   audio?: boolean;
   /** Duration written in the Info element, in milliseconds; omitted when undefined. */
@@ -135,7 +136,7 @@ export function webm(options: WebmOptions = {}): Buffer {
   const tracks = el(
     0x1654ae6b,
     Buffer.concat([
-      track(1, 1, options.codec ?? 'V_VP8'),
+      track(1, 1, options.codec ?? 'V_VP9'),
       ...(options.audio === true ? [track(2, 2, 'A_OPUS')] : []),
     ]),
   );

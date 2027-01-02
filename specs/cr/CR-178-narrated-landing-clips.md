@@ -14,8 +14,43 @@ do not change.
 Spec refs: REQ-WEB-007, REQ-WEB-018 to REQ-WEB-021; section 17 PR gate 5 (license allowlist) and
 G9; section 18 P10 (WP-1001 to WP-1005, WP-1002b); Q-1092, Q-1095, Q-1123, Q-1160 to Q-1163;
 ADR-009, ADR-012; WP-1001, WP-1002, WP-1002b, WP-1004
-Questions raised: Q-1257 (answered), Q-1258, Q-1259, Q-1260.
+Questions raised: Q-1257 (answered), Q-1258 (moot), Q-1259, Q-1260, Q-1261 (moot), Q-1273
+(answered: amended, see below).
 Work package: WP-1006 (`specs/wp/WP-1006-narrated-landing-clips.md`).
+
+## Amendment (2027-01-02, Q-1273): silent clips with captions burned in
+
+After hearing the narrated clips, the spec owner decided on 2027-01-02 to drop the narration audio
+and the text-to-speech voice (Q-1273). The clips stay scripted, zoomed, captioned walkthroughs from
+`pnpm landing:clips`, but they are silent, with their captions burned into the picture. Where this
+amendment and the sections below differ, the amendment wins:
+
+- **Section 1, length and size:** each clip is 30 to 90 seconds (the 45-second minimum was set for
+  narration). The size budget stands: at most 4 clips, each under 6 MB, under 18 MB in total.
+- **Section 2, format:** WebM with one VP9 video track and no audio track. FFmpeg (Q-1257) encodes
+  the picture and burns in the captions; there is no voice mix and no loudness target.
+- **Section 3, captions and text alternatives:** the captions are burned into the picture as a
+  lower-third box, one sentence at a time, at most two rows of 50 characters, white on near-black
+  so they read over either console theme. There is no WebVTT track. The transcript under each clip
+  and the steps in its text alternative stay.
+- **Section 4, behaviour:** the `<video>` is `muted` again; still no autoplay, no loop and no
+  bytes before play, and the poster under reduced motion.
+- **Section 6, narration source:** the source is `docs/landing/captions/<clip>.yaml`, lines with
+  `step`, `text`, `focus` and an optional pause; there is no voice field and no lexicon. Each line
+  stays on screen for its reading time, its length at 15 characters a second, at least 2 and at
+  most 8 seconds, plus its pause, from its step's start until the next line starts. The wording,
+  invented-data and claims checks apply unchanged.
+- **Section 8, tests and G9:** the clip check refuses any audio track; the caption overlay is
+  checked in the capture's own tests (every line covered from its start to the next, the box
+  limits, the text word for word). G9 item (4) reads "clips are muted, never autoplay, have their
+  captions in the picture, a transcript and the steps".
+- **Section 9, dependencies:** no voice runtime, model or lexicon. `tools/landing-voice`,
+  `onnxruntime-web` and its lockfile entries, the Kokoro and Piper pins and downloads and the
+  CMUdict conversion are gone, so no new dependency enters the lockfile. FFmpeg stays a local
+  system tool. Q-1258 and Q-1261 are moot.
+- **Section 10, spec text:** replaced by the amended REQ-WEB-020 in section 14.
+
+Q-1259 (clips as static files) and Q-1260 (WebM only) stand as decided.
 
 ## Problem
 
@@ -359,9 +394,12 @@ Partly decided by the spec owner on 2027-01-01:
 - **Size:** WP-1006 may be one PR of up to about 2,300 changed lines, not counting committed clips,
   captions and the lockfile.
 
-Still open, for review in the pull request: Q-1258, Q-1259, Q-1260 and the extra install size of
-`onnxruntime-web`. Merging the pull request approves the CR with the readings of those questions
-unless the spec owner answers them differently.
+Amended by the spec owner on 2027-01-02 (Q-1273): the voice and the narration audio are dropped
+and the clips are silent with burned-in captions; see "Amendment" at the top. The voice decision
+above no longer applies.
+
+Still open, for review in the pull request: Q-1259 and Q-1260. Merging the pull request approves
+the CR with the readings of those questions unless the spec owner answers them differently.
 
 ## Sources consulted
 

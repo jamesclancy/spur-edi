@@ -1,0 +1,28 @@
+# The captions of the edit-mapping clip: each line is burned into the picture while its step happens on
+# screen, and its first sentence is the step's text. Every sentence needs an entry in
+# ../claims.yaml. After an edit, rerun pnpm landing:clips (README.md).
+clip: edit-mapping
+lines:
+  - step: open-list
+    text: No two partners lay out an order the same way. A mapping is the TypeScript script that turns theirs into yours.
+    focus: mappings-list
+    pauseAfterMs: 1900
+  - step: open-mapping
+    text: This one takes a kit CSV order and writes JSON.
+    focus: mapping-studio-head
+    pauseAfterMs: 1900
+  - step: visual-tab
+    text: If TypeScript isn't your thing, the Visual tab draws the same script as numbered steps.
+    focus: mapping-canvas
+    pauseAfterMs: 1900
+  - step: canvas
+    text: "They run in the order they're numbered. Read nodes pull fields from the input; target nodes fill in the output."
+    focus: mapping-canvas
+    pauseAfterMs: 1800
+  - step: keyboard
+    text: All of it works from the keyboard, too.
+    focus: mapping-canvas
+    pauseAfterMs: 1800
+  - step: wrap-up
+    text: Change something here and it's written back into the script. The graph itself is never saved.
+    focus: screen

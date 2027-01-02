@@ -62,8 +62,11 @@ describe('WP-1004 the landing page served under /welcome', () => {
     const build = buildLanding(join(root, 'docs/landing'), guide.index.pages);
     expect(build.problems).toEqual([]);
     writeLanding(build, out);
-    // The build's own file list is build output, not a page asset, so it is not served.
-    const served = listFiles(out).filter((name) => name !== 'manifest.json');
+    // The build's own file list is build output, not a page asset, so it is not served. WP-1006:
+    // nor are the clips, which are served as static files from public/ (Q-1259).
+    const served = listFiles(out).filter(
+      (name) => name !== 'manifest.json' && !name.endsWith('.webm'),
+    );
     expect(Object.keys(site.files).sort()).toEqual(served);
     for (const name of served) {
       const res = await get(name.split('/'));
@@ -71,6 +74,17 @@ describe('WP-1004 the landing page served under /welcome', () => {
       expect((await bytes(res)).equals(readFileSync(join(out, name))), name).toBe(true);
     }
     expect((await get(['manifest.json'])).status).toBe(404);
+  });
+
+  it('REQ-WEB-020 WP-1006 AC9 Q-1259 the generated landing-site.json holds no WebM; the clips are in public/', () => {
+    expect(Object.keys(site.files).filter((name) => name.endsWith('.webm'))).toEqual([]);
+    const build = buildLanding(join(root, 'docs/landing'), guide.index.pages);
+    const clips = [...build.files.keys()].filter((name) => name.endsWith('.webm')).sort();
+    expect(clips.length).toBeGreaterThan(0);
+    for (const name of clips)
+      expect(name).toMatch(/^assets\/clips\/[a-z0-9-]+\.[0-9a-f]{12}\.webm$/);
+    const copied = listFiles(join(root, 'apps/web/public/welcome')).map((name) => name);
+    expect(copied).toEqual(clips);
   });
 
   it('WP-1004 AC2 the page, stylesheet and diagram are served with their types', async () => {
@@ -130,10 +144,14 @@ describe('WP-1004 AC7 clips are video/webm with byte ranges', () => {
   const files = decodeLandingFiles(
     Object.fromEntries([...fixture.files].map(([name, b]) => [name, b.toString('base64')])),
   );
-  const clip = fixture.files.get('assets/route-clip.webm') ?? Buffer.alloc(0);
+  // Q-1259: the build writes the clip under a content-hashed name.
+  const clipName =
+    [...fixture.files.keys()].find((name) =>
+      /^assets\/route-clip\.[0-9a-f]{12}\.webm$/.test(name),
+    ) ?? 'assets/route-clip.webm';
+  const clip = fixture.files.get(clipName) ?? Buffer.alloc(0);
   const size = clip.length;
-  const ask = (range: string | null) =>
-    landingResponse(['assets', 'route-clip.webm'], files, range);
+  const ask = (range: string | null) => landingResponse(clipName.split('/'), files, range);
 
   it('WP-1004 AC7 Q-1161 a whole clip answers 200 as video/webm and offers ranges', async () => {
     expect(fixture.problems).toEqual([]);

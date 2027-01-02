@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { buildLanding } from '../src/landing/build.ts';
+import { parseCaptions, readingMs, stepText, wrapCaption } from '../src/landing/captions.ts';
 import {
   checkShotsManifest,
   clipMetadataProblems,
@@ -35,11 +36,32 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
 const COMMIT = 'a'.repeat(40);
 const ALT = 'The Outbound list with two invented kit files and their acknowledgement states';
 const CAPTION = 'Tracking a kit document.';
-const STEPS = ['Open the Inbound list.', 'Open the trace of the kit file.'];
-
+const CAPTIONS = `clip: track
+lines:
+  - step: inbound
+    text: We open the Inbound list. It lists each kit file.
+    focus: inbound-table
+  - step: trace
+    text: We open the trace of the kit file.
+    focus: inbound-table
+  - step: lineage
+    text: The trace shows where the file went.
+    focus: lineage
+  - step: done
+    text: We close the trace.
+    focus: screen
+`;
+const STEPS = [
+  'We open the Inbound list.',
+  'We open the trace of the kit file.',
+  'The trace shows where the file went.',
+  'We close the trace.',
+];
+const CLAIMS = ['We open the Inbound list.', 'It lists each kit file.', ...STEPS.slice(1)];
 const LIGHT = png(64, 40, [240, 240, 240]);
 const DARK = png(64, 40, [20, 20, 20]);
 const CLIP = webm({ durationMs: 8000, lastBlockMs: 8000, apps: ['Lavf', 'Lavf'] });
+const CLIP_HASHED = `clips/track.${sha256(CLIP).slice(0, 12)}.webm`;
 const POSTER = png(64, 40, [200, 200, 200]);
 
 function manifestFor(files: Record<string, Buffer>): ShotsManifest {
@@ -74,9 +96,11 @@ function manifestFor(files: Record<string, Buffer>): ShotsManifest {
         route: '/t/{tenant}/inbound',
         ...at('clips/track.webm'),
         durationMs: 8000,
-        codec: 'V_VP8',
+        codec: 'V_VP9',
         audio: 'none',
         poster: { file: 'clips/track-poster.png', ...at('clips/track-poster.png') },
+        captions: { file: 'captions/track.yaml', sha256: sha256(Buffer.from(CAPTIONS)) },
+        tools: { ffmpeg: 'ffmpeg version 6.1.1' },
         caption: CAPTION,
         steps: STEPS,
       },
@@ -102,11 +126,21 @@ function shotsFixture(
     files?: Record<string, Buffer | null>;
     manifest?: (m: ShotsManifest) => unknown;
     yaml?: (y: Yaml) => void;
+    /** The captions file's text as written, after the manifest recorded its hash. */
+    captions?: string;
   } = {},
 ): string {
   const dir = mkdtempSync(join(tmpdir(), 'landing-shots-'));
   temps.push(dir);
   cpSync(fullFixture, dir, { recursive: true });
+  writeFileSync(join(dir, 'captions/track.yaml'), options.captions ?? CAPTIONS);
+  const claims = parse(readFileSync(join(dir, 'claims.yaml'), 'utf8')) as {
+    claims: { id: string; text: string; backing: unknown[] }[];
+  };
+  CLAIMS.forEach((text, i) => {
+    claims.claims.push({ id: `track-${i}`, text, backing: [{ guide: 'concepts.md' }] });
+  });
+  writeFileSync(join(dir, 'claims.yaml'), stringify(claims));
   const yaml = parse(readFileSync(join(dir, 'landing.yaml'), 'utf8')) as Yaml;
   const tour = yaml.parts[2];
   if (tour === undefined) throw new Error('no feature tour');
@@ -155,7 +189,7 @@ describe('WP-1002 AC2 the manifest check (REQ-WEB-020)', () => {
       expect.arrayContaining([
         'assets/shots/outbound-light.png',
         'assets/shots/outbound-dark.png',
-        'assets/clips/track.webm',
+        `assets/${CLIP_HASHED}`,
         'assets/clips/track-poster.png',
       ]),
     );
@@ -164,6 +198,9 @@ describe('WP-1002 AC2 the manifest check (REQ-WEB-020)', () => {
     expect(html).toContain('src="assets/shots/outbound-light.png"');
     expect(html).toContain('srcset="assets/shots/outbound-dark.png"');
     expect(html).toContain('poster="assets/clips/track-poster.png"');
+    expect(html).toContain(`<source src="assets/${CLIP_HASHED}" type="video/webm">`);
+    expect(html).not.toContain('<track');
+    expect(html).toContain('<p>We open the Inbound list. It lists each kit file.</p>');
   });
 
   it('REQ-WEB-020 WP-1002 AC2 a fixture PNG absent from the manifest fails the build', () => {
@@ -375,6 +412,117 @@ describe('WP-1002 AC7 no third party in the files (REQ-WEB-020)', () => {
   });
 });
 
+describe('WP-1006 the caption checks (REQ-WEB-020, REQ-WEB-021)', () => {
+  it('REQ-WEB-020 WP-1006 AC3 a captions file whose hash differs from the manifest fails as stale', () => {
+    const edited = CAPTIONS.replace('We close the trace.', 'We close the trace now.');
+    const problems = problemsOf(shotsFixture({ captions: edited }));
+    expect(problems).toContain(
+      'captions/track.yaml: stale; its SHA-256 differs from the one assets/shots/manifest.json recorded for clips/track.webm; rerun pnpm landing:clips',
+    );
+  });
+
+  it('REQ-WEB-020 WP-1006 AC4 a manifest clip without a captions file, or with other steps, fails', () => {
+    const dir = shotsFixture();
+    rmSync(join(dir, 'captions/track.yaml'));
+    expect(problemsOf(dir)).toContain(
+      'assets/clips/track.webm: no captions file captions/track.yaml',
+    );
+    const steps = shotsFixture({
+      manifest: (m) => {
+        const [clip] = m.clips;
+        if (clip) clip.steps = ['One step.'];
+        return m;
+      },
+      yaml: (y) => {
+        const clip = y.parts[2]?.blocks.find(
+          (b) => 'clip' in b && (b.clip as { file: string }).file.startsWith('clips/'),
+        )?.clip as { steps: string[] };
+        clip.steps = ['One step.'];
+      },
+    });
+    expect(problemsOf(steps)).toContain(
+      "assets/shots/manifest.json: track: its steps are not the first sentences of captions/track.yaml's lines",
+    );
+  });
+
+  it.each([
+    ['release wording', 'We open the released Inbound list.', /release-status phrase "released"/],
+    [
+      'a host outside RFC 2606',
+      'We open the Inbound list and mail help@realcorp.com.',
+      /host name "realcorp\.com"/,
+    ],
+    [
+      'a partner outside the kit',
+      'We open the Inbound list for ACME-CORP.',
+      /ACME-CORP is not a starter kit code/,
+    ],
+    [
+      'an X12 transaction set',
+      'We open the Inbound list of X12 850 orders.',
+      /names the X12 transaction set 850/,
+    ],
+    ['a planning id', 'We open the Inbound list from WP-1006.', /names a planning id/],
+  ])(
+    'REQ-WEB-021 Q-1092 Q-1095 ADR-012 WP-1006 AC4 a caption line with %s fails',
+    (_name, say, message) => {
+      const captions = CAPTIONS.replace('We open the Inbound list. It lists each kit file.', say);
+      const problems = problemsOf(shotsFixture({ captions }));
+      expect(
+        problems.some((p) => p.startsWith('captions/track.yaml') && message.test(p)),
+        problems.join('\n'),
+      ).toBe(true);
+    },
+  );
+
+  it('REQ-WEB-021 WP-1006 AC4 every caption sentence needs an entry in the claims register', () => {
+    const captions = CAPTIONS.replace('It lists each kit file.', 'It lists every file ever.');
+    expect(problemsOf(shotsFixture({ captions }))).toContain(
+      'captions/track.yaml: inbound: "It lists every file ever." has no entry in claims.yaml',
+    );
+  });
+
+  it('REQ-WEB-020 WP-1006 deliverable 3 a captions file is validated: lines, steps, its name and the box', () => {
+    expect(parseCaptions(CAPTIONS, 'captions/track.yaml').problems).toEqual([]);
+    expect(parseCaptions(CAPTIONS, 'captions/other.yaml').problems).toEqual([
+      'captions/other.yaml: clip track belongs in captions/track.yaml',
+    ]);
+    const twice = CAPTIONS.replace('step: trace', 'step: inbound');
+    expect(parseCaptions(twice, 'captions/track.yaml').problems).toEqual([
+      'captions/track.yaml: step inbound has more than one line; one line per step',
+    ]);
+    const short = 'clip: track\nlines:\n  - step: a\n    text: A.\n    focus: f\n';
+    expect(parseCaptions(short, 'captions/track.yaml').problems.join('\n')).toMatch(
+      /lines: Too small/,
+    );
+    expect(parseCaptions('clip: [', 'captions/track.yaml').problems.join('\n')).toMatch(
+      /not valid YAML/,
+    );
+    // The voice field of the narrated design is gone: the schema is strict.
+    const voiced = CAPTIONS.replace('clip: track\n', 'clip: track\nvoice: x\n');
+    expect(parseCaptions(voiced, 'captions/track.yaml').problems.join('\n')).toMatch(/voice/);
+    const long = CAPTIONS.replace(
+      'We close the trace.',
+      `We close ${'the trace '.repeat(12).trim()}.`,
+    );
+    expect(parseCaptions(long, 'captions/track.yaml').problems).toEqual([
+      expect.stringMatching(
+        /^captions\/track\.yaml: done: ".*" does not fit two rows of 50 characters$/,
+      ),
+    ]);
+    expect(stepText({ step: 'a', text: 'First one. Second one.', focus: 'f' })).toBe('First one.');
+  });
+
+  it('REQ-WEB-020 WP-1006 Q-1273 captions wrap onto two balanced rows and are timed by reading pace', () => {
+    expect(wrapCaption('Short.')).toEqual(['Short.']);
+    expect(
+      wrapCaption('Read nodes pull fields from the input; target nodes fill in the output.'),
+    ).toEqual(['Read nodes pull fields from the input;', 'target nodes fill in the output.']);
+    expect(wrapCaption('x'.repeat(51))).toBeUndefined();
+    expect(readingMs('x'.repeat(75))).toBe(5_000);
+  });
+});
+
 describe('WP-1002 AC2 AC4 AC5 the committed set', () => {
   it('REQ-WEB-020 WP-1002 AC2 the committed assets match their manifest and the page builds', () => {
     const result = buildLanding(landingDir, guide);
@@ -398,11 +546,18 @@ describe('WP-1002 AC2 AC4 AC5 the committed set', () => {
     expect(result.problems).toEqual([]);
     const shots = JSON.parse(readFileSync(join(landingDir, 'assets', SHOTS_MANIFEST), 'utf8')) as {
       images: { file: string }[];
-      clips: { file: string; poster: { file: string } }[];
+      clips: {
+        file: string;
+        sha256: string;
+        poster: { file: string };
+      }[];
     };
     const expected = [
       ...shots.images.map((i) => i.file),
-      ...shots.clips.flatMap((c) => [c.file, c.poster.file]),
+      ...shots.clips.flatMap((c) => [
+        c.file.replace(/\.webm$/, `.${c.sha256.slice(0, 12)}.webm`),
+        c.poster.file,
+      ]),
     ].map((file) => `assets/${file}`);
     const files = [...result.files.keys()].filter((f) => /^assets\/(?:shots|clips)\//.test(f));
     expect(files.sort()).toEqual(expected.sort());

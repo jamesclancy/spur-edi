@@ -29,13 +29,14 @@ parts:
       - clip:
           file: clips/build-route.webm
           poster: clips/build-route-poster.png
-          caption: "Filling in a new route."
+          caption: "A route that turns a partner's CSV orders into JSON."
           steps:
-            - "Open the Routes list and select New route."
-            - "Enter a code and a name."
-            - "Add an inbound leg: the kit CSV inbound channel, the CSV format, the kit order message type and the fixed partners."
-            - "Add an outbound leg with the kit JSON outbound channel."
-            - "Close the form without saving."
+            - "Say a partner sends orders as CSV, but your order system only takes JSON."
+            - "Give it a code and a name you'll recognize later."
+            - "The inbound leg is where files come in."
+            - "Results go out on the outbound leg, through the kit's JSON channel."
+            - "If they add a second channel later, add another leg."
+            - "Once it's saved, it runs on the channel's schedule, or as soon as a file lands."
       - markdown: feature-mappings.md
       - image:
           light: shots/visual-mapper-light.png
@@ -44,12 +45,14 @@ parts:
       - clip:
           file: clips/edit-mapping.webm
           poster: clips/edit-mapping-poster.png
-          caption: "Opening a mapping in the visual mapper."
+          caption: "One mapping, read as code and as a graph."
           steps:
-            - "Open the Mappings list."
-            - "Open the kit mapping KIT-CSV-TO-JSON."
-            - "Switch to the Visual tab."
-            - "Move from node to node on the canvas with the arrow keys."
+            - "No two partners lay out an order the same way."
+            - "This one takes a kit CSV order and writes JSON."
+            - "If TypeScript isn't your thing, the Visual tab draws the same script as numbered steps."
+            - "They run in the order they're numbered."
+            - "All of it works from the keyboard, too."
+            - "Change something here and it's written back into the script."
       - markdown: feature-grammars.md
       - image:
           light: shots/grammar-tree-light.png
@@ -67,11 +70,14 @@ parts:
       - clip:
           file: clips/track-document.webm
           poster: clips/track-document-poster.png
-          caption: "Tracking a kit file from Inbound to its trace."
+          caption: "Checking a partner's order against the file they sent."
           steps:
-            - "Open the Inbound list."
-            - "Open the trace of the kit file kit-orders.csv."
-            - "Read the lineage from the received file to the delivered files."
+            - "Kit North Buyer's on the phone."
+            - "Search for them by name."
+            - "Open its trace, from the file that came in to the file that went out."
+            - "Here's the file they sent, untouched."
+            - "And what Spur delivered?"
+            - "The mistake's in their order."
       - markdown: feature-acknowledgements.md
       - image:
           light: shots/outbound-light.png

@@ -55,13 +55,25 @@ const clipEntry = z.strictObject({
   ...common,
   file: z.string().regex(/^clips\/[a-z0-9-]+\.webm$/),
   durationMs: z.number().nonnegative(),
+  /** The video codec as the file names it (V_VP9). */
   codec: text,
+  /** The clips are silent, with their captions burned in (SPEC-Q-1273). */
   audio: z.literal('none'),
   poster: z.strictObject({
     file: z.string().regex(/^clips\/[a-z0-9-]+-poster\.png$/),
     bytes: size,
     sha256: hex64,
   }),
+  /**
+   * WP-1006: the captions file whose lines were burned into the clip, relative to docs/landing,
+   * and its SHA-256 (SPEC-Q-1273).
+   */
+  captions: z.strictObject({
+    file: z.string().regex(/^captions\/[a-z0-9-]+\.yaml$/),
+    sha256: hex64,
+  }),
+  /** The FFmpeg that encoded the clip and burned in its captions (SPEC-Q-1257). */
+  tools: z.strictObject({ ffmpeg: text }),
   caption: text,
   /** The text alternative: the steps the clip shows, in order. */
   steps: z.array(text).min(1),
@@ -130,7 +142,10 @@ function parseManifest(bytes: Buffer): { manifest?: ShotsManifest; problems: str
   return { manifest: parsed.data, problems: [] };
 }
 
-/** File names that follow from each entry: `<id>-<theme>.png`, `<id>.webm`, `<id>-poster.png`. */
+/**
+ * File names that follow from each entry: `<id>-<theme>.png`, `<id>.webm`, `<id>-poster.png` and
+ * the captions `captions/<id>.yaml`.
+ */
 function namingProblems(manifest: ShotsManifest): string[] {
   const problems: string[] = [];
   const expect = (key: string, actual: string, wanted: string) => {
@@ -144,6 +159,7 @@ function namingProblems(manifest: ShotsManifest): string[] {
   manifest.clips.forEach((clip, i) => {
     expect(`clips.${i}`, clip.file, `${CLIPS_DIR}/${clip.id}.webm`);
     expect(`clips.${i}.poster`, clip.poster.file, `${CLIPS_DIR}/${clip.id}-poster.png`);
+    expect(`clips.${i}.captions`, clip.captions.file, `captions/${clip.id}.yaml`);
   });
   return problems;
 }

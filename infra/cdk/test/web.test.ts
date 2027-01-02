@@ -1,7 +1,7 @@
 import type { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { loadEnvironmentConfig } from '../src/config/index.ts';
-import { ASSETS_PREFIX } from '../src/constructs/next-site.ts';
+import { ASSETS_PREFIX, CLIPS_CSP, CLIPS_PATH } from '../src/constructs/next-site.ts';
 import { identityStatements, wildcardResourceViolations } from './iam.ts';
 import { ENVIRONMENT_NAMES, synthEnvironment } from './synth.ts';
 
@@ -123,8 +123,8 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
     expect(s3.OriginPath).toBe(`/${ASSETS_PREFIX}`);
     expect(json(s3.OriginAccessControlId)).toContain(oacId);
     const behaviours = distribution().CacheBehaviors as Record<string, unknown>[];
-    expect(behaviours.map((b) => b.PathPattern)).toEqual(['_next/static/*']);
-    expect(behaviours[0]?.TargetOriginId).toBe(s3.Id);
+    expect(behaviours.map((b) => b.PathPattern)).toEqual(['_next/static/*', CLIPS_PATH]);
+    for (const behaviour of behaviours) expect(behaviour.TargetOriginId).toBe(s3.Id);
     // Only the distribution may read objects.
     const [, policy] = only(t, 'AWS::S3::BucketPolicy');
     const allows = (
@@ -132,6 +132,34 @@ describe.each(ENVIRONMENT_NAMES)('web stack (%s)', (env) => {
     ).Statement.filter((s) => s.Effect === 'Allow');
     expect(allows.map((s) => s.Principal)).toEqual([{ Service: 'cloudfront.amazonaws.com' }]);
     expect(json(allows)).toMatch(/AWS:SourceArn/);
+  });
+
+  it('REQ-WEB-020 WP-1006 AC9 Q-1259 the landing clips come from the assets bucket, GET and HEAD only, with the security headers', () => {
+    const t = template();
+    const behaviour = (distribution().CacheBehaviors as Record<string, unknown>[]).find(
+      (b) => b.PathPattern === CLIPS_PATH,
+    );
+    expect(behaviour).toBeDefined();
+    expect(behaviour?.AllowedMethods).toEqual(['GET', 'HEAD']);
+    expect(behaviour?.ViewerProtocolPolicy).toBe('redirect-to-https');
+    // The managed CachingOptimized policy.
+    expect(behaviour?.CachePolicyId).toBe('658327ea-f89d-4fab-a63d-7e88639e58f6');
+    const [policyId, policy] = only(t, 'AWS::CloudFront::ResponseHeadersPolicy');
+    expect(json(behaviour?.ResponseHeadersPolicyId)).toContain(policyId);
+    const security = policy.Properties.ResponseHeadersPolicyConfig as {
+      Name: string;
+      SecurityHeadersConfig: Record<string, Record<string, unknown>>;
+    };
+    expect(security.Name).toBe(`spur-${env}-web-clips`);
+    const headers = security.SecurityHeadersConfig;
+    expect(headers.ContentSecurityPolicy?.ContentSecurityPolicy).toBe(CLIPS_CSP);
+    expect(headers.ContentTypeOptions?.Override).toBe(true);
+    expect(headers.FrameOptions?.FrameOption).toBe('DENY');
+    expect(headers.ReferrerPolicy?.ReferrerPolicy).toBe('strict-origin-when-cross-origin');
+    expect(headers.StrictTransportSecurity).toMatchObject({
+      AccessControlMaxAgeSec: 31_536_000,
+      IncludeSubdomains: true,
+    });
   });
 
   it('WP-603 AC3 P6 note 1 SPUR_STORAGE_ORIGINS is the payload bucket regional origin; the API and app URLs are the domains', () => {

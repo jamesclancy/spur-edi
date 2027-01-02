@@ -35,15 +35,24 @@ import {
   routeFor,
   SHOTS,
   type ShotEntry,
-  SMALL_VIEWPORT,
   shotFile,
 } from '../e2e/landing/shot-list.ts';
+
+const SMALL_VIEWPORT = { width: 1024, height: 640 };
 
 // WP-1002: the pure parts of the landing capture (apps/web/e2e/landing): the shot and clip lists,
 // the invented data check, PNG metadata stripping, the clip limits and the manifest. The capture
 // itself runs on the local stack through `pnpm landing:shots`, not in the unit suite.
 
 const KIT = fileURLToPath(new URL('../../../packages/starter-kit/', import.meta.url));
+/** A captured clip as shots.ts hands it to the manifest (WP-1006: with its captions source). */
+const captured = (id: string, video: Buffer, poster: Buffer): CapturedClip => ({
+  id,
+  video,
+  poster,
+  captions: { file: `captions/${id}.yaml`, sha256: 'c'.repeat(64) },
+  tools: { ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5' },
+});
 const shot = (over: Partial<ShotEntry> = {}): ShotEntry => ({
   ...(SHOTS[0] as ShotEntry),
   ...over,
@@ -102,10 +111,10 @@ describe('WP-1002 deliverables 2 and 3: the shot and clip lists', () => {
     expect(listProblems([], [clip({ steps: ['Q-1161'] })])).toEqual([
       'clip build-route step 1: text names a planning id',
     ]);
-    expect(listProblems([], [clip({ viewport: { width: 800, height: 600 } })])).toEqual([
-      'clip build-route: the viewport is neither 1280 by 800 nor 1024 by 640',
+    // WP-1006: clips are 1280 by 800; the 1024 by 640 fallback is gone.
+    expect(listProblems([], [clip({ viewport: SMALL_VIEWPORT })])).toEqual([
+      'clip build-route: the viewport is not 1280 by 800',
     ]);
-    expect(listProblems([], [clip({ viewport: SMALL_VIEWPORT })])).toEqual([]);
   });
 
   it('REQ-WEB-020 Q-1162 WP-1002 AC4 more than 12 stills per theme or more than 4 clips fail', () => {
@@ -232,25 +241,29 @@ describe('WP-1002 AC7 PNG metadata stripping', () => {
   });
 });
 
-describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162)', () => {
-  it('Q-1162 WP-1002 AC4 a silent VP8 clip under 20 s and 1.5 MB passes with its duration', () => {
-    expect(capturedClipProblems('c.webm', webm({ durationMs: 9000, lastBlockMs: 9000 }))).toEqual({
-      problems: [],
-      durationMs: 9000,
-    });
+describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162, CR-178)', () => {
+  it('WP-1006 AC2 a silent VP9 clip under 90 s and 6 MB passes with its duration', () => {
+    expect(capturedClipProblems('c.webm', webm({ durationMs: 60_000, lastBlockMs: 9000 }))).toEqual(
+      {
+        problems: [],
+        durationMs: 60_000,
+      },
+    );
   });
 
-  it('Q-1162 WP-1002 AC4 a clip over 20 s or 1.5 MB, with audio, another codec or a title fails', () => {
-    const long = capturedClipProblems('c.webm', webm({ durationMs: 20_000, lastBlockMs: 20_000 }));
-    expect(long.problems).toEqual(['c.webm: 20.0 s is over the clip budget (under 20 s)']);
-    const big = capturedClipProblems('c.webm', webm({ durationMs: 5000, padTo: 1_500_000 }));
-    expect(big.problems).toEqual(['c.webm: 1500.0 KB is over the clip budget (under 1500.0 KB)']);
+  it('WP-1006 AC2 Q-1273 a clip of 90 s or 6 MB, with audio, another codec or a title fails', () => {
+    const long = capturedClipProblems('c.webm', webm({ durationMs: 90_000 }));
+    expect(long.problems).toEqual(['c.webm: 90.0 s is over the clip budget (under 90 s)']);
+    const big = capturedClipProblems('c.webm', webm({ durationMs: 5000, padTo: 6_000_000 }));
+    expect(big.problems).toEqual(['c.webm: 6000.0 KB is over the clip budget (under 6000.0 KB)']);
     expect(capturedClipProblems('c.webm', webm({ audio: true })).problems).toEqual([
       'c.webm: has an audio track (A_OPUS); clips are silent',
     ]);
-    expect(capturedClipProblems('c.webm', webm({ codec: 'V_VP9' })).problems).toEqual([]);
+    expect(capturedClipProblems('c.webm', webm({ codec: 'V_VP8' })).problems).toEqual([
+      'c.webm: video codec V_VP8 is not VP9',
+    ]);
     expect(capturedClipProblems('c.webm', webm({ codec: 'V_AV1' })).problems).toEqual([
-      'c.webm: video codec V_AV1 is not VP8 or VP9',
+      'c.webm: video codec V_AV1 is not VP9',
     ]);
     expect(capturedClipProblems('c.webm', webm({ title: '/home/x' })).problems).toEqual([
       'c.webm: has a title ("/home/x"); clips carry only the encoder defaults',
@@ -279,13 +292,13 @@ describe('WP-1002 deliverable 3 and AC4: clip and still limits (Q-1162)', () => 
       theme: 'light' as const,
       bytes: Buffer.alloc(180_000),
     }));
-    const clips: CapturedClip[] = [{ id: 'c', video: Buffer.alloc(100), poster: Buffer.alloc(10) }];
+    const clips: CapturedClip[] = [captured('c', Buffer.alloc(100), Buffer.alloc(10))];
     expect(setBudgetProblems(images, clips, new Map([['c', 5000]]))).toEqual([
       'light theme: still count 13 is over the budget (under 13)',
       'light theme: stills total 2160.0 KB is over the budget (under 2000.0 KB)',
     ]);
     expect(setBudgetProblems([], clips, new Map())).toEqual([
-      'clips/c.webm: clip duration NaN s is over the budget (under 20.0 s)',
+      'clips/c.webm: clip duration NaN s is over the budget (under 90.0 s)',
     ]);
   });
 });
@@ -297,15 +310,15 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     { id: 'outbound', theme: 'light', bytes: png(8, 8, [3, 3, 3]) },
     { id: 'trace', theme: 'dark', bytes: png(8, 8, [4, 4, 4]) },
   ];
-  const captured: CapturedClip[] = [
-    { id: 'track-document', video: webm({ durationMs: 7000 }), poster: png(8, 8) },
-    { id: 'build-route', video: webm({ durationMs: 9000 }), poster: png(8, 8, [9, 9, 9]) },
+  const clipsCaptured: CapturedClip[] = [
+    captured('track-document', webm({ durationMs: 7000 }), png(8, 8)),
+    captured('build-route', webm({ durationMs: 9000 }), png(8, 8, [9, 9, 9])),
   ];
   const input = {
     shots: SHOTS,
     clips: CLIPS,
     images,
-    captured,
+    captured: clipsCaptured,
     durations: new Map([
       ['track-document', 7000],
       ['build-route', 9000],
@@ -343,16 +356,18 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     const [route] = manifest.clips;
     expect(route).toMatchObject({
       durationMs: 9000,
-      codec: 'V_VP8',
+      codec: 'V_VP9',
       audio: 'none',
       poster: { file: 'clips/build-route-poster.png' },
+      captions: { file: 'captions/build-route.yaml' },
+      tools: { ffmpeg: 'ffmpeg version 6.1.1-3ubuntu5' },
       caption: CLIPS[0]?.caption,
       steps: CLIPS[0]?.steps,
     });
     const shuffled = buildManifest({
       ...input,
       images: [...images].reverse(),
-      captured: [...captured].reverse(),
+      captured: [...clipsCaptured].reverse(),
     });
     expect(manifestJson(shuffled)).toBe(manifestJson(manifest));
   });
@@ -361,7 +376,7 @@ describe('WP-1002 deliverable 4: the manifest', () => {
     const manifest = buildManifest(input);
     const files = new Map<string, Buffer>([[SHOTS_MANIFEST, Buffer.from(manifestJson(manifest))]]);
     for (const image of images) files.set(shotFile(image.id, image.theme), image.bytes);
-    for (const c of captured) {
+    for (const c of clipsCaptured) {
       files.set(clipFile(c.id), c.video);
       files.set(posterFile(c.id), c.poster);
     }
@@ -373,7 +388,7 @@ describe('WP-1002 deliverable 4: the manifest', () => {
       buildManifest({ ...input, images: [{ id: 'nope', theme: 'light', bytes: png(1, 1) }] }),
     ).toThrow('no shot nope in the shot list');
     expect(() =>
-      buildManifest({ ...input, captured: [{ id: 'nope', video: webm(), poster: png(1, 1) }] }),
+      buildManifest({ ...input, captured: [captured('nope', webm(), png(1, 1))] }),
     ).toThrow('no clip nope in the clip list');
     expect(() => buildManifest({ ...input, durations: new Map() })).toThrow(
       'clip build-route has no duration',

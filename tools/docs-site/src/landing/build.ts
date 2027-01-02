@@ -1,9 +1,20 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { parse } from 'yaml';
 import { type RenderedPage, renderPage } from '../render.ts';
 import type { PageIndexEntry } from '../site.ts';
 import { type ClipUse, checkBudget, type StillUse } from './budget.ts';
+import {
+  CAPTIONS_DIR,
+  type ClipCaptions,
+  captionsFile,
+  captionsSha256,
+  captionTextProblems,
+  parseCaptions,
+  stepText,
+  unclaimedSentences,
+} from './captions.ts';
 import { pngSize, type Size, svgProblems, svgSize, svgTitleDesc } from './images.ts';
 import { checkShotsManifest, SHOTS_MANIFEST, type ShotsManifest } from './shots-manifest.ts';
 import { type Block, type LandingSource, parseLanding } from './source.ts';
@@ -16,6 +27,7 @@ export const GUIDE_PREFIX = '../docs/';
 export const SOURCE_FILE = 'landing.yaml';
 export const EXCEPTIONS_FILE = 'wording-exceptions.yaml';
 export const ASSETS_DIR = 'assets';
+export const CLAIMS_FILE = 'claims.yaml';
 
 export interface LinkNote {
   source: string;
@@ -73,6 +85,10 @@ class Context {
   readonly assets: Map<string, Asset>;
   /** The generated images and clips (WP-1002), when the manifest parses. */
   readonly shots?: ShotsManifest;
+  /** The clips' captions (WP-1006) by clip id, with each file's text. */
+  readonly captions = new Map<string, { captions: ClipCaptions; text: string }>();
+  /** Output names that differ from the source asset's: the clips' content-hashed names. */
+  readonly outputNames = new Map<string, string>();
 
   constructor(sourceDir: string) {
     this.sourceDir = sourceDir;
@@ -84,6 +100,61 @@ class Context {
     if (checked.manifest !== undefined) this.shots = checked.manifest;
     // The manifest is build input, not a page asset: it is neither referenced nor copied.
     this.assets.delete(SHOTS_MANIFEST);
+    this.loadCaptions();
+  }
+
+  /**
+   * WP-1006 deliverable 7: every captions file parses, passes the page text checks, has each
+   * sentence in the claims register, and matches the manifest's hash; every clip has one.
+   */
+  private loadCaptions() {
+    const dir = join(this.sourceDir, CAPTIONS_DIR);
+    const files = existsSync(dir)
+      ? readdirSync(dir)
+          .filter((name) => name.endsWith('.yaml'))
+          .sort()
+      : [];
+    const claimsPath = join(this.sourceDir, CLAIMS_FILE);
+    const claims = new Set<string>(
+      existsSync(claimsPath)
+        ? (
+            (parse(readFileSync(claimsPath, 'utf8')) as { claims?: { text?: unknown }[] } | null)
+              ?.claims ?? []
+          ).map((claim) =>
+            String(claim.text ?? '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+        : [],
+    );
+    for (const name of files) {
+      const file = `${CAPTIONS_DIR}/${name}`;
+      const text = readFileSync(join(dir, name), 'utf8');
+      const parsed = parseCaptions(text, file);
+      this.problems.push(...parsed.problems);
+      if (parsed.captions === undefined) continue;
+      this.problems.push(...captionTextProblems(file, parsed.captions));
+      this.problems.push(...unclaimedSentences(file, parsed.captions, claims));
+      this.captions.set(parsed.captions.clip, { captions: parsed.captions, text });
+    }
+    for (const clip of this.shots?.clips ?? []) {
+      const found = this.captions.get(clip.id);
+      if (found === undefined) {
+        this.problems.push(`${ASSETS_DIR}/${clip.file}: no captions file ${captionsFile(clip.id)}`);
+        continue;
+      }
+      if (captionsSha256(found.text) !== clip.captions.sha256) {
+        this.problems.push(
+          `${captionsFile(clip.id)}: stale; its SHA-256 differs from the one ${ASSETS_DIR}/${SHOTS_MANIFEST} recorded for ${clip.file}; rerun pnpm landing:clips`,
+        );
+      }
+      const steps = found.captions.lines.map(stepText);
+      if (JSON.stringify(steps) !== JSON.stringify(clip.steps)) {
+        this.problems.push(
+          `${ASSETS_DIR}/${SHOTS_MANIFEST}: ${clip.id}: its steps are not the first sentences of ${captionsFile(clip.id)}'s lines`,
+        );
+      }
+    }
   }
 
   /**
@@ -228,20 +299,30 @@ function renderBlock(ctx: Context, block: Block): RenderedBlock | undefined {
       const info = readWebm(video.bytes);
       const problems = clipProblems(file, info);
       ctx.problems.push(...problems);
-      if (problems.length > 0 || 'error' in info) return undefined;
+      // WP-1006: the captions burned into the clip are also the transcript under it.
+      const id = clip.file.replace(/^(?:clips\/)?(.*)\.webm$/, '$1');
+      const captions = ctx.captions.get(id)?.captions;
+      if (captions === undefined) {
+        ctx.problems.push(`${SOURCE_FILE}: ${key}.clip: no captions ${captionsFile(id)}`);
+      }
+      if (problems.length > 0 || 'error' in info || captions === undefined) return undefined;
       ctx.stills.push({
         file: `${ASSETS_DIR}/${clip.poster}`,
         bytes: poster.asset.bytes.length,
         themes: ['light', 'dark'],
       });
       ctx.clips.push({ file, bytes: video.bytes.length, durationMs: info.durationMs ?? 0 });
+      // Q-1259: served as a static file under a content-hashed name, so it caches as immutable.
+      const hashed = clip.file.replace(/\.webm$/, `.${sha256(video.bytes).slice(0, 12)}.webm`);
+      ctx.outputNames.set(clip.file, hashed);
       return {
         kind: 'clip',
-        file: clip.file,
+        file: hashed,
         poster: clip.poster,
         size: poster.size,
         caption: clip.caption,
         steps: clip.steps,
+        transcript: captions.lines.map((line) => line.text),
       };
     }
   }
@@ -367,6 +448,7 @@ export function buildLanding(sourceDir: string, guide: readonly PageIndexEntry[]
     if (name.endsWith('.svg'))
       texts.set(`${ASSETS_DIR}/${name}`, ctx.assets.get(name)?.bytes.toString('utf8') ?? '');
   }
+  for (const [id, { text }] of ctx.captions) texts.set(captionsFile(id), text);
   texts.set('index.html', html);
   ctx.problems.push(...wordingProblems(ctx, texts));
   ctx.problems.push(...planningIds(html));
@@ -376,7 +458,8 @@ export function buildLanding(sourceDir: string, guide: readonly PageIndexEntry[]
   files.set('styles.css', Buffer.from(LANDING_STYLESHEET));
   for (const name of [...ctx.used].sort()) {
     const asset = ctx.assets.get(name);
-    if (asset !== undefined) files.set(`${ASSETS_DIR}/${name}`, asset.bytes);
+    if (asset !== undefined)
+      files.set(`${ASSETS_DIR}/${ctx.outputNames.get(name) ?? name}`, asset.bytes);
   }
 
   const budget = checkBudget({

@@ -1,0 +1,15 @@
+clip: route-clip
+lines:
+  - step: open-list
+    text: We open the route list. It shows two invented routes.
+    focus: route-list
+  - step: new-route
+    text: We choose New route, and the form opens.
+    focus: route-form
+    pauseAfterMs: 300
+  - step: fill-in
+    text: We fill in a code and a name.
+    focus: route-form
+  - step: save
+    text: We save the route.
+    focus: screen
