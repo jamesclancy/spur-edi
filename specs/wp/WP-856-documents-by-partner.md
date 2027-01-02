@@ -29,27 +29,35 @@ Outbound filtered to that partner, and the command palette offers "Documents for
    `partners(filter: { search })` as the user types (debounced, at most 10 matches, shown as
    "CODE · Name"), with arrow keys, Enter, Escape and pointer selection. A hidden field carries the
    filter value: the picked partner's id; else the id of the only match or of a partner whose code
-   or name equals the text; else the text as typed, so a pasted id still filters. With a `partnerId`
-   in the URL it shows that partner's code and name (from `partner(id)`), or the id when unknown.
+   or name equals the text; else, when nothing matches, the text as typed, so a pasted id still
+   filters. Free text is never sent as an id while the search for it is still out (Apply waits for
+   the answer, then applies) or when it matches several partners and none exactly (Apply is held
+   back with "Pick a partner from the list"). With a `partnerId` in the URL the picker shows that
+   partner's code and name (from `partner(id)`), or the id with the hint "Unknown partner id".
 3. A shared `partnerFilter` entry replaces `{ id: 'partnerId', label: 'Partner id' }` on Documents,
    Inbound, Outbound and both Errors lists; the label becomes "Partner" and the URL param stays
    `partnerId`, so existing links (the Errors partner groups, the go-live checklist) still work.
 4. The partner item page shows "View documents", "View inbound files" and "View outbound files",
-   linking to those screens with `partnerId` set (the screen's default time range). Every role sees
+   linking to those screens with `partnerId` set and the last 30 days (`range=30d`), since the
+   24-hour default would often show an empty list for one partner. Every role sees
    them, as every role opens those screens, and so does a partner-scoped member, whose own partners
    these are.
-5. The command palette lists "Documents for CODE" under each partner it finds.
+5. The command palette lists "Documents for CODE" under each partner it finds, with the same
+   30-day range.
 6. `docs/guide/concepts.md` and `docs/guide/onboarding.md` describe the picker and the links.
 
 ## Acceptance criteria
 - [ ] AC1 Typing a partner code or a name in the Partner filter shows the matching partners from the
   server search; picking one and applying filters puts its id in the URL as `partnerId`, on
-  Documents, Inbound, Outbound and Errors (component tests; REQ-WEB-005).
+  Documents, Inbound, Outbound and Errors. Text equal to a code or name applies that partner's id
+  even when Apply is pressed before the search answers; text matching several partners, none
+  exactly, is not applied and asks for a pick (component tests; REQ-WEB-005).
 - [ ] AC2 URL state: with `partnerId` in the URL, the picker shows the partner's code and name and the
-  list query sends the id; a pasted id is kept as typed; clearing the text removes the param
+  list query sends the id, or the id and "Unknown partner id" when it names no partner; a pasted id
+  is kept as typed; clearing the text removes the param
   (component tests; REQ-WEB-005).
-- [ ] AC3 The partner item page links to Documents, Inbound and Outbound filtered to the partner
-  (component test).
+- [ ] AC3 The partner item page links to Documents, Inbound and Outbound filtered to the partner,
+  over the last 30 days (component test).
 - [ ] AC4 Role behaviour follows the existing screens: the picker and the links show for every role,
   including a Viewer and a partner-scoped member (component tests; REQ-WEB-004, REQ-SEC-015).
 - [ ] AC5 The picker works by keyboard alone (arrow keys, Enter, Escape) and axe reports no serious or
@@ -67,7 +75,7 @@ against the mock API.
 
 ## Out of scope
 Schema changes, partner filters on screens that have none today (Runs, Dashboard), multi-partner
-selection, and changes to the time range defaults.
+selection, and changes to the screens' own time range defaults.
 
 ## Definition of done
 PR gates in section 17 pass; reviewer verdict is approve; no open SPEC-Q markers without a question file.

@@ -119,8 +119,8 @@ channel does not count.
 
 Above the checklist, each partner's page links to **View documents**, **View inbound files** and
 **View outbound files**: the Documents, Inbound and Outbound screens, filtered to the partner. They
-open with the screen's usual time range, the last 24 hours; choose a longer range there to see
-older traffic. Every role sees these links.
+open with the last 30 days; choose another range there to see older or newer traffic. Every role
+sees these links.
 
 ## Archive and restore
 
