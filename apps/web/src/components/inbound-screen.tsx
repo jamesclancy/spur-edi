@@ -16,6 +16,7 @@ import {
   TimeRangeSelect,
   useArtifactList,
 } from './monitoring';
+import { PARTNER_FILTER } from './partner-picker';
 import { PayloadDialog } from './payload/payload-viewer';
 import { useScoped, useTenant } from './providers';
 import { UrlDataTable } from './url-data-table';
@@ -25,7 +26,7 @@ const BASE: Partial<ArtifactFilter> = { direction: 'IN', kind: 'FILE' };
 export const INBOUND_FILTERS = [
   { id: 'filename', label: 'Filename' },
   { id: 'status', label: 'Status (e.g. ERROR)' },
-  { id: 'partnerId', label: 'Partner id' },
+  PARTNER_FILTER,
   { id: 'channelId', label: 'Channel id' },
 ];
 

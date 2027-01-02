@@ -10,7 +10,7 @@ import {
   windowFrom,
 } from '../src/lib/artifact-filter';
 import { errorsById, mappingHref } from '../src/lib/error-links';
-import { artifactItems, configItems, partnerItems } from '../src/lib/palette';
+import { artifactItems, configItems, partnerDocumentItems, partnerItems } from '../src/lib/palette';
 
 const NOW = new Date('2026-12-21T12:00:00.000Z');
 const P = (q: string) => new URLSearchParams(q);
@@ -213,6 +213,21 @@ describe('command palette items', () => {
         group: 'Partners',
         label: 'GLOBEX · Globex Buyer',
         href: '/t/acme/config/partners/p1',
+      },
+    ]);
+  });
+
+  it('WP-856 AC6 REQ-WEB-010 palette offers Documents for each partner, filtered to it', () => {
+    const items = partnerDocumentItems('acme', {
+      partners: { edges: [{ node: coded('p/1', 'GLOBEX', 'Globex Buyer') }] },
+    });
+    expect(items).toEqual([
+      {
+        key: 'partner-documents:p/1',
+        group: 'Partner documents',
+        label: 'Documents for GLOBEX',
+        hint: 'Globex Buyer',
+        href: '/t/acme/documents?partnerId=p%2F1&range=30d',
       },
     ]);
   });

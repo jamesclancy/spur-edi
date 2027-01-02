@@ -17,22 +17,17 @@ import {
   PaletteConfigQuery,
   PalettePartnersQuery,
 } from '../lib/monitoring-queries';
-import { artifactItems, configItems, type PaletteItem, partnerItems } from '../lib/palette';
+import {
+  artifactItems,
+  configItems,
+  type PaletteItem,
+  partnerDocumentItems,
+  partnerItems,
+} from '../lib/palette';
 import { systemClock } from '../server/clock';
 import { clientQuery } from './client-graphql';
 import { useScoped, useTenant } from './providers';
-
-const DEBOUNCE_MS = 200;
-
-/** The text after the user stops typing for DEBOUNCE_MS. */
-function useDebounced(value: string): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return debounced;
-}
+import { useDebounced } from './use-debounced';
 
 /**
  * Cmd/Ctrl-K palette (REQ-WEB-010, cmdk per Q-069): artifacts by business reference, control
@@ -88,6 +83,7 @@ export function CommandPalette() {
       ? [
           ...(artifacts.data ? artifactItems(tenant, artifacts.data) : []),
           ...(partners.data ? partnerItems(tenant, partners.data) : []),
+          ...(partners.data ? partnerDocumentItems(tenant, partners.data) : []),
           ...(configData.data ? configItems(tenant, configData.data, q) : []),
         ]
       : [];

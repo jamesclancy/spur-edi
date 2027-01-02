@@ -11,6 +11,22 @@ import { cn } from './cn.ts';
 import { Button, focusRing, Input } from './primitives.tsx';
 import { readTableState, writeTableState } from './table-state.ts';
 
+/** What a custom filter control gets: its element id (the label's target), field name and value. */
+export interface DataTableFilterField {
+  id: string;
+  name: string;
+  defaultValue: string;
+}
+
+/** A URL-backed filter: a select with `options`, a custom control with `render`, else a text input. */
+export interface DataTableFilter {
+  id: string;
+  label: string;
+  options?: { value: string; label: string }[];
+  /** Renders the control; it must submit its value in a form field named `field.name`. */
+  render?: (field: DataTableFilterField) => ReactNode;
+}
+
 export interface DataTableProps<T> {
   caption: string;
   // biome-ignore lint/suspicious/noExplicitAny: TanStack column values differ per column; `any` is its documented ColumnDef value type.
@@ -20,8 +36,8 @@ export interface DataTableProps<T> {
   searchParams: URLSearchParams;
   /** Called with the new params; the page navigates, and the server fetches that page. */
   onSearchParamsChange: (next: URLSearchParams) => void;
-  /** URL-backed filters; with `options` a filter is a select, otherwise a text input. */
-  filters?: { id: string; label: string; options?: { value: string; label: string }[] }[];
+  /** URL-backed filters; see {@link DataTableFilter}. */
+  filters?: DataTableFilter[];
   /** Controls above the table, such as a create button. */
   toolbar?: ReactNode;
 }
@@ -71,7 +87,13 @@ export function DataTable<T>(props: DataTableProps<T>) {
           {filters.map((f) => (
             <div key={`${f.id}:${state.filters[f.id] ?? ''}`} className="flex flex-col text-sm">
               <label htmlFor={`${formId}-${f.id}`}>{f.label}</label>
-              {f.options ? (
+              {f.render ? (
+                f.render({
+                  id: `${formId}-${f.id}`,
+                  name: f.id,
+                  defaultValue: state.filters[f.id] ?? '',
+                })
+              ) : f.options ? (
                 <select
                   id={`${formId}-${f.id}`}
                   name={f.id}

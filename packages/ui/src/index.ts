@@ -1,5 +1,10 @@
 export { cn } from './cn.ts';
-export { DataTable, type DataTableProps } from './data-table.tsx';
+export {
+  DataTable,
+  type DataTableFilter,
+  type DataTableFilterField,
+  type DataTableProps,
+} from './data-table.tsx';
 export {
   fieldNameFor,
   fromFormValue,

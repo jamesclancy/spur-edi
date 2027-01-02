@@ -13,6 +13,11 @@ export const RANGES = {
 } as const;
 export type RangeKey = keyof typeof RANGES;
 export const DEFAULT_RANGE: RangeKey = '24h';
+/**
+ * The range links to one partner's lists open with (WP-856): a partner may send weekly or monthly,
+ * so the 24-hour default would often show an empty list.
+ */
+export const PARTNER_RANGE: RangeKey = '30d';
 
 export interface TimeWindow {
   from: string;

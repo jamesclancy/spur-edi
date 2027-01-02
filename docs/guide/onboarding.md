@@ -115,6 +115,13 @@ partner, and a link to the screen that fixes it or shows it done.
 Test documents are looked for over the whole retention period. A leg on an archived or inactive
 channel does not count.
 
+## A partner's documents
+
+Above the checklist, each partner's page links to **View documents**, **View inbound files** and
+**View outbound files**: the Documents, Inbound and Outbound screens, filtered to the partner. They
+open with the last 30 days; choose another range there to see older or newer traffic. Every role
+sees these links.
+
 ## Archive and restore
 
 When you stop working with a partner or replace a channel, archive the old item rather than leave

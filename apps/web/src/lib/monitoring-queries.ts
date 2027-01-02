@@ -279,3 +279,32 @@ export const PaletteConfigQuery = graphql(`
     }
   }
 `);
+
+/**
+ * The list screens' partner filter (WP-856): partners whose code or name contains the text,
+ * searched on the server so a tenant with more partners than one page still finds every one.
+ */
+export const PartnerPickerSearchQuery = graphql(`
+  query PartnerPickerSearch($search: String!) {
+    partners(filter: { search: $search }, first: 10) {
+      edges {
+        node {
+          id
+          code
+          name
+        }
+      }
+    }
+  }
+`);
+
+/** The partner a list screen's URL filters on, so the partner filter can show its code and name. */
+export const PartnerPickerPartnerQuery = graphql(`
+  query PartnerPickerPartner($id: ID!) {
+    partner(id: $id) {
+      id
+      code
+      name
+    }
+  }
+`);
