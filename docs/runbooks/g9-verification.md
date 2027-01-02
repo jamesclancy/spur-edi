@@ -53,10 +53,9 @@ Rules for every step:
 - **Expected**: each build exits 0 and prints no problem, so every guide link on the page
   resolves to a page and anchor in the guide index; the two landing manifests are identical, so
   the build is deterministic; `pnpm landing:build` prints each file, each clip duration and the
-  totals per theme within the budget; `pnpm license:check` exits 0; the `git log` lists only the
-  commit that added the capture's voice runtime (`onnxruntime-web`, dev-only, in
-  `tools/landing-voice`; CR-178) and no other dependency entered the lockfile in P10. The osv gate
-  result is the `osv-scanner` job of G9-01.
+  totals per theme within the budget; `pnpm license:check` exits 0; the `git log` lists no commit,
+  so no dependency entered the lockfile in P10 (none for clips either). The osv gate result is
+  the `osv-scanner` job of G9-01.
 - **Evidence**: the last lines of each command's output, the `cmp` result and the `git log`
   output.
 
@@ -67,9 +66,9 @@ Rules for every step:
 - **Expected**: every test passes, among them `e2e/landing.spec.ts` and `e2e/welcome.spec.ts`:
   `/welcome` loads signed out with the security headers, no script, no cookie and no request to
   another origin; axe finds no WCAG 2.2 AA violation in either theme; Tab reaches every link and
-  clip control and transcript with visible focus; clips play with sound only after play, with
-  their captions showing, and are served from their static path with byte ranges; with reduced
-  motion each clip shows its poster, steps and transcript.
+  clip control and transcript with visible focus; clips are muted, load only after play, have no
+  caption track (the captions are in the picture), and are served from their static path with
+  byte ranges; with reduced motion each clip shows its poster, steps and transcript.
 - **Evidence**: the Playwright summary line (passed, failed, flaky counts), and each failing or
   flaky test name.
 
@@ -78,18 +77,16 @@ Rules for every step:
 This step waits on the spec owner's go-ahead: the capture needs about 12 GB of free memory.
 
 - **Prerequisites**: FFmpeg from Ubuntu on `PATH` (`sudo apt install ffmpeg`; never added to the
-  repository), and the local voice cache: the first run downloads the pinned voice model files
-  (about 93 MB) into `~/.cache/spur/voices`, or `SPUR_VOICE_CACHE`, and later runs make no
-  network request for the voice. See `docs/landing/README.md`.
+  repository), which burns in the captions and encodes the clips. See `docs/landing/README.md`.
 - **Command**: on a local machine, never in GitHub Actions, on a checkout of `<sha>` with Podman
   or Docker, nothing else of Spur running, and `free -g` showing about 12 GB available:
   `pnpm landing:shots --check`, then `pnpm landing:shots`. Read `docs/landing/README.md` first.
-  Commit the images, clips, caption files and `docs/landing/assets/shots/manifest.json` the script
-  writes, all together and unchanged, in a pull request; add an image or clip block to the feature
-  tour for each entry with the text of `apps/web/e2e/landing/shot-list.ts` and, for a clip, the
-  first sentence of each line of its narration in `docs/landing/narration/`. Then open each still
-  next to the console screen it claims to show, and play each clip, with sound, next to its
-  caption, steps and transcript.
+  Commit the images, clips and `docs/landing/assets/shots/manifest.json` the script writes, all
+  together and unchanged, in a pull request; add an image or clip block to the feature tour for
+  each entry with the text of `apps/web/e2e/landing/shot-list.ts` and, for a clip, the first
+  sentence of each line of its captions in `docs/landing/captions/`. Then open each still next to
+  the console screen it claims to show, and play each clip next to its caption, steps and
+  transcript.
 - **Who**: operator, with the spec owner's go-ahead.
 - **Expected**: the script writes every shot in light and dark, every clip and its poster, and a
   manifest whose commit is `<sha>`; `pnpm landing:build` passes with the set, so each file matches
@@ -156,18 +153,18 @@ This step waits on the spec owner's go-ahead: the capture needs about 12 GB of f
 
 If no clip is committed yet (G9-04 not run), record "no clips" and skip the rest of this step.
 
-- **Command**: on the page of G9-05, in the current release of Chrome, Firefox and Safari, with
-  sound on, start each clip with its play control, let it play to the end, and check its sound,
-  captions, transcript and steps.
+- **Command**: on the page of G9-05, in the current release of Chrome, Firefox and Safari, start
+  each clip with its play control, let it play to the end, and check its captions, transcript and
+  steps.
 - **Who**: reviewer.
-- **Expected**: each clip plays in each browser with no plug-in and no script, with sound, only
-  after its play control is pressed, under 90 seconds; before it is started, only its poster shows.
-  The captions show and follow the voice; the words spoken match the transcript; the zoom makes
-  the text each step names readable; the clip shows the steps its text alternative lists, in
-  order.
-- **Record**: each browser and its version; for each clip, whether it played with sound (Safari's
-  result in particular, since the clips are WebM only), whether the captions showed and kept time
-  with the voice, whether the words matched the transcript, whether the zoomed text was readable,
+- **Expected**: each clip plays in each browser with no plug-in and no script, without sound,
+  only after its play control is pressed, 30 to 90 seconds long; before it is started, only its
+  poster shows. Each step's caption is in the picture, readable, while the step happens; the
+  captions match the transcript word for word; the zoom makes the text each step names readable;
+  the clip shows the steps its text alternative lists, in order.
+- **Record**: each browser and its version; for each clip, whether it played (Safari's result in
+  particular, since the clips are WebM only), whether each caption was readable while its step
+  happened, whether the captions matched the transcript, whether the zoomed text was readable,
   its length, and any difference from its caption, steps or transcript.
 - **Evidence**: the record above, pasted in the report under item 4.
 
