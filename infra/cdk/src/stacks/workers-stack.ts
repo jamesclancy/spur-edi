@@ -27,6 +27,7 @@ import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { CfnSchedule, CfnScheduleGroup } from 'aws-cdk-lib/aws-scheduler';
 import type { Queue, QueueProps } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import { DEFAULT_SCHEDULE_GROUP, schedulerPrincipal } from '../constructs/scheduler-principal.ts';
 import {
   type FunctionSize,
   SpurFunction,
@@ -252,7 +253,7 @@ export class WorkersStack extends SpurStack {
     this.pollSchedulerRole = this.schedulerRole(
       'PollSchedulerRole',
       `spur-${env}-poll-scheduler`,
-      `schedule/spur-${env}-polls/*`,
+      `spur-${env}-polls`,
     );
     this.pollSchedulerRole.addToPrincipalPolicy(
       new PolicyStatement({
@@ -394,7 +395,7 @@ export class WorkersStack extends SpurStack {
     const housekeepingScheduler = this.schedulerRole(
       'HousekeepingSchedulerRole',
       `spur-${env}-housekeeping-scheduler`,
-      `schedule/default/spur-${env}-housekeeping-*`,
+      DEFAULT_SCHEDULE_GROUP,
     );
     housekeepingScheduler.addToPrincipalPolicy(
       new PolicyStatement({
@@ -687,18 +688,11 @@ export class WorkersStack extends SpurStack {
     );
   }
 
-  /** A role EventBridge Scheduler assumes only for this account's schedules matching `schedules`. */
-  private schedulerRole(id: string, roleName: string, schedules: string): Role {
+  /** A role EventBridge Scheduler assumes only for this account's schedules in `groupName`. */
+  private schedulerRole(id: string, roleName: string, groupName: string): Role {
     return new Role(this, id, {
       roleName,
-      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: {
-          StringEquals: { 'aws:SourceAccount': this.account },
-          ArnLike: {
-            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:${schedules}`,
-          },
-        },
-      }),
+      assumedBy: schedulerPrincipal(this, groupName),
     });
   }
 

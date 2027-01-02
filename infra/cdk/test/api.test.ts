@@ -513,7 +513,7 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     expect(vars.SPUR_DYNAMODB_TABLE).toBeUndefined();
   });
 
-  it('WP-810b AC7 the reconcile scheduler role may invoke only the reconcile function, for its one schedule', () => {
+  it('WP-810b AC7 the reconcile scheduler role may invoke only the reconcile function, for schedules of its group', () => {
     const roles = resources(template(), 'AWS::IAM::Role').filter(
       ([, r]) => r.Properties.RoleName === `spur-${env}-provider-reconcile-scheduler`,
     );
@@ -521,7 +521,9 @@ describe.each(ENVIRONMENT_NAMES)('api stack (%s)', (env) => {
     const [roleLogicalId, role] = roles[0] as [string, Resource];
     const trust = json(role.Properties.AssumeRolePolicyDocument);
     expect(trust).toContain('scheduler.amazonaws.com');
-    expect(trust).toContain(`schedule/default/spur-${env}-identity-provider-reconcile`);
+    // WP-855 AC1: Scheduler sends the schedule group's ARN, never the schedule's.
+    expect(trust).toContain(':schedule-group/default"');
+    expect(trust).not.toContain(':schedule/');
     expect(trust).toContain('aws:SourceAccount');
     const policies = resources(template(), 'AWS::IAM::Policy').filter(([, p]) =>
       json(p.Properties.Roles).includes(`"${roleLogicalId}"`),

@@ -10,7 +10,7 @@ import {
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { Match, Rule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { Effect, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { Effect, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
 import type { IKey } from 'aws-cdk-lib/aws-kms';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, type RetentionDays } from 'aws-cdk-lib/aws-logs';
@@ -18,6 +18,7 @@ import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
 import type { EnvironmentName } from '../config/index.ts';
+import { DEFAULT_SCHEDULE_GROUP, schedulerPrincipal } from '../constructs/scheduler-principal.ts';
 import { SpurFunction, type SpurFunctionProps } from '../constructs/spur-function.ts';
 import {
   DATABASE_CA_FILE,
@@ -387,14 +388,7 @@ export class ApiStack extends SpurStack {
     const scheduleName = `spur-${env}-identity-provider-reconcile`;
     const schedulerRole = new Role(this, 'ProviderReconcileSchedulerRole', {
       roleName: `spur-${env}-provider-reconcile-scheduler`,
-      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: {
-          StringEquals: { 'aws:SourceAccount': this.account },
-          ArnLike: {
-            'aws:SourceArn': `arn:${Aws.PARTITION}:scheduler:${this.region}:${this.account}:schedule/default/${scheduleName}`,
-          },
-        },
-      }),
+      assumedBy: schedulerPrincipal(this, DEFAULT_SCHEDULE_GROUP),
     });
     schedulerRole.addToPrincipalPolicy(
       new PolicyStatement({
