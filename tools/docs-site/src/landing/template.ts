@@ -43,12 +43,10 @@ export interface RenderedClip {
   kind: 'clip';
   file: string;
   poster: string;
-  /** The WebVTT caption track (WP-1006). */
-  captions: string;
   size: Size;
   caption: string;
   steps: string[];
-  /** The narration lines, shown as the transcript. */
+  /** The caption lines, shown as the transcript (WP-1006). */
   transcript: string[];
 }
 
@@ -102,12 +100,11 @@ function renderBlock(block: RenderedBlock, lazy: boolean, clipIndex: () => numbe
       const poster = `assets/${escapeHtml(block.poster)}`;
       const steps = block.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('\n');
       const transcript = block.transcript.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n');
-      // WP-1006 (CR-178 sections 3 and 4): sound only on an explicit play, captions on by default,
-      // and the transcript under the clip; still no autoplay, no loop and no bytes before play.
+      // WP-1006 (SPEC-Q-1273): silent, with the captions burned into the picture, and the same text
+      // under the clip as a transcript; still no autoplay, no loop and no bytes before play.
       return `<figure class="clip">
-<video controls playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
+<video controls muted playsinline preload="none" ${dims(block.size)} poster="${poster}" aria-describedby="${id}">
 <source src="${file}" type="video/webm">
-<track kind="captions" srclang="en" label="English" src="assets/${escapeHtml(block.captions)}" default>
 <a href="${file}">Download the clip (WebM)</a>
 </video>
 <img class="clip-poster" src="${poster}" alt="${escapeHtml(`Still from the clip: ${block.caption}`)}" ${dims(block.size)} aria-describedby="${id}"${loading}>

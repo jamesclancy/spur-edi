@@ -8,9 +8,6 @@ export interface WebmTrack {
   /** 1 video, 2 audio, others as Matroska numbers them. */
   type: number;
   codec: string;
-  /** An audio track's channel count and sampling frequency in Hz, when the file gives them. */
-  channels?: number;
-  sampleRate?: number;
 }
 
 export interface WebmInfo {
@@ -39,9 +36,6 @@ const TRACKS = 0x1654ae6b;
 const TRACK_ENTRY = 0xae;
 const TRACK_TYPE = 0x83;
 const CODEC_ID = 0x86;
-const AUDIO = 0xe1;
-const SAMPLING_FREQUENCY = 0xb5;
-const CHANNELS = 0x9f;
 const CLUSTER = 0x1f43b675;
 const CLUSTER_TIMECODE = 0xe7;
 const BLOCK_GROUP = 0xa0;
@@ -63,7 +57,6 @@ const MASTERS = new Set([
   INFO,
   TRACKS,
   TRACK_ENTRY,
-  AUDIO,
   CLUSTER,
   BLOCK_GROUP,
   TAGS,
@@ -137,10 +130,6 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
     else if (elementId === TRACK_TYPE && track !== undefined) track.type = readUint(data);
     else if (elementId === CODEC_ID && track !== undefined) {
       track.codec = data.toString('latin1').replace(/\0+$/, '');
-    } else if (elementId === CHANNELS && track !== undefined) track.channels = readUint(data);
-    else if (elementId === SAMPLING_FREQUENCY && track !== undefined) {
-      const rate = readFloat(data);
-      if (rate !== undefined) track.sampleRate = rate;
     } else if (elementId === CLUSTER_TIMECODE) clusterTime = readUint(data);
     else if (elementId === TITLE) title = text(data);
     else if (elementId === MUXING_APP || elementId === WRITING_APP) apps.push(text(data));
@@ -173,17 +162,12 @@ export function readWebm(buf: Buffer): WebmInfo | { error: string } {
 }
 
 /**
- * A narrated clip's tracks (CR-178 section 2): exactly one VP9 video track and exactly one Opus
- * audio track, mono or stereo, at 48 kHz. SPEC-Q-1260: WebM only, with no MP4 second source.
+ * The codec a landing clip uses: VP9, encoded from the recording by the capture (CR-178 section 2,
+ * SPEC-Q-1260: WebM only). The clips are silent, with their captions burned in (SPEC-Q-1273).
  */
-export const CLIP_VIDEO_CODEC = 'V_VP9';
-export const CLIP_AUDIO_CODEC = 'A_OPUS';
-export const CLIP_SAMPLE_RATE = 48_000;
+export const CLIP_CODECS = ['V_VP9'];
 
-/**
- * Problems with a clip: not WebM, not one VP9 video and one Opus audio track (mono or stereo,
- * 48 kHz), another track, or no duration.
- */
+/** Problems with a clip: not WebM, an audio track, a codec other than VP9, no duration. */
 export function clipProblems(file: string, info: WebmInfo | { error: string }): string[] {
   if ('error' in info) return [`${file}: not a WebM file: ${info.error}`];
   const problems: string[] = [];
@@ -191,33 +175,19 @@ export function clipProblems(file: string, info: WebmInfo | { error: string }): 
     problems.push(`${file}: not a WebM file: document type "${info.docType}"`);
   }
   const video = info.tracks.filter((t) => t.type === 1);
-  const audio = info.tracks.filter((t) => t.type === 2);
-  if (video.length !== 1) {
-    problems.push(`${file}: has ${video.length} video tracks; a clip has exactly one (VP9)`);
-  }
-  if (audio.length !== 1) {
-    problems.push(`${file}: has ${audio.length} audio tracks; a clip has exactly one (Opus)`);
-  }
-  for (const track of video) {
-    if (track.codec !== CLIP_VIDEO_CODEC) {
+  if (video.length === 0) problems.push(`${file}: has no video track`);
+  for (const track of info.tracks) {
+    if (track.type === 2 || track.codec.startsWith('A_')) {
+      problems.push(
+        `${file}: has an audio track (${track.codec || 'unknown codec'}); clips are silent`,
+      );
+    } else if (track.type === 1 && !CLIP_CODECS.includes(track.codec)) {
       problems.push(`${file}: video codec ${track.codec || '(none)'} is not VP9`);
+    } else if (track.type !== 1) {
+      problems.push(
+        `${file}: has a track of type ${track.type}; a clip holds one video track only`,
+      );
     }
-  }
-  for (const track of audio) {
-    if (track.codec !== CLIP_AUDIO_CODEC) {
-      problems.push(`${file}: audio codec ${track.codec || '(none)'} is not Opus`);
-    }
-    if (track.channels !== undefined && track.channels !== 1 && track.channels !== 2) {
-      problems.push(`${file}: audio has ${track.channels} channels; mono or stereo only`);
-    }
-    if (track.sampleRate !== CLIP_SAMPLE_RATE) {
-      problems.push(`${file}: audio sample rate ${track.sampleRate ?? 'unknown'} is not 48 kHz`);
-    }
-  }
-  for (const track of info.tracks.filter((t) => t.type !== 1 && t.type !== 2)) {
-    problems.push(
-      `${file}: has a track of type ${track.type}; a clip holds one video and one audio track`,
-    );
   }
   if (info.durationMs === undefined) problems.push(`${file}: duration unknown`);
   return problems;

@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { buildLanding } from '../src/landing/build.ts';
+import { captionsFile, parseCaptions } from '../src/landing/captions.ts';
 import { svgTitleDesc } from '../src/landing/images.ts';
-import { narrationFile, parseNarration } from '../src/landing/narration.ts';
 import { type LandingSource, parseLanding } from '../src/landing/source.ts';
 import { buildSite } from '../src/site.ts';
 import {
@@ -144,12 +144,12 @@ function pageSentences(): { sentences: Sentence[]; unfinished: string[] } {
       const svg = readFileSync(join(landingDir, 'assets', block.diagram.file), 'utf8');
       add(`assets/${block.diagram.file} desc`, svgTitleDesc(svg).desc ?? '', true);
     }
-    // WP-1006: each clip's narration is page text too, as its transcript and steps.
+    // WP-1006: each clip's captions are page text too, as its transcript and steps.
     for (const block of part.blocks) {
       if (block.kind !== 'clip') continue;
-      const file = narrationFile(block.clip.file.replace(/^clips\/(.*)\.webm$/, '$1'));
-      const { narration } = parseNarration(readFileSync(join(landingDir, file), 'utf8'), file);
-      for (const line of narration?.lines ?? []) add(file, line.say, true);
+      const file = captionsFile(block.clip.file.replace(/^clips\/(.*)\.webm$/, '$1'));
+      const { captions } = parseCaptions(readFileSync(join(landingDir, file), 'utf8'), file);
+      for (const line of captions?.lines ?? []) add(file, line.text, true);
     }
   }
   return { sentences, unfinished };
@@ -261,8 +261,9 @@ describe('AC2 guide links (REQ-WEB-019, Q-1163)', () => {
     const pages = new Map(guide.map((p) => [p.path, p]));
     for (const href of hrefs) {
       if (href.startsWith('#')) continue;
-      // A clip's download link, checked against the manifest in the AC6 test.
-      if (/^assets\/clips\/[a-z0-9-]+\.webm$/.test(href)) continue;
+      // A clip's download link under its content-hashed name (Q-1259), checked against the
+      // manifest in the AC6 test.
+      if (/^assets\/clips\/[a-z0-9-]+\.[0-9a-f]{12}\.webm$/.test(href)) continue;
       expect(href.startsWith(GUIDE), href).toBe(true);
       const [path = '', anchor] = href.slice(GUIDE.length).split('#');
       const target = pages.get(path);
@@ -714,7 +715,7 @@ describe('AC6 images and clips (REQ-WEB-020)', () => {
     const manifest = existsSync(manifestPath)
       ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as {
           images: { file: string }[];
-          clips: { file: string; poster: { file: string } }[];
+          clips: { file: string; sha256: string; poster: { file: string } }[];
         })
       : { images: [], clips: [] };
     const allowed = new Set([
@@ -726,7 +727,12 @@ describe('AC6 images and clips (REQ-WEB-020)', () => {
     for (const src of images) expect(allowed.has(src), src).toBe(true);
     const videos = [...page.matchAll(/<video\b[\s\S]*?<\/video>/g)];
     expect(videos.length).toBeLessThanOrEqual(Math.min(4, manifest.clips.length));
-    const clipFiles = new Set(manifest.clips.map((c) => `assets/${c.file}`));
+    // Q-1259: each clip is served under a name carrying the start of its SHA-256.
+    const clipFiles = new Set(
+      manifest.clips.map(
+        (c) => `assets/${c.file.replace(/\.webm$/, `.${c.sha256.slice(0, 12)}.webm`)}`,
+      ),
+    );
     for (const [video] of videos) {
       const sources = [...video.matchAll(/<source src="([^"]*)" type="video\/webm">/g)];
       expect(sources, video).toHaveLength(1);

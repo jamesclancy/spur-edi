@@ -1,6 +1,6 @@
 /**
  * The landing page's size budget (WP-1001 deliverable 6). One constant, from the spec owner's
- * decision on Q-1162; the clip limits are CR-178 section 1's for narrated clips (at most 4, each
+ * decision on Q-1162; the clip limits are CR-178 section 1's for captioned walkthroughs (at most 4, each
  * under 90 s and 6 MB, under 18 MB together). Every limit is "under": a file exactly at a limit is
  * over it. Sizes are in bytes, with 1 KB = 1,000 bytes.
  */

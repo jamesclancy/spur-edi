@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { NARRATION_VOICES } from './narration.ts';
 import { clipMetadataProblems, readWebm } from './webm.ts';
 
 /**
@@ -58,34 +57,23 @@ const clipEntry = z.strictObject({
   durationMs: z.number().nonnegative(),
   /** The video codec as the file names it (V_VP9). */
   codec: text,
-  /** WP-1006 deliverable 6: the voice track as encoded and measured (CR-178 sections 2 and 8). */
-  audio: z.strictObject({
-    codec: text,
-    channels: z.int().min(1).max(2),
-    sampleRate: z.int().positive(),
-    /** Integrated loudness in LUFS and true peak in dBTP, measured on the encoded clip. */
-    loudnessLufs: z.number(),
-    truePeakDbtp: z.number(),
-  }),
+  /** The clips are silent, with their captions burned in (SPEC-Q-1273). */
+  audio: z.literal('none'),
   poster: z.strictObject({
     file: z.string().regex(/^clips\/[a-z0-9-]+-poster\.png$/),
     bytes: size,
     sha256: hex64,
   }),
-  /** The WebVTT caption track, written from the narration and the measured audio. */
+  /**
+   * WP-1006: the captions file whose lines were burned into the clip, relative to docs/landing,
+   * and its SHA-256 (SPEC-Q-1273).
+   */
   captions: z.strictObject({
-    file: z.string().regex(/^clips\/[a-z0-9-]+\.vtt$/),
-    bytes: size,
+    file: z.string().regex(/^captions\/[a-z0-9-]+\.yaml$/),
     sha256: hex64,
   }),
-  /** The narration file the clip was voiced from, relative to docs/landing, and its SHA-256. */
-  narration: z.strictObject({
-    file: z.string().regex(/^narration\/[a-z0-9-]+\.yaml$/),
-    sha256: hex64,
-  }),
-  voice: z.enum(NARRATION_VOICES),
-  /** The versions that made the clip: the TTS runtime, the model file and FFmpeg. */
-  tools: z.strictObject({ engine: text, model: text, ffmpeg: text }),
+  /** The FFmpeg that encoded the clip and burned in its captions (SPEC-Q-1257). */
+  tools: z.strictObject({ ffmpeg: text }),
   caption: text,
   /** The text alternative: the steps the clip shows, in order. */
   steps: z.array(text).min(1),
@@ -155,8 +143,8 @@ function parseManifest(bytes: Buffer): { manifest?: ShotsManifest; problems: str
 }
 
 /**
- * File names that follow from each entry: `<id>-<theme>.png`, `<id>.webm`, `<id>-poster.png`,
- * `<id>.vtt` and the narration `narration/<id>.yaml`.
+ * File names that follow from each entry: `<id>-<theme>.png`, `<id>.webm`, `<id>-poster.png` and
+ * the captions `captions/<id>.yaml`.
  */
 function namingProblems(manifest: ShotsManifest): string[] {
   const problems: string[] = [];
@@ -171,8 +159,7 @@ function namingProblems(manifest: ShotsManifest): string[] {
   manifest.clips.forEach((clip, i) => {
     expect(`clips.${i}`, clip.file, `${CLIPS_DIR}/${clip.id}.webm`);
     expect(`clips.${i}.poster`, clip.poster.file, `${CLIPS_DIR}/${clip.id}-poster.png`);
-    expect(`clips.${i}.captions`, clip.captions.file, `${CLIPS_DIR}/${clip.id}.vtt`);
-    expect(`clips.${i}.narration`, clip.narration.file, `narration/${clip.id}.yaml`);
+    expect(`clips.${i}.captions`, clip.captions.file, `captions/${clip.id}.yaml`);
   });
   return problems;
 }
@@ -204,7 +191,6 @@ export function checkShotsManifest(assets: ReadonlyMap<string, Buffer>): {
   for (const clip of manifest.clips) {
     list(clip.file, clip);
     list(clip.poster.file, clip.poster);
-    list(clip.captions.file, clip.captions);
   }
 
   for (const name of generated) {

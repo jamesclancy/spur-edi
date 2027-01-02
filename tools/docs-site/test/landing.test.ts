@@ -103,10 +103,21 @@ describe('AC1 build and determinism (REQ-WEB-018)', () => {
     // WP-1002b: and the committed screenshot set, each file the manifest lists.
     const shots = JSON.parse(
       readFileSync(join(landingDir, 'assets/shots/manifest.json'), 'utf8'),
-    ) as { images: { file: string }[]; clips: { file: string; poster: { file: string } }[] };
+    ) as {
+      images: { file: string }[];
+      clips: {
+        file: string;
+        sha256: string;
+        poster: { file: string };
+      }[];
+    };
+    // Q-1259: a clip is written under a content-hashed name, next to its poster.
     const generated = [
       ...shots.images.map((i) => i.file),
-      ...shots.clips.flatMap((c) => [c.file, c.poster.file]),
+      ...shots.clips.flatMap((c) => [
+        c.file.replace(/\.webm$/, `.${c.sha256.slice(0, 12)}.webm`),
+        c.poster.file,
+      ]),
     ].map((file) => `assets/${file}`);
     expect([...a.keys()]).toEqual(
       ['assets/how-it-works.svg', ...generated, 'index.html', 'manifest.json', 'styles.css'].sort(),
@@ -619,11 +630,12 @@ describe('AC7 image rules (REQ-WEB-020)', () => {
 });
 
 describe('AC10 clip rules (Q-1161, CR-178)', () => {
-  it('Q-1161 WP-1006 AC8 a clip renders with controls, sound, captions, playsinline, preload none, poster, caption, steps and transcript', () => {
+  it('Q-1161 WP-1006 AC8 Q-1273 a clip renders with controls, muted, playsinline, preload none, poster, caption, steps and transcript', () => {
     const page = html(fullFixture);
     const video = /<video\b[^>]*>/.exec(page)?.[0] ?? '';
     for (const attr of [
       ' controls',
+      ' muted',
       ' playsinline',
       ' preload="none"',
       ' width="320"',
@@ -631,13 +643,11 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
     ]) {
       expect(video).toContain(attr);
     }
-    expect(video).not.toMatch(/\smuted\b/);
     expect(video).toContain('poster="assets/route-poster.png"');
     expect(video).toContain('aria-describedby="clip-1-steps"');
     expect(video).not.toMatch(/autoplay|loop/);
-    expect(page).toContain(
-      '<track kind="captions" srclang="en" label="English" src="assets/route-clip.vtt" default>',
-    );
+    // The captions are burned into the picture: no caption track (SPEC-Q-1273).
+    expect(page).not.toContain('<track');
     expect(page).toMatch(
       /<a href="assets\/route-clip\.[0-9a-f]{12}\.webm">Download the clip \(WebM\)<\/a>\n<\/video>/,
     );
@@ -670,7 +680,6 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
         .slice(0, 12),
     ).toBe(name?.split('.')[1]);
     expect(built.files.has('assets/route-clip.webm')).toBe(false);
-    expect(built.files.has('assets/route-clip.vtt')).toBe(true);
     const video = /<video\b[\s\S]*?<\/video>/.exec(page)?.[0] ?? '';
     expect(video.match(/<source\b/g)).toHaveLength(1);
   });
@@ -684,23 +693,23 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
   });
 
   it.each([
-    ['no audio track', webm({ audio: [] }), /has 0 audio tracks; a clip has exactly one \(Opus\)/],
     [
-      'two audio tracks',
-      webm({ audio: ['A_OPUS', 'A_OPUS'] }),
-      /has 2 audio tracks; a clip has exactly one \(Opus\)/,
+      'an audio track',
+      webm({ audio: true, durationMs: 1000 }),
+      /has an audio track \(A_OPUS\); clips are silent/,
     ],
-    ['a non-Opus audio track', webm({ audio: ['A_VORBIS'] }), /audio codec A_VORBIS is not Opus/],
-    ['a non-VP9 video track', webm({ codec: 'V_VP8' }), /video codec V_VP8 is not VP9/],
-    ['audio at 44.1 kHz', webm({ sampleRate: 44_100 }), /audio sample rate 44100 is not 48 kHz/],
-    ['six audio channels', webm({ channels: 6 }), /audio has 6 channels; mono or stereo only/],
+    [
+      'a non-VP9 video track',
+      webm({ codec: 'V_VP8', durationMs: 1000 }),
+      /video codec V_VP8 is not VP9/,
+    ],
     ['a non-WebM file', Buffer.from('RIFF....AVI '), /not a WebM file: not an EBML file/],
     [
       'a Matroska (not WebM) document',
-      webm({ docType: 'matroska' }),
+      webm({ docType: 'matroska', durationMs: 1000 }),
       /not a WebM file: document type "matroska"/,
     ],
-  ])('REQ-WEB-020 WP-1006 AC2 a clip with %s fails the build', (_name, bytes, message) => {
+  ])('REQ-WEB-020 WP-1006 AC2 Q-1273 a clip with %s fails the build', (_name, bytes, message) => {
     const problems = build(fixture(() => {}, { 'assets/route-clip.webm': bytes })).problems;
     expect(problems.some((p) => p.startsWith('assets/route-clip.webm: ') && message.test(p))).toBe(
       true,
@@ -730,39 +739,22 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
     ]);
   });
 
-  it('WP-1006 AC3 WCAG 1.2.2 a clip without its caption track or narration fails the build', () => {
-    const noVtt = fixture(() => {}, { 'assets/route-clip.vtt': null });
-    expect(build(noVtt).problems).toEqual([
-      'landing.yaml: parts.2.blocks.0.clip.file: missing asset assets/route-clip.vtt',
-    ]);
-    const noNarration = fixture(() => {}, { 'narration/route-clip.yaml': null });
-    expect(build(noNarration).problems).toEqual([
-      'landing.yaml: parts.2.blocks.0.clip: no narration narration/route-clip.yaml',
+  it('WP-1006 AC3 a clip without its captions file fails the build', () => {
+    const noCaptions = fixture(() => {}, { 'captions/route-clip.yaml': null });
+    expect(build(noCaptions).problems).toEqual([
+      'landing.yaml: parts.2.blocks.0.clip: no captions captions/route-clip.yaml',
     ]);
   });
 
-  it('WP-1006 AC3 a cue that differs from the narration fails the build', () => {
-    const vtt = readFileSync(join(fullFixture, 'assets/route-clip.vtt'), 'utf8');
-    const edited = fixture(() => {}, {
-      'assets/route-clip.vtt': vtt.replace('We save the route.', 'We save the routes.'),
-    });
-    expect(build(edited).problems).toEqual([
-      'assets/route-clip.vtt: cues for save say "We save the routes.", but narration line 4 (save) says "We save the route."',
-    ]);
-  });
-
-  it('Q-1161 readWebm reads tracks, audio format and duration, from Info or from the last block', () => {
+  it('Q-1161 readWebm reads tracks and duration, from Info or from the last block', () => {
     expect(readWebm(webm({ durationMs: 4000 }))).toEqual({
       docType: 'webm',
-      tracks: [
-        { type: 1, codec: 'V_VP9' },
-        { type: 2, codec: 'A_OPUS', channels: 1, sampleRate: 48_000 },
-      ],
+      tracks: [{ type: 1, codec: 'V_VP9' }],
       durationMs: 4000,
     });
     expect(readWebm(webm({ lastBlockMs: 25_000 }))).toMatchObject({ durationMs: 25_000 });
     expect(readWebm(webm({ lastBlockMs: 45_000 }))).toMatchObject({ durationMs: 45_000 });
-    expect(readWebm(webm({ codec: 'V_VP8', audio: [], durationMs: 10 }))).toMatchObject({
+    expect(readWebm(webm({ codec: 'V_VP8', durationMs: 10 }))).toMatchObject({
       tracks: [{ codec: 'V_VP8' }],
     });
   });
@@ -781,10 +773,7 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
     expect(readWebm(Buffer.from('RIFF'))).toEqual({ error: 'not an EBML file' });
   });
 
-  const TRACKS = [
-    { type: 1, codec: 'V_VP9' },
-    { type: 2, codec: 'A_OPUS', channels: 1, sampleRate: 48_000 },
-  ];
+  const TRACKS = [{ type: 1, codec: 'V_VP9' }];
 
   it.each([
     ['NaN', Number.NaN],
@@ -833,13 +822,12 @@ describe('AC10 clip rules (Q-1161, CR-178)', () => {
     ]);
   });
 
-  it('WP-1006 AC2 clipProblems names missing tracks, an extra track and an unknown duration', () => {
+  it('Q-1161 clipProblems names a missing video track, an extra track and an unknown duration', () => {
     expect(
       clipProblems('c.webm', { docType: 'webm', tracks: [{ type: 17, codec: 'S_TEXT/UTF8' }] }),
     ).toEqual([
-      'c.webm: has 0 video tracks; a clip has exactly one (VP9)',
-      'c.webm: has 0 audio tracks; a clip has exactly one (Opus)',
-      'c.webm: has a track of type 17; a clip holds one video and one audio track',
+      'c.webm: has no video track',
+      'c.webm: has a track of type 17; a clip holds one video track only',
       'c.webm: duration unknown',
     ]);
   });
@@ -960,7 +948,7 @@ describe('AC6 size budget (Q-1162, CR-178)', () => {
 
   it('Q-1162 AC6 the build reports each file, each clip duration and the totals per theme', () => {
     const report = build(fullFixture).report;
-    expect(report).toContain('assets/route-clip.webm 0.3 KB, 4.0 s');
+    expect(report).toContain('assets/route-clip.webm 0.2 KB, 4.0 s');
     expect(report).toContain('light theme: 3 stills, 1.8 KB');
     expect(report).toContain('dark theme: 3 stills, 1.8 KB');
     expect(report).toContain('assets/route-poster.png 0.6 KB (light, dark)');
