@@ -11,6 +11,12 @@ schedules and starts the event sources of the snapshots' channels. A runtime pas
 `options.runtime` is left open by `stop()`; `stop()` then removes the poll schedules this worker
 added to it, including those a sync added before it failed.
 
+The worker checks each tenant's snapshot version every `SPUR_SCHEDULE_SYNC_MS` (default 5000) and
+applies schedules that were added, changed or removed. A schedule that fails is logged as
+`worker.schedules_failed`, does not stop the others, and is tried again at the next check. Event
+sources (folder watches, the S3 inbox) are still read once at start. Under `pnpm dev:lite` the
+worker does not see what the API publishes (Q-280), so a change there needs a restart.
+
 ### Shared runtime: schedule ids are per tenant and channel
 
 A poll schedule's id is `scheduleIdOf(tenantId, channelId)` (`packages/engine`), whichever worker

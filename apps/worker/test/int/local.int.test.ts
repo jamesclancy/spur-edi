@@ -128,6 +128,34 @@ describe('local worker on the compose stack (WP-310)', () => {
     expect(run).toMatchObject({ status: 'ok', counts: { pending: 0, ok: 4, error: 0 } });
   });
 
+  it('REQ-CH-002 WP-858 AC1 a cron another process publishes while the worker runs polls the channel', async () => {
+    const setup = await stackSetup({
+      SPUR_SCHEDULE_SYNC_MS: '200',
+      // The folder watch does not see the file during the test, so only the schedule can.
+      SPUR_WATCH_STABLE_MS: '600000',
+      SPUR_WATCH_RESCAN_MS: '600000',
+    });
+    await publishDemo(setup);
+    const worker = await startDemoWorker(setup, { publishSnapshots: async () => {} });
+    await dropSample(setup);
+    const { channels } = demoConfig(setup.input, worker.runtime.adapters.clock);
+    // `publishDemo` has a runtime of its own, as the API process does.
+    await publishDemo(setup, {
+      channels: channels.map((c) =>
+        c.direction === 'in'
+          ? { ...c, scheduleCron: '* * * * * *', settings: { ...c.settings, minAgeSeconds: 0 } }
+          : c,
+      ),
+    });
+    const { tracking } = worker.runtime.adapters;
+    const run = await waitFor(async () => {
+      const page = await tracking.listRuns(TENANT, { trigger: ['schedule'] });
+      return page.items.find((r) => r.status !== 'running');
+    });
+    expect(run).toMatchObject({ trigger: 'schedule', status: 'ok' });
+    expect(await outboundFiles(setup)).toHaveLength(1);
+  });
+
   it('AC5 REQ-ENG-003 a worker stopped mid-run and started again completes the run with no duplicates', async () => {
     const setup = await stackSetup();
     await publishDemo(setup);
